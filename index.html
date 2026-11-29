@@ -584,7 +584,7 @@
       <summary><span class="tdot" aria-hidden="true"></span>True white<small id="whiteState">The light’s own white LEDs</small></summary>
       <div class="row" style="align-items:flex-end;gap:12px;flex-wrap:nowrap">
         <div class="ctl grow"><label class="small" for="kelvin">Warm to cool <b id="kelvinVal" aria-hidden="true"></b></label><input type="range" id="kelvin" min="2000" max="6500" step="100" value="2700"></div>
-        <button class="btn" id="whiteBtn" aria-pressed="false" onclick="setWhite()">Use white</button>
+        <button class="btn" id="whiteBtn" aria-pressed="false" onclick="toggleWhite()">Use white</button>
       </div>
     </details>
     <div class="row" style="margin-top:14px">
@@ -1331,7 +1331,7 @@ function syncControls() {
   markOnlightScene();
   $('amountLabel').textContent = AMOUNT[s.effect] || 'Amount';
   $('speed').disabled = NO_SPEED.includes(s.effect); $('amount').disabled = !AMOUNT[s.effect];
-  const white = s.effect === 'white'; $('whiteBtn').classList.toggle('dark', white); $('whiteBtn').setAttribute('aria-pressed', white); $('whiteBtn').textContent = white ? 'White on' : 'Use white'; $('whiteState').textContent = white ? `On · ${s.kelvin}K` : 'The light’s own white LEDs'; $('colors').classList.toggle('idle', white); if (white && !wasWhite) $('whiteBox').open = true; wasWhite = white;  // opens once when white starts, so it can still be closed
+  const white = s.effect === 'white'; $('whiteBtn').classList.toggle('dark', white); $('whiteBtn').setAttribute('aria-pressed', white); $('whiteBtn').textContent = white ? 'Turn white off' : 'Use white'; $('whiteState').textContent = white ? `On · ${s.kelvin}K` : 'The light’s own white LEDs'; $('colors').classList.toggle('idle', white); if (white && !wasWhite) $('whiteBox').open = true; wasWhite = white;  // opens once when white starts, so it can still be closed
   [['bright', toSlider(s.brightness)], ['speed', s.speed], ['amount', s.amount], ['kelvin', s.kelvin || 2700]].forEach(([id, v]) => { const r = $(id); if (!holding(r)) { r.value = v; slid(r); } });
   if (full) adaptEffects();
   const anim = s.effect === 'custom' && s.animation;
@@ -1655,6 +1655,8 @@ $('bright').onchange = () => adjustSetting({brightness: fromSlider(+$('bright').
 $('speed').onchange = () => adjustSetting({speed: +$('speed').value}, 'speed');
 const setWhite = () => set({effect: 'white', kelvin: +$('kelvin').value, on: true}, `White ${$('kelvin').value}K on ${where()}`);
 $('kelvin').onchange = setWhite;
+// white off: back to the effect from before white, with the colors at the top
+const toggleWhite = () => { const s = cur(); if (s?.effect !== 'white') return setWhite(); set({effect: s.before_white || 'solid'}, `White off on ${where()}`); };
 $('amount').onchange = () => adjustSetting({amount: +$('amount').value}, 'amount');
 // chat: the server keeps the last few turns and forgets them after 20 quiet minutes
 let chatTimer;

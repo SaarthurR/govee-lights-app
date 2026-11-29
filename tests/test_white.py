@@ -47,6 +47,14 @@ class White(unittest.TestCase):
         self.assertEqual(app.st["b"]["effect"], "white")
         send.assert_any_call("b", "colorwc", {"color": dict(zip("rgb", app.kelvin_rgb(3000))), "colorTemInKelvin": 3000})
 
+    def test_state_says_what_white_turns_off_to(self):
+        app.push("a", {"effect": "smoothwave"})
+        app.push("a", {"effect": "white", "kelvin": 2700})
+        app.push("a", {"kelvin": 4000})
+        self.assertEqual(next(h["effect"] for h in reversed(app.st["a"]["history"]) if h["effect"] not in ("white", "scene")), "smoothwave")
+        app.push("a", {"effect": "smoothwave"})
+        self.assertNotIn("a", app.paused)
+
     def test_bad_kelvin(self):
         for k in (1000, 20000, "warm", True):
             with self.assertRaises(ValueError):
