@@ -45,6 +45,15 @@ Timers and effects stop when your computer sleeps. A Raspberry Pi (3, 4, 5 or Ze
 3. Run `sudo loginctl enable-linger $USER` so Lights starts when the Pi turns on, with nobody logged in.
 4. On your phone or computer, open `http://raspberrypi.local:8765`. If your Pi has another name, use it in place of `raspberrypi`. Then do the Set up steps.
 
+## Docker
+
+```sh
+docker run -d --name govee-lights --restart unless-stopped --network host \
+  -e TZ=America/New_York -v govee-lights:/data ghcr.io/saarthurr/govee-lights-app:latest
+```
+
+Then open `http://<this computer's IP>:8765`. `--network host` is needed so the app can find lights on your Wi-Fi, and only works on Linux. Set `TZ` to your time zone so timers run at the right time. Your lights, themes and timers are kept in the `govee-lights` volume. Update by pulling the image again; the in-app auto-update is off in Docker.
+
 ## Supported lights
 
 | Level | Model | What works |
