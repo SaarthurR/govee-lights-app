@@ -55,7 +55,8 @@ def serve(config):
                 probe.listen(1)
             except OSError:
                 continue
-        (HERE / '.port').write_text(str(port))
+        (HERE / '.port.tmp').write_text(str(port))
+        (HERE / '.port.tmp').replace(HERE / '.port')  # one step, so a reader never sees it empty
         os.environ['PORT'] = str(port)
         log = (HERE / 'lights.log').open('ab')
         def start_child():
