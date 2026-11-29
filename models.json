@@ -107,6 +107,7 @@
     "H70D1": {"slots": 10, "status": "untested", "name": "10m RGBIC Outdoor Icicle Lights", "source": "govee-local-api"},
     "H70D2": {"slots": 10, "status": "untested", "name": "20m RGBIC Outdoor Icicle Lights", "source": "govee-local-api"},
     "H8022": {"slots": 30, "status": "untested", "name": "Table Lamp 2S", "source": "signalrgb", "govee_lists_razer": true},
+    "H805A": {"slots": 72, "status": "tested", "source": "hardware", "tested": "2026-11-29", "note": "6 strands of 12 bulbs; per-bulb effects seen with 4 strands (48 bulbs) connected"},
     "H805C": {"slots": 9, "status": "untested", "name": "45m Permanent Outdoor Lights Elite", "source": "govee-local-api"},
     "H805D": {"slots": 132, "status": "tested", "source": "hardware", "tested": "2026-11-07", "note": "sent 84 it stretched them over 132 bulbs"},
     "H8072": {"slots": 8, "status": "untested", "name": "RGBICWW Floor Lamp", "source": "govee-local-api", "govee_lists_razer": true},
