@@ -533,12 +533,13 @@ def dim(colors, b):
 
 
 def kelvin_rgb(k):
-    """Rough on-screen color of white at k kelvin (Tanner Helland's fit), for the preview only."""
+    """On-screen color of white at k kelvin, for the preview and slider. Tanner Helland's fit, eased 45% toward
+    white: the raw fit is lamp-filament orange, while a warm white bulb reads as a soft cream to the eye."""
     t = k / 100
     r = 255 if t <= 66 else 329.7 * (t - 60) ** -0.1332
     g = 99.47 * math.log(t) - 161.12 if t <= 66 else 288.12 * (t - 60) ** -0.0755
     b = 255 if t >= 66 else 0 if t <= 19 else 138.52 * math.log(t - 10) - 305.04
-    return [int(max(0, min(255, v))) for v in (r, g, b)]
+    return [int(c + (255 - c) * 0.45) for c in (max(0, min(255, v)) for v in (r, g, b))]
 
 
 def look(s):

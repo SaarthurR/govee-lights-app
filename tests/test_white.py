@@ -54,7 +54,7 @@ class White(unittest.TestCase):
 
     def test_preview_runs_warm_to_cool(self):
         warm, cool = app.kelvin_rgb(2000), app.kelvin_rgb(6500)
-        self.assertGreater(warm[0] - warm[2], 150)
+        self.assertGreater(warm[0] - warm[2], 100)
         self.assertLess(abs(cool[0] - cool[2]), 20)
 
 
