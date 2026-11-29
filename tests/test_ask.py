@@ -359,7 +359,7 @@ class AskChecks(unittest.TestCase):
             for platform, failure, expected in (("darwin", blocked, app.LAN_BLOCKED),
                     ("linux", blocked, "Can't reach your lights. Check this computer is on the same Wi-Fi, then tap Reconnect."),
                     ("linux", OSError(errno.EADDRINUSE, "Address in use"), "Another app is using Govee's LAN port 4002. Close it, then tap Scan again."),
-                    ("linux", RuntimeError("boom"), "Something went wrong. Try again, or tap Send feedback in Settings.")):
+                    ("linux", RuntimeError("boom"), "Something went wrong. Try again, or tap Report a problem at the bottom of the page.")):
                 req = app.request.Request("http://127.0.0.1:8772/api/scan", data=b"{}", headers={"Content-Type": "application/json"})
                 with patch.object(app.sys, "platform", platform), patch.object(app, "discover", side_effect=failure), \
                         self.assertRaises(app.error.HTTPError) as caught:

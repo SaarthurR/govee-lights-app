@@ -38,6 +38,20 @@ class SceneChecks(unittest.TestCase):
             setattr(app, k, v)
         self.save.stop(); self.tmp.cleanup()
 
+    def test_favorite_scenes_save_and_load(self):
+        favs = app.fav_scenes[:]
+        try:
+            app.fav_scenes = []
+            app.set_fav_scene('Forest', True); app.set_fav_scene('Aurora', True); app.set_fav_scene('Forest', True)
+            self.assertEqual(app.fav_scenes, ['Forest', 'Aurora'])  # newest first, no duplicates
+            app.set_fav_scene('Aurora', False)
+            app.fav_scenes = []; app.load()
+            self.assertEqual(app.fav_scenes, ['Forest'])
+            for bad in ((None, True), ('', True), ('x' * 81, True), ('Forest', 'yes')):
+                self.assertRaises(ValueError, app.set_fav_scene, *bad)
+        finally:
+            app.fav_scenes = favs
+
     def test_forest_vector_and_boundaries(self):
         self.assertEqual([base64.b64decode(p).hex() for p in app.encode_scene(PARAM, 212)], VECTOR)
         for size in (1, 14, 15, 31, 32, 48):

@@ -149,6 +149,11 @@
   .linkbtn .i { width:17px; height:17px; margin-left:-1px; }
   :is(.head, header) > .linkbtn:last-child, .head > .row:last-child { margin-right:-8px; }  /* text lines up with the card edge */
   #wBack { margin-left:-8px; }
+  .foot { margin:28px 0 0; text-align:center; font-size:13px; color:var(--mute); }
+  .foot a { color:var(--ink); font-weight:500; font-size:14px; text-underline-offset:3px; }
+  .foot small { display:block; margin-top:4px; text-wrap:pretty; }
+  .fav { margin:2px 0 0 -8px; }
+  .fav[aria-pressed=true] .i { fill:currentColor; }
   .i { width:20px; height:20px; flex:none; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
   .alert { display:flex; align-items:center; gap:10px; flex-wrap:wrap; background:#fdecea; color:var(--bad); border-radius:12px; padding:10px 10px 10px 14px; margin-bottom:14px; font-size:15px; font-weight:500; }
   .alert span { flex:1; min-width:160px; }
@@ -340,7 +345,8 @@
     .pages { margin-bottom:24px; }
     #app { display:grid; grid-template-columns:minmax(0, 420px) minmax(0, 1fr); column-gap:20px; align-items:start; }
     #pages, #noLights { grid-column:1 / -1; }
-    [data-page] { grid-column:2; min-width:0; }
+    [data-page], .foot { grid-column:2; min-width:0; }
+    .foot { margin-top:8px; }
     #side { position:sticky; top:20px; display:flex; flex-direction:column; max-height:calc(100dvh - 40px); }
     #side > *, #askCard > * { flex:none; }
     #app #askCard { display:flex; flex-direction:column; flex-shrink:1; min-height:0; margin-bottom:0; }
@@ -349,6 +355,7 @@
     .strip { grid-template-columns:repeat(14, minmax(0, 1fr)); }
     #setup:not(.welcome) { max-width:640px; margin-inline:auto; }
     [data-page=settings] { grid-column:1 / -1; width:100%; max-width:640px; margin-inline:auto; }
+    body[data-view=settings] .foot { grid-column:1 / -1; }
   }
   /* narrower: Ask Claude is a bar docked at the bottom of every page that opens into a sheet */
   @media (max-width:999px) {
@@ -490,7 +497,7 @@
   </div>
   <div class="wstep" data-step="feedback">
     <h1 class="wtitle">This app is new</h1>
-    <p class="wline">It may have bugs. If something goes wrong, tap <b>Send feedback</b> in Settings. It opens a GitHub issue with your app version and light models, never your names or addresses.</p>
+    <p class="wline">It may have bugs. If something goes wrong, tap <b>Report a problem</b> at the bottom of any page. It opens a GitHub issue with your app version and light models, never your names or addresses.</p>
     <button class="btn dark wgo" onclick="step(1)">Got it</button>
   </div>
   <div class="wstep" data-step="done">
@@ -593,6 +600,8 @@
       <h2>Scenes</h2>
       <p class="hint">These play on the light itself, so they keep going when this computer is off.</p>
       <p class="hint" id="sceneStatus" role="status"></p>
+      <button class="linkbtn fav" id="favBtn" aria-pressed="false" hidden><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 4 2.4 5 5.4.6-4 3.7 1.1 5.3-4.9-2.7-4.9 2.7 1.1-5.3-4-3.7 5.4-.6z"/></svg><span></span></button>
+      <div id="sceneFavs" hidden><h3>Favorites</h3><div class="tabs" id="sceneFavRow"></div></div>
       <div id="sceneCategories"></div>
       <button class="linkbtn" onclick="loadOnlightScenes()">Reload scenes</button>
     </div>
@@ -648,13 +657,13 @@
     <h2>App</h2>
     <label class="setrow" for="autoUpdate"><span>Auto-update<small id="appVersion"></small></span><input type="checkbox" class="switch" role="switch" id="autoUpdate" checked onchange="post('/api/update', {enabled:this.checked})"></label>
     <label class="setrow" for="tryUntested"><span>Try untested models<small>Per-bulb effects on lights nobody has confirmed yet</small></span><input type="checkbox" class="switch" role="switch" id="tryUntested" onchange="post('/api/untested', {enabled:this.checked})"></label>
-    <div class="setrow"><span>Found a bug?<small>Opens a GitHub issue to send. Needs a free GitHub account.</small></span><a class="btn" id="feedback" href="https://github.com/SaarthurR/govee-lights-app/issues/new?labels=feedback" target="_blank" rel="noopener noreferrer">Send feedback<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 16 16 8M9 8h7v7"/></svg></a></div>
     <details><summary>Lights turning on or off by themselves?</summary>
       <p class="hint">Timers and automations in the Govee Home app keep running. Check Timer and Automation for that light in Govee Home.</p>
       <ul class="list" id="outsideEvents"></ul>
     </details>
   </div>
   </section>
+  <footer class="foot"><a id="feedback" href="https://github.com/SaarthurR/govee-lights-app/issues/new?labels=feedback" target="_blank" rel="noopener noreferrer">Report a problem</a><small>Opens a GitHub issue with your app version and light models. Needs a free GitHub account.</small></footer>
   </div>
   <dialog id="askSheet" aria-labelledby="sheetTitle"><div class="card">
     <h2 id="sheetTitle" style="white-space:pre-line"></h2>
@@ -1422,16 +1431,25 @@ async function disconnectAccount() {
   if (j?.ok) { await loadGovee(); loadGoveeScenes(); }
 }
 
+let sceneNames = new Set(), favKey = null;
+function sceneBtn(name) {
+  const b = document.createElement('button'); b.textContent = name; b.dataset.scene = name;
+  b.onclick = async () => { b.disabled = true; await post('/api/play-scene', {scene:name}, `Playing ${name} on ${where()}`); b.disabled = false; };
+  return b;
+}
 function markOnlightScene() {
-  const keys = light === 'all' ? ids() : [light];
-  document.querySelectorAll('#sceneCategories button').forEach(b => {
-    const on = keys.length > 0 && keys.every(k => state?.lights[k]?.effect === 'scene' && state.lights[k].scene === b.dataset.scene);
-    b.classList.toggle('on', on); b.setAttribute('aria-pressed', on);
-  });
+  const keys = light === 'all' ? ids() : [light], favs = (state?.fav_scenes || []).filter(n => sceneNames.has(n));
+  if (favs.join('\n') !== favKey) { favKey = favs.join('\n'); $('sceneFavs').hidden = !favs.length; $('sceneFavRow').replaceChildren(...favs.map(sceneBtn)); }
+  const playing = keys.length > 0 && keys.every(k => state?.lights[k]?.effect === 'scene' && state.lights[k].scene === state.lights[keys[0]].scene) ? state.lights[keys[0]].scene : '';
+  document.querySelectorAll('[data-scene]').forEach(b => { const on = b.dataset.scene === playing; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+  const fav = (state?.fav_scenes || []).includes(playing), fb = $('favBtn');
+  fb.hidden = !sceneNames.has(playing);
+  fb.setAttribute('aria-pressed', fav); fb.lastChild.textContent = fav ? `${playing} is in Favorites` : `Add ${playing} to Favorites`;
+  fb.onclick = async () => { await post('/api/fav-scene', {scene:playing, on:!fav}, fav ? `Removed ${playing} from Favorites` : `Added ${playing} to Favorites`); };
 }
 async function loadOnlightScenes() {
   const dev = light, reading = ++onlightRead;
-  $('sceneCategories').replaceChildren(); $('sceneStatus').textContent = 'Loading scenes…';
+  $('sceneCategories').replaceChildren(); $('sceneStatus').textContent = 'Loading scenes…'; sceneNames = new Set(); favKey = null; markOnlightScene();
   try {
     const r = await fetch('/api/govee-scenes?light=' + encodeURIComponent(dev));
     const j = await r.json();
@@ -1442,11 +1460,7 @@ async function loadOnlightScenes() {
     j.categories.filter(c => c.scenes.length).forEach(c => {
       const h = document.createElement('h3'); h.textContent = c.name;
       const row = document.createElement('div'); row.className = 'tabs';
-      c.scenes.forEach(name => {
-        const b = document.createElement('button'); b.textContent = name; b.dataset.scene = name;
-        b.onclick = async () => { b.disabled = true; await post('/api/play-scene', {scene:name}, `Playing ${name} on ${where()}`); b.disabled = false; };
-        row.append(b);
-      });
+      c.scenes.forEach(name => { sceneNames.add(name); row.append(sceneBtn(name)); });
       $('sceneCategories').append(h, row);
     });
     markOnlightScene();

@@ -104,6 +104,7 @@ flashing = set()  # lights blinking right now for "which one is this?"
 SAMPLE = DRY and os.environ.get("GOVEE_SAMPLE") == "1"
 CLAUDE = shutil.which("claude") is not None
 ask_on = True  # the user's Ask Claude choice; saves from before the choice count as on
+fav_scenes = []  # Govee scene names the user starred on the Scenes page
 try_untested = False  # Settings: also stream per-bulb to models whose count nobody has confirmed (UNTESTED)
 
 
@@ -535,6 +536,7 @@ def save():
     data["_paused"] = sorted(paused)
     data["_ask"] = ask_on
     data["_try_untested"] = try_untested
+    data["_fav_scenes"] = fav_scenes
     data["_lan_asked"] = lan_asked
     tmp = SAVE.with_suffix(".tmp")
     try:
@@ -574,7 +576,7 @@ def load():
             bad = True
             return {}
         return value
-    global location, govee_key, ask_on, lan_asked, try_untested
+    global location, govee_key, ask_on, lan_asked, try_untested, fav_scenes
     govee_key = data.get("_govee_key", "")
     if not isinstance(govee_key, str):
         bad, govee_key = True, ""
@@ -584,6 +586,11 @@ def load():
     ask_on = data.get("_ask") is not False
     try_untested = data.get("_try_untested") is True  # before the lights load: it decides how many bulbs each has
     lan_asked = data.get("_lan_asked") is True
+    favs = data.get("_fav_scenes", [])
+    if isinstance(favs, list) and all(isinstance(f, str) and 0 < len(f) <= 80 for f in favs):
+        fav_scenes = favs[:200]
+    else:
+        bad = True
     for dev, v in section("_lights").items():
         if (not isinstance(dev, str) or not 0 < len(dev) <= 64 or not isinstance(v, dict) or
             any(not isinstance(v.get(x, ""), str) for x in ("name", "sku", "ip")) or not ok_bulbs(v.get("bulbs"))):
@@ -1061,6 +1068,19 @@ def save_lights(items):
         save()
     for dev in new:  # turn it on in per-bulb mode, so the strip shows the stream right away
         push(dev, {"on": True, "brightness": st[dev]["brightness"]})
+
+
+def set_fav_scene(scene, on):
+    """Star or unstar a Govee scene by name; newest favorite first."""
+    if not isinstance(scene, str) or not 0 < len(scene) <= 80 or type(on) is not bool:
+        raise ValueError("Pick a scene to favorite.")
+    with lock:
+        if scene in fav_scenes:
+            fav_scenes.remove(scene)
+        if on:
+            fav_scenes.insert(0, scene)
+            del fav_scenes[200:]
+        save()
 
 
 def set_try_untested(enabled):
@@ -1772,7 +1792,7 @@ class H(BaseHTTPRequestHandler):
             return self.reply(200, {"lights": {k: {x: v for x, v in st[k].items() if x != "history" and (x != "frame" or show in ("all", k))} | {"undo": len(st[k]["history"]), "short": short(k), "paused": k in paused} | ({"frame": scene_frame(k)} if st[k]["effect"] == "scene" and show in ("all", k) else {}) | d | {"capabilities": capability(k), "untested": d.get("sku") in UNTESTED, "known": d.get("sku") in MODELS}
                                                for k, d in saved if k in st},
                                     "found": [{"id": k, "sku": d["sku"], "short": short(k)} for k, d in found.items() if k not in lights],
-                                    "n": N, "phone": PHONE, "phone_ip": PHONE_IP, "version": VERSION, "claude": CLAUDE, "ask": ask_on, "untested": try_untested, "update": dict(update.settings(), version=APP_VERSION),
+                                    "n": N, "phone": PHONE, "phone_ip": PHONE_IP, "version": VERSION, "claude": CLAUDE, "ask": ask_on, "untested": try_untested, "fav_scenes": fav_scenes, "update": dict(update.settings(), version=APP_VERSION),
                                     "lan": {"asked": lan_open(), "allowed": allowed, "fallback": allowed is False and fallback_app()}})
         if self.path == "/api/previews":
             return self.reply(200, PREVIEWS)
@@ -1809,6 +1829,9 @@ class H(BaseHTTPRequestHandler):
                 return self.reply(200, {"ok": True})
             if self.path == "/api/update":
                 update.set_enabled(body.get("enabled"))
+                return self.reply(200, {"ok": True})
+            if self.path == "/api/fav-scene":
+                set_fav_scene(body.get("scene"), body.get("on"))
                 return self.reply(200, {"ok": True})
             if self.path == "/api/untested":
                 set_try_untested(body.get("enabled"))
@@ -1960,7 +1983,7 @@ class H(BaseHTTPRequestHandler):
             self.reply(500, {"error": LAN_BLOCKED if sys.platform == "darwin" and code == errno.EHOSTUNREACH
                 else "Another app is using Govee's LAN port 4002. Close it, then tap Scan again." if code == errno.EADDRINUSE
                 else "Can't reach your lights. Check this computer is on the same Wi-Fi, then tap Reconnect." if isinstance(e, OSError)
-                else "Something went wrong. Try again, or tap Send feedback in Settings."})
+                else "Something went wrong. Try again, or tap Report a problem at the bottom of the page."})
 
     def log_message(self, *a):
         pass

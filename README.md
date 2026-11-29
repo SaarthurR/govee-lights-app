@@ -36,6 +36,15 @@ The installer downloads this repo into `govee-lights` in your home folder, adds 
 
 Add, rename or remove lights later with **Manage lights** at the top of the page.
 
+## Keep it running (Raspberry Pi)
+
+Timers and effects stop when your computer sleeps. A Raspberry Pi (3, 4, 5 or Zero 2 W) on your Wi-Fi can run Lights all the time.
+
+1. Set up the Pi with Raspberry Pi OS and connect it to the same Wi-Fi as your lights.
+2. On the Pi, run the Mac/Linux install command above.
+3. Run `sudo loginctl enable-linger $USER` so Lights starts when the Pi turns on, with nobody logged in.
+4. On your phone or computer, open `http://raspberrypi.local:8765`. If your Pi has another name, use it in place of `raspberrypi`. Then do the Set up steps.
+
 ## Supported lights
 
 | Level | Model | What works |
@@ -46,7 +55,7 @@ Add, rename or remove lights later with **Manage lights** at the top of the page
 | Untested | 93 more models in [models.json](models.json) | Basic, until you turn on **Try untested models** in **Settings**. Then per-bulb effects with a bulb count taken from another project, which may be wrong. |
 | Basic | Other models with LAN Control | On/off, brightness, one solid color and timers. |
 
-Govee's [LAN guide](https://app-h5.govee.com/user-manual/wlan-guide) lists most models with LAN Control. Please [open an issue](https://github.com/SaarthurR/govee-lights-app/issues) with your model and whether it worked, or use **Send feedback** in **Settings**.
+Govee's [LAN guide](https://app-h5.govee.com/user-manual/wlan-guide) lists most models with LAN Control. Please [open an issue](https://github.com/SaarthurR/govee-lights-app/issues) with your model and whether it worked, or tap **Report a problem** at the bottom of any page.
 
 ### Help test a model
 
