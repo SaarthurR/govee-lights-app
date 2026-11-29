@@ -105,6 +105,7 @@ SAMPLE = DRY and os.environ.get("GOVEE_SAMPLE") == "1"
 CLAUDE = shutil.which("claude") is not None
 ask_on = True  # the user's Ask Claude choice; saves from before the choice count as on
 fav_scenes = []  # Govee scene names the user starred on the Scenes page
+extra_dim = False  # Settings: brightness under 1% darkens the streamed colors (the light's own brightness stops at 1)
 try_untested = False  # Settings: also stream per-bulb to models whose count nobody has confirmed (UNTESTED)
 
 
@@ -523,6 +524,14 @@ def render(p, t, n=N):
     return out
 
 
+def dim(colors, b):
+    """Extra dim: under 1% the light sits at its lowest step and the colors darken, to a tenth at 0%. Lit channels stay at least 1, so 0% is still on."""
+    if b >= 1:
+        return colors
+    f = 0.1 + 0.9 * b
+    return [[max(1, round(v * f)) if v else 0 for v in c] for c in colors]
+
+
 def kelvin_rgb(k):
     """Rough on-screen color of white at k kelvin (Tanner Helland's fit), for the preview only."""
     t = k / 100
@@ -547,6 +556,7 @@ def save():
     data["_paused"] = sorted(paused)
     data["_ask"] = ask_on
     data["_try_untested"] = try_untested
+    data["_extra_dim"] = extra_dim
     data["_fav_scenes"] = fav_scenes
     data["_lan_asked"] = lan_asked
     tmp = SAVE.with_suffix(".tmp")
@@ -587,16 +597,17 @@ def load():
             bad = True
             return {}
         return value
-    global location, govee_key, ask_on, lan_asked, try_untested, fav_scenes
+    global location, govee_key, ask_on, lan_asked, try_untested, fav_scenes, extra_dim
     govee_key = data.get("_govee_key", "")
     if not isinstance(govee_key, str):
         bad, govee_key = True, ""
-    for name in ("_ask", "_lan_asked", "_try_untested"):
+    for name in ("_ask", "_lan_asked", "_try_untested", "_extra_dim"):
         if name in data and type(data[name]) is not bool:
             bad = True
     ask_on = data.get("_ask") is not False
     try_untested = data.get("_try_untested") is True  # before the lights load: it decides how many bulbs each has
     lan_asked = data.get("_lan_asked") is True
+    extra_dim = data.get("_extra_dim") is True  # before the looks load: it decides if a saved brightness under 1 stays
     favs = data.get("_fav_scenes", [])
     if isinstance(favs, list) and all(isinstance(f, str) and 0 < len(f) <= 80 for f in favs):
         fav_scenes = favs[:200]
@@ -715,7 +726,8 @@ def clean(p, n=N):
         if k in p:
             p[k] = max(0.05, min(hi, float(p[k])))
     if "brightness" in p:
-        p["brightness"] = max(1, min(100, int(p["brightness"])))
+        b = max(0.0, min(100.0, float(p["brightness"])))
+        p["brightness"] = round(b, 2) if b < 1 and extra_dim else max(1, int(b))
     if "on" in p:
         if type(p["on"]) is not bool:
             raise ValueError("Power must be true or false.")
@@ -730,7 +742,7 @@ def push(key, p, remember=True, *, persist=True):
     if st[key]["effect"] == "scene" and not any(k in p for k in ("effect", "colors", "bulbs", "animation")):
         for field, cmd in (("on", "turn"), ("brightness", "brightness")):
             if field in p:
-                send(key, cmd, {"value": int(p[field])})
+                send(key, cmd, {"value": max(1, int(p[field])) if field == "brightness" else int(p[field])})
         st[key].update(p)
         if persist:
             save()
@@ -745,12 +757,12 @@ def push(key, p, remember=True, *, persist=True):
         paused.discard(key)
     if (white or not capability(key)["razer"]) and p.get("on", st[key]["on"]):  # a color command can wake a light that is off; it also ends per-bulb mode
         k = p.get("kelvin", st[key]["kelvin"]) if white else 0
-        c = kelvin_rgb(k) if white else (p.get("colors") or st[key]["colors"])[0]
+        c = kelvin_rgb(k) if white else dim([(p.get("colors") or st[key]["colors"])[0]], p.get("brightness", st[key]["brightness"]))[0]
         send(key, "colorwc", {"color": dict(zip(("r", "g", "b"), c)), "colorTemInKelvin": k})
     if "on" in p:
         send(key, "turn", {"value": 1 if p["on"] else 0})
     if "brightness" in p:
-        send(key, "brightness", {"value": p["brightness"]})
+        send(key, "brightness", {"value": max(1, int(p["brightness"]))})  # the light's lowest step; extra dim goes on in the colors
     with lock:
         s = st[key]
         before = look(s)
@@ -787,7 +799,7 @@ def streamer():
                 continue
             try:
                 s["frame"] = [[int(v) for v in c] for c in render(s, t, capability(key)["bulbs"])]
-                razer(key, razer_frame(s["frame"]))
+                razer(key, razer_frame(dim(s["frame"], s["brightness"])))
             except Exception as e:  # one bad frame or network blip must not kill the stream
                 s["error"] = f"stream: {e}"
         time.sleep(max(0, t + 1 / FPS - time.time()))
@@ -1101,6 +1113,19 @@ def set_fav_scene(scene, on):
             fav_scenes.insert(0, scene)
             del fav_scenes[200:]
         save()
+
+
+def set_extra_dim(enabled):
+    """Settings switch: let brightness go under 1%. Turning it off puts lights under 1% back at 1%."""
+    global extra_dim
+    if type(enabled) is not bool:
+        raise ValueError("Extra dim must be on or off.")
+    with lock:
+        extra_dim = enabled
+        low = [k for k, s in st.items() if s["brightness"] < 1]
+        save()
+    for k in [] if enabled else low:
+        push(k, {"brightness": 1}, remember=False)
 
 
 def set_try_untested(enabled):
@@ -1428,13 +1453,13 @@ def ask_keys(selected):
 
 ASK = """Govee controller. JSON only: {"say":"short reply or one clarification question","actions":[]}, max 16 actions. Unclear: ask, no actions. Only requested changes; no code. No lights: questions, themes and location still work; explain when a light is needed. target=light id|selected|all (default selected); never guess a missing selection.
 Actions:
-{"type":"set","settings":{}} optional fields: on bool, brightness 1-100, effect, colors 1-6 RGB integer triples 0-255, speed .05-5, amount .05-1, bulbs exactly light's slot count RGBs or null, animation or null. Effects: wave, smoothwave (slow), shimmer, twinkle, comet, fire, aurora, solid, pattern, chase, march (colors in order, one per bulb, stepping along), breathe, rainbow, paint, custom. effect white + kelvin 2000-9000 (2700 warm, 4000 neutral, 6500 cool) = the light's real white LEDs, still, any light; use it for warm/cool/true white. razer=false supports only power, brightness, one solid color, white and timers.
+{"type":"set","settings":{}} optional fields: on bool, brightness 1-100 (0-1 = extra dim, below the light's lowest step; only when context extra_dim is true, else turn it on first with extra_dim), effect, colors 1-6 RGB integer triples 0-255, speed .05-5, amount .05-1, bulbs exactly light's slot count RGBs or null, animation or null. Effects: wave, smoothwave (slow), shimmer, twinkle, comet, fire, aurora, solid, pattern, chase, march (colors in order, one per bulb, stepping along), breathe, rainbow, paint, custom. effect white + kelvin 2000-9000 (2700 warm, 4000 neutral, 6500 cool) = the light's real white LEDs, still, any light; use it for warm/cool/true white. razer=false supports only power, brightness, one solid color, white and timers.
 custom animation={"frames":[{"pattern":[RGB,...],"duration":seconds,"fade":0..1}],"shift":integer,"motion":"forward|center|outward","block":integer}. 1-16 frames, 1..bulbs colors/pattern repeated, duration 1/12..60s, fade at end toward next shifted frame; shift -bulbs..bulbs each frame; block 1..bulbs per color. Loop; speed multiplies playback, so send speed 1 with a new custom animation. Prefer short custom patterns for new effects. Slow police: red/blue pattern, block half bulbs, shift half bulbs, duration 2. center moves inward.
 {"type":"paint","indices":[0,1],"color":[r,g,b]} zero based: user-visible bulb 1 is index 0. Use paint for one bulb; leave all other bulbs/lights unchanged. Use supplied light ids/names and per-light capabilities; never assume two lights or group neighboring bulbs.
 {"type":"save_theme","name":"name","settings":{}} creates from DEFAULT + settings without a light; omit settings to save target's resulting look (one look required). {"type":"apply_theme","name":"theme or preset"} restores saved settings including brightness; presets keep brightness. {"type":"rename_theme","name":"old","new":"new"}, {"type":"delete_theme","name":"name"}.
 {"type":"schedule","schedule":{"add":[{"time":"HH:MM|sunset|sunset-20","action":"on|off","days":[5,6],"theme":"name","enabled":true}],"edit":[{"id":"id","enabled":false}],"delete":["id"],"use":true}} optional keys; edit=id+changes. Mon=0..Sun=6, default daily; sunset offset +/-120min, requires location to run. theme/preset on timers only; omit=last look. Max 10 timers/light. use=master switch: no timer runs while false; set true whenever the user wants timers on or running, else keep. Never changes lights now. Midnight off ends the preceding on-night; use same days as on.
 {"type":"location","lat":number,"lon":number} only user-provided coordinates; ask if unknown. {"type":"rename_light","name":"name"}, {"type":"undo"}, {"type":"flash"}, {"type":"reconnect"}, {"type":"forget_light"}, {"type":"scan"}, {"type":"save_lights","lights":[{"id":"discovered id","name":"name"}]}. Setup/network/account actions must be alone; scan then let user choose discovered lights.
-{"type":"govee_refresh"}, {"type":"govee_disconnect"}, {"type":"govee_scenes"}, {"type":"ask_use","use":false}, {"type":"clear_chat"}. Enter account keys in page; browser location/QR/preview/help are page controls. Keep brightness for other edits unless asked. Names max 30 light/40 theme. Chat expires in 5 min."""
+{"type":"govee_refresh"}, {"type":"govee_disconnect"}, {"type":"govee_scenes"}, {"type":"ask_use","use":false}, {"type":"extra_dim","use":true} (Settings switch; off puts lights under 1% back at 1%), {"type":"clear_chat"}. Enter account keys in page; browser location/QR/preview/help are page controls. Keep brightness for other edits unless asked. Names max 30 light/40 theme. Chat expires in 5 min."""
 CHAT_TTL, CHAT_TURNS = 1200, 6
 chat = {"at": 0.0, "turns": []}  # short memory for follow-ups; forgotten after 20 quiet minutes so each ask stays cheap
 ASK_SCHEMA = json.dumps({
@@ -1449,14 +1474,14 @@ ASK_SCHEMA = json.dumps({
         "actions": {"type": "array", "maxItems": 16, "items": {"type": "object", "required": ["type"], "properties": {
             "type": {"type": "string", "enum": ["set", "paint", "save_theme", "apply_theme", "rename_theme",
                 "delete_theme", "schedule", "location", "rename_light", "undo", "flash", "reconnect", "forget_light",
-                "scan", "save_lights", "govee_refresh", "govee_disconnect", "govee_scenes", "ask_use", "clear_chat"]},
+                "scan", "save_lights", "govee_refresh", "govee_disconnect", "govee_scenes", "ask_use", "extra_dim", "clear_chat"]},
             "target": {"type": "string"},
             "color": {"$ref": "#/$defs/rgb"},
             "indices": {"type": "array", "minItems": 1, "maxItems": N,
                         "items": {"type": "integer", "minimum": 0, "maximum": N - 1}},
             "settings": {"type": "object", "additionalProperties": False, "properties": {
                 "on": {"type": "boolean"},
-                "brightness": {"type": "number", "minimum": 1, "maximum": 100},
+                "brightness": {"type": "number", "minimum": 0, "maximum": 100},
                 "speed": {"type": "number", "minimum": .05, "maximum": 5},
                 "amount": {"type": "number", "minimum": .05, "maximum": 1},
                 "effect": {"type": "string", "enum": [*EFFECTS, "white"]},
@@ -1491,7 +1516,7 @@ def ask_prompt(keys, text):
         return {k: v for k, v in p.items() if (k != "bulbs" or bulbs) and v is not None}
     with lock:
         data = {"selected": keys, "lights": {k: {"name": lights[k]["name"], "look": small(look(v)),
-                "capabilities": capability(k), "schedule": schedule[k]} for k, v in st.items()}, "presets": BUILTIN,
+                "capabilities": capability(k), "schedule": schedule[k]} for k, v in st.items()}, "presets": BUILTIN, "extra_dim": extra_dim,
                 "themes": {k: small(v) for k, v in themes.items()},
                 "history": {k: [small(h) for h in st[k]["history"][-3:]] for k in keys},
                 "location_set": location is not None, "found": [{"id": k, "sku": d["sku"]} for k, d in found.items() if k not in lights],
@@ -1533,7 +1558,7 @@ def apply_answer(answer, keys):
     actions = answer.get("actions") if isinstance(answer, dict) else None
     # Network actions take govee_lock before lock; keep them outside the batch lock.
     if (isinstance(actions, list) and len(actions) == 1 and isinstance(actions[0], dict) and
-        actions[0].get("type") in ("flash", "reconnect", "forget_light", "scan", "save_lights", "govee_refresh", "govee_disconnect", "govee_scenes", "ask_use", "clear_chat")):
+        actions[0].get("type") in ("flash", "reconnect", "forget_light", "scan", "save_lights", "govee_refresh", "govee_disconnect", "govee_scenes", "ask_use", "extra_dim", "clear_chat")):
         return _apply_answer(answer, keys)
     with lock:
         return _apply_answer(answer, keys)
@@ -1564,7 +1589,7 @@ def _apply_answer(answer, keys):
                   "rename_light": {"name"}, "undo": set(), "location": {"lat", "lon"},
                   "flash": set(), "reconnect": set(), "forget_light": set(), "scan": set(),
                   "save_lights": {"lights"}, "govee_refresh": set(), "govee_disconnect": set(),
-                  "govee_scenes": set(), "ask_use": {"use"}, "clear_chat": set()}
+                  "govee_scenes": set(), "ask_use": {"use"}, "extra_dim": {"use"}, "clear_chat": set()}
         if kind not in fields or set(a) - (fields[kind] | {"type", "target"}):
             raise ValueError("Unknown action or field.")
         target = a.get("target", "selected")
@@ -1575,7 +1600,7 @@ def _apply_answer(answer, keys):
         if needs_light and (not targets or any(k not in st for k in targets)):
             raise ValueError("Add a light in Manage lights first." if not st else "Pick a saved light, then try again. The selected light may have been forgotten.")
         value = None
-        if kind in ("flash", "reconnect", "forget_light", "scan", "save_lights", "govee_refresh", "govee_disconnect", "govee_scenes", "ask_use", "clear_chat"):
+        if kind in ("flash", "reconnect", "forget_light", "scan", "save_lights", "govee_refresh", "govee_disconnect", "govee_scenes", "ask_use", "extra_dim", "clear_chat"):
             # Network/setup operations cannot be simulated as part of an atomic look batch.
             if len(actions) != 1:
                 raise ValueError("Ask for setup, network or chat changes separately.")
@@ -1606,6 +1631,8 @@ def _apply_answer(answer, keys):
                 if len(targets) != 1:
                     raise ValueError("Pick one light to read its Govee scenes.")
                 return json.dumps(imported_scenes(targets[0]))[:300], False
+            elif kind == "extra_dim":
+                set_extra_dim(a.get("use"))
             elif kind == "ask_use":
                 if type(a.get("use")) is not bool:
                     raise ValueError("Ask use must be true or false.")
@@ -1627,7 +1654,7 @@ def _apply_answer(answer, keys):
                 if a.get("name") not in saved:
                     value.pop("brightness", None)
                 value["on"] = True
-            for field, low, high in (("speed", .05, 5), ("amount", .05, 1), ("brightness", 1, 100)):
+            for field, low, high in (("speed", .05, 5), ("amount", .05, 1), ("brightness", 0 if extra_dim else 1, 100)):
                 if field in value and (type(value[field]) not in (int, float) or not low <= value[field] <= high):
                     raise ValueError("Invalid " + field)
             if "on" in value and type(value["on"]) is not bool:
@@ -1813,7 +1840,7 @@ class H(BaseHTTPRequestHandler):
             return self.reply(200, {"lights": {k: {x: v for x, v in st[k].items() if x != "history" and (x != "frame" or show in ("all", k))} | {"undo": len(st[k]["history"]), "short": short(k), "paused": k in paused} | ({"frame": scene_frame(k)} if st[k]["effect"] == "scene" and show in ("all", k) else {}) | ({"frame": render(st[k], 0, capability(k)["bulbs"])} if st[k]["effect"] == "white" and show in ("all", k) else {}) | d | {"capabilities": capability(k), "untested": d.get("sku") in UNTESTED, "known": d.get("sku") in MODELS}
                                                for k, d in saved if k in st},
                                     "found": [{"id": k, "sku": d["sku"], "short": short(k)} for k, d in found.items() if k not in lights],
-                                    "n": N, "phone": PHONE, "phone_ip": PHONE_IP, "version": VERSION, "claude": CLAUDE, "ask": ask_on, "untested": try_untested, "fav_scenes": fav_scenes, "update": dict(update.settings(), version=APP_VERSION),
+                                    "n": N, "phone": PHONE, "phone_ip": PHONE_IP, "version": VERSION, "claude": CLAUDE, "ask": ask_on, "untested": try_untested, "extra_dim": extra_dim, "fav_scenes": fav_scenes, "update": dict(update.settings(), version=APP_VERSION),
                                     "lan": {"asked": lan_open(), "allowed": allowed, "fallback": allowed is False and fallback_app()}})
         if self.path == "/api/previews":
             return self.reply(200, PREVIEWS)
@@ -1853,6 +1880,9 @@ class H(BaseHTTPRequestHandler):
                 return self.reply(200, {"ok": True})
             if self.path == "/api/fav-scene":
                 set_fav_scene(body.get("scene"), body.get("on"))
+                return self.reply(200, {"ok": True})
+            if self.path == "/api/extra-dim":
+                set_extra_dim(body.get("enabled"))
                 return self.reply(200, {"ok": True})
             if self.path == "/api/untested":
                 set_try_untested(body.get("enabled"))

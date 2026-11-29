@@ -42,6 +42,18 @@
   input[type=range]::-moz-range-progress { height:var(--h); border-radius:99px; background:var(--fill); }
   input[type=range]::-moz-range-thumb { width:var(--t); height:var(--t); border:0; border-radius:50%; background:#fff; box-shadow:0 0 0 .5px rgba(0,0,0,.14), 0 2px 6px rgba(0,0,0,.16); }
   input[type=range]:disabled { opacity:.35; }
+  /* extra dim on: a small gap in the track marks where the light's own 1% ends and the darker-colors zone starts */
+  #bright.extra { --cut:calc(10 / 110); --gap:linear-gradient(var(--card), var(--card)) calc(var(--t) / 2 + var(--cut) * (100% - var(--t)) - 1.5px) 0 / 3px 100% no-repeat; }
+  #bright.extra::-webkit-slider-runnable-track { background:var(--gap), linear-gradient(var(--fill), var(--fill)) 0 0 / calc(var(--t) / 2 + var(--p) * (100% - var(--t))) 100% no-repeat, #e4e2dc; }
+  #bright.extra::-moz-range-track { background:var(--gap), #e4e2dc; }
+  .white { margin-top:14px; border-top:1px solid var(--line); }
+  .white summary { display:flex; align-items:center; gap:10px; min-height:48px; list-style:none; cursor:pointer; font-size:15px; font-weight:500; }
+  .white summary::-webkit-details-marker { display:none; }
+  .white summary small { margin-left:auto; font-size:14px; font-weight:400; color:var(--mute); }
+  .white summary::after { content:""; width:7px; height:7px; border:solid var(--mute); border-width:0 1.5px 1.5px 0; rotate:45deg; translate:0 -2px; transition:rotate 200ms var(--ease-out); }
+  .white[open] summary::after { rotate:225deg; translate:0 2px; }
+  .white[open] > .row { animation:rise 200ms var(--ease-out) both; }
+  .tdot { width:18px; height:18px; border-radius:50%; background:linear-gradient(135deg, #ffb46b, #fff4ec 60%, #e9ecff); box-shadow:inset 0 0 0 1px rgba(0,0,0,.12); }
   #kelvin { --fill:transparent; --temp:linear-gradient(90deg, #ff8b14, #ffb46b 22%, #ffd9b8 48%, #fff4ec 78%, #f2f3ff); }
   #kelvin::-webkit-slider-runnable-track { background:var(--temp); box-shadow:inset 0 0 0 .5px rgba(0,0,0,.12); }
   #kelvin::-moz-range-track { background:var(--temp); }
@@ -567,16 +579,17 @@
     <p class="hint" id="colorHint" aria-live="polite"></p>
     <p class="hint" id="colorsNote" style="margin-top:4px" hidden></p>
     <div class="swatches" id="swatches" role="group" aria-label="Quick colors"><button class="sw custom" id="custom" aria-label="Any color" popovertarget="colorPicker" title="Any color"></button></div>
+    <details class="white" id="whiteBox">
+      <summary><span class="tdot" aria-hidden="true"></span>True white<small id="whiteState">The light’s own white LEDs</small></summary>
+      <div class="row" style="align-items:flex-end;gap:12px;flex-wrap:nowrap">
+        <div class="ctl grow"><label class="small" for="kelvin">Warm to cool <b id="kelvinVal" aria-hidden="true"></b></label><input type="range" id="kelvin" min="2000" max="6500" step="100" value="2700"></div>
+        <button class="btn" id="whiteBtn" aria-pressed="false" onclick="setWhite()">Use white</button>
+      </div>
+    </details>
     <div class="row" style="margin-top:14px">
       <button class="btn" onclick="saveTheme()">Save as theme</button>
       <button class="btn" id="swap" onclick="swapColors()">Swap colors</button>
     </div>
-  </div>
-
-  <div class="card" id="whiteCard">
-    <div class="head"><h2>White</h2><button class="btn" id="whiteBtn" aria-pressed="false" onclick="setWhite()">Use white</button></div>
-    <p class="hint" style="margin:0 0 10px">The light’s own white LEDs, cleaner than a color mix. White stays still.</p>
-    <div class="ctl"><label class="small" for="kelvin">Warm to cool <b id="kelvinVal" aria-hidden="true"></b></label><input type="range" id="kelvin" min="2000" max="6500" step="100" value="2700"></div>
   </div>
 
   <div class="card" id="fxCard" data-advanced>
@@ -666,6 +679,7 @@
     <h2>App</h2>
     <label class="setrow" for="autoUpdate"><span>Auto-update<small id="appVersion"></small></span><input type="checkbox" class="switch" role="switch" id="autoUpdate" checked onchange="post('/api/update', {enabled:this.checked})"></label>
     <label class="setrow" for="tryUntested"><span>Try untested models<small>Per-bulb effects on lights nobody has confirmed yet</small></span><input type="checkbox" class="switch" role="switch" id="tryUntested" onchange="post('/api/untested', {enabled:this.checked})"></label>
+    <label class="setrow" for="extraDim"><span>Extra dim<small>Brightness goes below 1%. Effects and colors get darker; white and Govee scenes stop at 1%.</small></span><input type="checkbox" class="switch" role="switch" id="extraDim" onchange="post('/api/extra-dim', {enabled:this.checked})"></label>
     <details><summary>Lights turning on or off by themselves?</summary>
       <p class="hint">Timers and automations in the Govee Home app keep running. Check Timer and Automation for that light in Govee Home.</p>
       <ul class="list" id="outsideEvents"></ul>
@@ -1240,7 +1254,9 @@ window.addEventListener('resize', () => $('colorPicker').hidePopover());
 // the page (touch-action:pan-y) and a drag can start anywhere on the track. Keyboard and VoiceOver use the input.
 let held = null, holdUntil = 0;
 const holding = r => r === held && (r.classList.contains('drag') || performance.now() < holdUntil);
-const SHOW = {kelvin: v => (v < 3300 ? 'Warm' : v < 4800 ? 'Neutral' : 'Cool') + ' · ' + v + 'K', bright: v => v + '%', speed: v => +(+v).toFixed(2) + '×', amount: v => Math.round(v * 100) + '%',
+// extra dim: slider -10..0 = 0..1% (darker colors), 1..100 = the light's own brightness
+const toSlider = b => b < 1 ? Math.round(b * 10) - 10 : b, fromSlider = v => v < 0 ? (v + 10) / 10 : Math.max(1, v);
+const SHOW = {kelvin: v => (v < 3300 ? 'Warm' : v < 4800 ? 'Neutral' : 'Cool') + ' · ' + v + 'K', bright: v => { const b = fromSlider(+v); return b < 1 ? `${b}% · extra dim` : b + '%'; }, speed: v => +(+v).toFixed(2) + '×', amount: v => Math.round(v * 100) + '%',
   offset: v => offsetWords(+v) + (sunsetToday ? ' · today ' + fmt(timeOf(sunsetSpec(+v))) : '')};
 function slid(r) {
   const t = SHOW[r.id](r.value);
@@ -1278,7 +1294,7 @@ function placeMotionControls() {
   parent.insertBefore($('motionControls'), $(compactControls.matches ? 'themeSave' : 'effects'));
 }
 compactControls.addEventListener('change', () => { askOpen(false); placeMotionControls(); }); placeMotionControls();
-let shownColors = '';
+let shownColors = '', wasWhite = false;
 function syncControls() {
   const s = cur(); if (!s) return;
   themeSaveUI();
@@ -1317,8 +1333,8 @@ function syncControls() {
   $('amountLabel').textContent = AMOUNT[s.effect] || 'Amount';
   $('speed').disabled = NO_SPEED.includes(s.effect); $('amount').disabled = !AMOUNT[s.effect];
   $('swap').disabled = s.colors.length < 2;
-  const white = s.effect === 'white'; $('whiteBtn').classList.toggle('dark', white); $('whiteBtn').setAttribute('aria-pressed', white); $('whiteBtn').textContent = white ? 'White on' : 'Use white';
-  [['bright', s.brightness], ['speed', s.speed], ['amount', s.amount], ['kelvin', s.kelvin || 2700]].forEach(([id, v]) => { const r = $(id); if (!holding(r)) { r.value = v; slid(r); } });
+  const white = s.effect === 'white'; $('whiteBtn').classList.toggle('dark', white); $('whiteBtn').setAttribute('aria-pressed', white); $('whiteBtn').textContent = white ? 'White on' : 'Use white'; $('whiteState').textContent = white ? `On · ${s.kelvin}K` : 'The light’s own white LEDs'; if (white && !wasWhite) $('whiteBox').open = true; wasWhite = white;  // opens once when white starts, so it can still be closed
+  [['bright', toSlider(s.brightness)], ['speed', s.speed], ['amount', s.amount], ['kelvin', s.kelvin || 2700]].forEach(([id, v]) => { const r = $(id); if (!holding(r)) { r.value = v; slid(r); } });
   if (full) adaptEffects();
   const anim = s.effect === 'custom' && s.animation;
   const cs = anim ? animColors(anim) : full ? s.colors : s.colors.slice(0, 1);
@@ -1637,7 +1653,7 @@ $('tabs').onkeydown = e => {  // arrow keys move between lights, as in any tab l
   const b = bs[(i + d + bs.length) % bs.length]; b.focus(); pickTab(b.dataset.k); e.preventDefault();
 };
 $('power').onclick = () => { const on = !(cur() && cur().on); set({on}, `${where()} turned ${on ? 'on' : 'off'}`); };
-$('bright').onchange = () => adjustSetting({brightness: +$('bright').value, ...(cur()?.on ? {} : {on: true})}, 'brightness');
+$('bright').onchange = () => adjustSetting({brightness: fromSlider(+$('bright').value), ...(cur()?.on ? {} : {on: true})}, 'brightness');
 $('speed').onchange = () => adjustSetting({speed: +$('speed').value}, 'speed');
 const setWhite = () => set({effect: 'white', kelvin: +$('kelvin').value, on: true}, `White ${$('kelvin').value}K on ${where()}`);
 $('kelvin').onchange = setWhite;
@@ -1706,6 +1722,7 @@ async function refresh(quick) {  // quick = only the bulbs; the rest of the page
   $('feedback').href = feedbackURL();
   $('autoUpdate').checked = state.update?.enabled !== false;
   $('tryUntested').checked = !!state.untested;
+  $('extraDim').checked = !!state.extra_dim; $('bright').min = state.extra_dim ? -10 : 1; $('bright').classList.toggle('extra', !!state.extra_dim);
   $('appVersion').textContent = (state.update?.version || state.version).slice(0, 12);
   $('askCard').hidden = $('themesAsk').hidden = !(state.claude && state.ask);
   $('askUse').hidden = !state.claude; $('askUse').checked = !!state.ask; $('askGet').hidden = state.claude;
