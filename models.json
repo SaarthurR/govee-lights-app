@@ -6,6 +6,7 @@
       "hardware": "Seen on a real light. The entry's tested field says when and on which firmware.",
       "signalrgb": "https://github.com/RobThePCGuy/SignalRGB-Govee-Network-Plugin at 8b4e36d: the LED counts it streams over razer.",
       "govee-local-api": "https://github.com/Galorhallen/govee-local-api at a3fe441: segment counts. Right for the H608B (15), wrong for the H61D3 (lists 15, real 7).",
+      "user-report": "A user's GitHub issue, named in the note. Nobody here has seen it, so it stays untested.",
       "openrgb": "https://github.com/CalcProgrammer1/OpenRGB Controllers/GoveeController/RGBController_Govee.cpp",
       "govee_lists_razer": "Govee's own product list marks the model as supporting razer, from https://github.com/fu-raz/signalrgb-govee-direct-connect at b6bdd85. A missing flag means unknown, not unsupported: the H612B has none and works."
   },
@@ -100,7 +101,7 @@
     "H70B1": {"slots": 10, "status": "untested", "name": "1.5*2m 520LED Curtain Lights", "source": "signalrgb", "govee_lists_razer": true},
     "H70B5": {"slots": 3, "status": "untested", "name": "1560LED Curtain Lights", "source": "govee-local-api"},
     "H70C4": {"slots": 10, "status": "untested", "name": "20m Christmas String Lights 2", "source": "govee-local-api"},
-    "H70C5": {"slots": 10, "status": "untested", "name": "30m Christmas String Lights 2", "source": "govee-local-api"},
+    "H70C5": {"slots": 44, "status": "untested", "name": "30m Christmas String Lights 2", "source": "user-report", "note": "issue #2: 44 looked best, colors a bit stretched; more than 44 goes dark"},
     "H70C7": {"slots": 10, "status": "untested", "name": "50m Christmas String Lights 2", "source": "govee-local-api"},
     "H70D1": {"slots": 10, "status": "untested", "name": "10m RGBIC Outdoor Icicle Lights", "source": "govee-local-api"},
     "H70D2": {"slots": 10, "status": "untested", "name": "20m RGBIC Outdoor Icicle Lights", "source": "govee-local-api"},

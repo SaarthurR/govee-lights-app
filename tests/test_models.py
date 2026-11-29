@@ -86,7 +86,7 @@ class ModelChecks(unittest.TestCase):
         self.assertEqual(sorted(table), list(table))  # kept in order, so two people adding models rarely collide
         for sku, m in table.items():
             self.assertIn(m["status"], ("tested", "untested"), sku)
-            self.assertIn(m["source"], ("hardware", "signalrgb", "govee-local-api", "openrgb"), sku)
+            self.assertIn(m["source"], ("hardware", "signalrgb", "govee-local-api", "openrgb", "user-report"), sku)
             self.assertEqual(m["status"] == "tested", m["source"] == "hardware", sku)
             self.assertEqual("tested" in m, m["status"] == "tested", sku)  # a tested model says when
         for sku, n in (("H805D", 132), ("H619A", 20), ("H608B", 15), ("H612B", 10), ("H16C0", 7), ("H61D3", 7), ("H6056", 12)):
