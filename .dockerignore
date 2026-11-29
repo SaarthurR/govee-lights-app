@@ -1,0 +1,16 @@
+.git
+.github
+.venv
+**/__pycache__
+**/node_modules
+*.log
+state*.json
+state*.tmp
+docs/*.png
+docs/protocol.md
+tests
+launcher/*.swift
+launcher/*.icns
+install.ps1
+Dockerfile
+.dockerignore
