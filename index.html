@@ -42,6 +42,9 @@
   input[type=range]::-moz-range-progress { height:var(--h); border-radius:99px; background:var(--fill); }
   input[type=range]::-moz-range-thumb { width:var(--t); height:var(--t); border:0; border-radius:50%; background:#fff; box-shadow:0 0 0 .5px rgba(0,0,0,.14), 0 2px 6px rgba(0,0,0,.16); }
   input[type=range]:disabled { opacity:.35; }
+  #kelvin { --fill:transparent; --temp:linear-gradient(90deg, #ff8b14, #ffb46b 22%, #ffd9b8 48%, #fff4ec 78%, #f2f3ff); }
+  #kelvin::-webkit-slider-runnable-track { background:var(--temp); box-shadow:inset 0 0 0 .5px rgba(0,0,0,.12); }
+  #kelvin::-moz-range-track { background:var(--temp); }
   input[type=range]:focus-visible { outline:none; }
   input[type=range]:focus-visible::-webkit-slider-thumb { box-shadow:0 0 0 2px #fff, 0 0 0 4px var(--ink); }
   @media (pointer:coarse) { input[type=range] { --t:28px; } }
@@ -568,6 +571,12 @@
       <button class="btn" onclick="saveTheme()">Save as theme</button>
       <button class="btn" id="swap" onclick="swapColors()">Swap colors</button>
     </div>
+  </div>
+
+  <div class="card" id="whiteCard">
+    <div class="head"><h2>White</h2><button class="btn" id="whiteBtn" aria-pressed="false" onclick="setWhite()">Use white</button></div>
+    <p class="hint" style="margin:0 0 10px">The light’s own white LEDs, cleaner than a color mix. White stays still.</p>
+    <div class="ctl"><label class="small" for="kelvin">Warm to cool <b id="kelvinVal" aria-hidden="true"></b></label><input type="range" id="kelvin" min="2000" max="6500" step="100" value="2700"></div>
   </div>
 
   <div class="card" id="fxCard" data-advanced>
@@ -1231,7 +1240,7 @@ window.addEventListener('resize', () => $('colorPicker').hidePopover());
 // the page (touch-action:pan-y) and a drag can start anywhere on the track. Keyboard and VoiceOver use the input.
 let held = null, holdUntil = 0;
 const holding = r => r === held && (r.classList.contains('drag') || performance.now() < holdUntil);
-const SHOW = {bright: v => v + '%', speed: v => +(+v).toFixed(2) + '×', amount: v => Math.round(v * 100) + '%',
+const SHOW = {kelvin: v => (v < 3300 ? 'Warm' : v < 4800 ? 'Neutral' : 'Cool') + ' · ' + v + 'K', bright: v => v + '%', speed: v => +(+v).toFixed(2) + '×', amount: v => Math.round(v * 100) + '%',
   offset: v => offsetWords(+v) + (sunsetToday ? ' · today ' + fmt(timeOf(sunsetSpec(+v))) : '')};
 function slid(r) {
   const t = SHOW[r.id](r.value);
@@ -1262,7 +1271,7 @@ document.querySelectorAll('input[type=range]').forEach(r => {
   r.addEventListener('input', () => { held = r; holdUntil = performance.now() + 1500; slid(r); });
   slid(r);
 });
-const NO_SPEED = ['solid', 'pattern', 'paint'];
+const NO_SPEED = ['solid', 'pattern', 'paint', 'white'];
 const compactControls = matchMedia('(max-width:999px)');
 function placeMotionControls() {
   const parent = $(compactControls.matches ? 'liveCard' : 'fxCard');
@@ -1273,7 +1282,7 @@ let shownColors = '';
 function syncControls() {
   const s = cur(); if (!s) return;
   themeSaveUI();
-  const own = {rainbow: 'Rainbow makes its own colors. Pick another effect to use these.', custom: 'These are the colors of this animation. Change one and the animation uses it.'}[s.effect];
+  const own = {rainbow: 'Rainbow makes its own colors. Pick another effect to use these.', custom: 'These are the colors of this animation. Change one and the animation uses it.', white: 'White is on. Pick a color or an effect to go back to colors.'}[s.effect];
   $('colorsNote').textContent = own || ''; $('colorsNote').hidden = !own;
   const full = advanced();
   document.body.classList.toggle('basic', !full);
@@ -1292,7 +1301,7 @@ function syncControls() {
   $('allNote').hidden = !all;
   document.querySelectorAll('#groups .tile, #mythemes .wrap').forEach(b => {
     const p = JSON.parse((b.dataset.look ? b : b.querySelector('.tile')).dataset.look);
-    b.hidden = !full && (p.effect !== 'solid' || p.colors?.length !== 1);
+    b.hidden = !full && p.effect !== 'white' && (p.effect !== 'solid' || p.colors?.length !== 1);
   });
   if (N !== (full ? s.capabilities.bulbs : 0)) {
     N = full ? s.capabilities.bulbs : 0; sel.clear(); last = null; $('strip').replaceChildren();
@@ -1301,14 +1310,15 @@ function syncControls() {
   $('power').classList.toggle('on', !!s.on); $('power').setAttribute('aria-pressed', !!s.on);
   $('undo').disabled = !s.undo;
   const down = (light === 'all' ? ids() : [light]).filter(k => state.lights[k] && state.lights[k].error).map(nameOf);
-  alertUI(down.length ? `${and(down)} stopped responding.` : s.paused && s.effect !== 'scene' ? 'Something else changed this light. Streaming is paused. Tap a look or Reconnect to resume.' : '', true);
+  alertUI(down.length ? `${and(down)} stopped responding.` : s.paused && !['scene', 'white'].includes(s.effect) ? 'Something else changed this light. Streaming is paused. Tap a look or Reconnect to resume.' : '', true);
   document.querySelectorAll('#effects .tile').forEach(b => b.classList.toggle('on', b.dataset.e === s.effect));
   document.querySelectorAll('#groups .tile, #mythemes .tile').forEach(b => { const p = JSON.parse(b.dataset.look); b.classList.toggle('on', Object.keys(p).every(k => same(p[k], s[k]))); });
   markOnlightScene();
   $('amountLabel').textContent = AMOUNT[s.effect] || 'Amount';
   $('speed').disabled = NO_SPEED.includes(s.effect); $('amount').disabled = !AMOUNT[s.effect];
   $('swap').disabled = s.colors.length < 2;
-  [['bright', s.brightness], ['speed', s.speed], ['amount', s.amount]].forEach(([id, v]) => { const r = $(id); if (!holding(r)) { r.value = v; slid(r); } });
+  const white = s.effect === 'white'; $('whiteBtn').classList.toggle('dark', white); $('whiteBtn').setAttribute('aria-pressed', white); $('whiteBtn').textContent = white ? 'White on' : 'Use white';
+  [['bright', s.brightness], ['speed', s.speed], ['amount', s.amount], ['kelvin', s.kelvin || 2700]].forEach(([id, v]) => { const r = $(id); if (!holding(r)) { r.value = v; slid(r); } });
   if (full) adaptEffects();
   const anim = s.effect === 'custom' && s.animation;
   const cs = anim ? animColors(anim) : full ? s.colors : s.colors.slice(0, 1);
@@ -1629,6 +1639,8 @@ $('tabs').onkeydown = e => {  // arrow keys move between lights, as in any tab l
 $('power').onclick = () => { const on = !(cur() && cur().on); set({on}, `${where()} turned ${on ? 'on' : 'off'}`); };
 $('bright').onchange = () => adjustSetting({brightness: +$('bright').value, ...(cur()?.on ? {} : {on: true})}, 'brightness');
 $('speed').onchange = () => adjustSetting({speed: +$('speed').value}, 'speed');
+const setWhite = () => set({effect: 'white', kelvin: +$('kelvin').value, on: true}, `White ${$('kelvin').value}K on ${where()}`);
+$('kelvin').onchange = setWhite;
 $('amount').onchange = () => adjustSetting({amount: +$('amount').value}, 'amount');
 // chat: the server keeps the last few turns and forgets them after 20 quiet minutes
 let chatTimer;

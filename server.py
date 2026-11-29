@@ -38,9 +38,9 @@ FPS = 12
 HISTORY = 30
 EFFECTS = ("wave", "smoothwave", "shimmer", "twinkle", "comet", "fire", "aurora",
            "solid", "pattern", "chase", "march", "breathe", "rainbow", "paint", "custom")
-KEYS = ("effect", "colors", "speed", "amount", "brightness", "on", "bulbs", "animation", "scene")
+KEYS = ("effect", "colors", "speed", "amount", "brightness", "on", "bulbs", "animation", "scene", "kelvin")
 DEFAULT = {"effect": "wave", "colors": [[255, 200, 80], [255, 255, 255]], "speed": 1.0, "amount": 0.3,
-           "brightness": 100, "on": True, "bulbs": None, "animation": None, "scene": None}
+           "brightness": 100, "on": True, "bulbs": None, "animation": None, "scene": None, "kelvin": 2700}
 GOLD, SILVER = [255, 200, 80], [255, 255, 255]
 PRESETS = [
     ("Silver & gold wave", {"effect": "wave", "colors": [GOLD, SILVER], "speed": 1, "amount": 0.3}),
@@ -123,8 +123,8 @@ def light_settings(key, p):
     cap = capability(key)
     if st.get(key, {}).get("effect") == "scene" and set(p) <= {"on", "brightness"}:
         return clean(p, cap["bulbs"])
-    if not cap["razer"] and p.get("effect") != "scene":
-        p = {k: v for k, v in p.items() if k in ("on", "brightness", "colors")}
+    if not cap["razer"] and p.get("effect") not in ("scene", "white"):
+        p = {k: v for k, v in p.items() if k in ("on", "brightness", "colors", "kelvin")}
         p = dict(p, effect="solid", bulbs=None, animation=None)
         p["colors"] = p.get("colors", (st.get(key) or DEFAULT)["colors"])[:1]
     return clean(p, cap["bulbs"])
@@ -461,6 +461,8 @@ def render(p, t, n=N):
         return custom_frame(p.get("animation"), t, n, sp)  # speed plays the animation faster or slower
     if e == "solid":
         return [c0] * n
+    if e == "white":
+        return [kelvin_rgb(p.get("kelvin") or 2700)] * n
     if e == "pattern":
         return [cs[i % len(cs)] for i in range(n)]
     if e == "paint":
@@ -519,6 +521,15 @@ def render(p, t, n=N):
             c = mix(c, SILVER, (tw - 0.93) / 0.07 * amt)
         out.append(c)
     return out
+
+
+def kelvin_rgb(k):
+    """Rough on-screen color of white at k kelvin (Tanner Helland's fit), for the preview only."""
+    t = k / 100
+    r = 255 if t <= 66 else 329.7 * (t - 60) ** -0.1332
+    g = 99.47 * math.log(t) - 161.12 if t <= 66 else 288.12 * (t - 60) ** -0.0755
+    b = 255 if t >= 66 else 0 if t <= 19 else 138.52 * math.log(t - 10) - 305.04
+    return [int(max(0, min(255, v))) for v in (r, g, b)]
 
 
 def look(s):
@@ -673,7 +684,7 @@ def load():
         bad = True
     else:
         paused.update(k for k in saved_paused if k in st)
-    paused.update(k for k, v in st.items() if v["effect"] == "scene")
+    paused.update(k for k, v in st.items() if v["effect"] in ("scene", "white"))
     if bad:
         keep_bad()
 
@@ -681,7 +692,11 @@ def load():
 def clean(p, n=N):
     """Validate settings from the UI or Claude."""
     p = {k: v for k, v in p.items() if k in KEYS}
-    if "effect" in p and p["effect"] not in (*EFFECTS, "scene"):
+    if "kelvin" in p and (type(p["kelvin"]) not in (int, float) or not 2000 <= p["kelvin"] <= 9000):
+        raise ValueError("White goes from 2000 K (warm) to 9000 K (cool).")
+    if "kelvin" in p:
+        p["kelvin"] = int(p["kelvin"])
+    if "effect" in p and p["effect"] not in (*EFFECTS, "scene", "white"):
         raise ValueError(f"effect must be one of {EFFECTS}")
     if p.get("scene") is not None and (not isinstance(p["scene"], str) or not 0 < len(p["scene"]) <= 200):
         raise ValueError("Invalid scene name")
@@ -721,12 +736,17 @@ def push(key, p, remember=True, *, persist=True):
             save()
         return False
     p["scene"] = None
-    if st[key]["effect"] == "scene" and "effect" not in p:
+    if st[key]["effect"] == "scene" and "effect" not in p or st[key]["effect"] == "white" and any(k in p for k in ("colors", "bulbs", "animation")) and "effect" not in p:
         p["effect"] = "solid"
-    paused.discard(key)
-    if not capability(key)["razer"] and p.get("on", st[key]["on"]):  # a color command can wake a light that is off
-        c = (p.get("colors") or st[key]["colors"])[0]
-        send(key, "colorwc", {"color": dict(zip(("r", "g", "b"), c)), "colorTemInKelvin": 0})
+    white = p.get("effect", st[key]["effect"]) == "white"  # the light's own white LEDs: one still color, no per-bulb stream
+    if white:
+        paused.add(key)
+    else:
+        paused.discard(key)
+    if (white or not capability(key)["razer"]) and p.get("on", st[key]["on"]):  # a color command can wake a light that is off; it also ends per-bulb mode
+        k = p.get("kelvin", st[key]["kelvin"]) if white else 0
+        c = kelvin_rgb(k) if white else (p.get("colors") or st[key]["colors"])[0]
+        send(key, "colorwc", {"color": dict(zip(("r", "g", "b"), c)), "colorTemInKelvin": k})
     if "on" in p:
         send(key, "turn", {"value": 1 if p["on"] else 0})
     if "brightness" in p:
@@ -742,7 +762,7 @@ def push(key, p, remember=True, *, persist=True):
         s["error"] = None
         if persist:
             save()
-    if s["on"]:
+    if s["on"] and not white:
         razer(key, ARM)
     return added
 
@@ -1408,7 +1428,7 @@ def ask_keys(selected):
 
 ASK = """Govee controller. JSON only: {"say":"short reply or one clarification question","actions":[]}, max 16 actions. Unclear: ask, no actions. Only requested changes; no code. No lights: questions, themes and location still work; explain when a light is needed. target=light id|selected|all (default selected); never guess a missing selection.
 Actions:
-{"type":"set","settings":{}} optional fields: on bool, brightness 1-100, effect, colors 1-6 RGB integer triples 0-255, speed .05-5, amount .05-1, bulbs exactly light's slot count RGBs or null, animation or null. Effects: wave, smoothwave (slow), shimmer, twinkle, comet, fire, aurora, solid, pattern, chase, march (colors in order, one per bulb, stepping along), breathe, rainbow, paint, custom. razer=false supports only power, brightness, one solid color and timers.
+{"type":"set","settings":{}} optional fields: on bool, brightness 1-100, effect, colors 1-6 RGB integer triples 0-255, speed .05-5, amount .05-1, bulbs exactly light's slot count RGBs or null, animation or null. Effects: wave, smoothwave (slow), shimmer, twinkle, comet, fire, aurora, solid, pattern, chase, march (colors in order, one per bulb, stepping along), breathe, rainbow, paint, custom. effect white + kelvin 2000-9000 (2700 warm, 4000 neutral, 6500 cool) = the light's real white LEDs, still, any light; use it for warm/cool/true white. razer=false supports only power, brightness, one solid color, white and timers.
 custom animation={"frames":[{"pattern":[RGB,...],"duration":seconds,"fade":0..1}],"shift":integer,"motion":"forward|center|outward","block":integer}. 1-16 frames, 1..bulbs colors/pattern repeated, duration 1/12..60s, fade at end toward next shifted frame; shift -bulbs..bulbs each frame; block 1..bulbs per color. Loop; speed multiplies playback, so send speed 1 with a new custom animation. Prefer short custom patterns for new effects. Slow police: red/blue pattern, block half bulbs, shift half bulbs, duration 2. center moves inward.
 {"type":"paint","indices":[0,1],"color":[r,g,b]} zero based: user-visible bulb 1 is index 0. Use paint for one bulb; leave all other bulbs/lights unchanged. Use supplied light ids/names and per-light capabilities; never assume two lights or group neighboring bulbs.
 {"type":"save_theme","name":"name","settings":{}} creates from DEFAULT + settings without a light; omit settings to save target's resulting look (one look required). {"type":"apply_theme","name":"theme or preset"} restores saved settings including brightness; presets keep brightness. {"type":"rename_theme","name":"old","new":"new"}, {"type":"delete_theme","name":"name"}.
@@ -1439,7 +1459,8 @@ ASK_SCHEMA = json.dumps({
                 "brightness": {"type": "number", "minimum": 1, "maximum": 100},
                 "speed": {"type": "number", "minimum": .05, "maximum": 5},
                 "amount": {"type": "number", "minimum": .05, "maximum": 1},
-                "effect": {"type": "string", "enum": list(EFFECTS)},
+                "effect": {"type": "string", "enum": [*EFFECTS, "white"]},
+                "kelvin": {"type": "integer", "minimum": 2000, "maximum": 9000},
                 "colors": {"type": "array", "minItems": 1, "maxItems": 6, "items": {"$ref": "#/$defs/rgb"}},
                 "bulbs": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/pattern"}]},
                 "animation": {"anyOf": [{"type": "null"}, {"type": "object", "required": ["frames"], "additionalProperties": False, "properties": {
@@ -1789,7 +1810,7 @@ class H(BaseHTTPRequestHandler):
             show = parse_qs(urlparse(self.path).query).get("light", ["all"])[0]  # the page polls 25x/s: send only the shown light's bulbs
             saved = list(lights.items())
             allowed = lan_allowed()
-            return self.reply(200, {"lights": {k: {x: v for x, v in st[k].items() if x != "history" and (x != "frame" or show in ("all", k))} | {"undo": len(st[k]["history"]), "short": short(k), "paused": k in paused} | ({"frame": scene_frame(k)} if st[k]["effect"] == "scene" and show in ("all", k) else {}) | d | {"capabilities": capability(k), "untested": d.get("sku") in UNTESTED, "known": d.get("sku") in MODELS}
+            return self.reply(200, {"lights": {k: {x: v for x, v in st[k].items() if x != "history" and (x != "frame" or show in ("all", k))} | {"undo": len(st[k]["history"]), "short": short(k), "paused": k in paused} | ({"frame": scene_frame(k)} if st[k]["effect"] == "scene" and show in ("all", k) else {}) | ({"frame": render(st[k], 0, capability(k)["bulbs"])} if st[k]["effect"] == "white" and show in ("all", k) else {}) | d | {"capabilities": capability(k), "untested": d.get("sku") in UNTESTED, "known": d.get("sku") in MODELS}
                                                for k, d in saved if k in st},
                                     "found": [{"id": k, "sku": d["sku"], "short": short(k)} for k, d in found.items() if k not in lights],
                                     "n": N, "phone": PHONE, "phone_ip": PHONE_IP, "version": VERSION, "claude": CLAUDE, "ask": ask_on, "untested": try_untested, "fav_scenes": fav_scenes, "update": dict(update.settings(), version=APP_VERSION),
