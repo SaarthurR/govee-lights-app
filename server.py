@@ -764,8 +764,8 @@ def clean(p, n=N):
     if "colors" in p:
         p["colors"] = rgb_list(p["colors"], 6)
     if p.get("bulbs") is not None:
-        b = rgb_list(p["bulbs"], N)[:n]
-        p["bulbs"] = b + [[0, 0, 0]] * (n - len(b))
+        b = rgb_list(p["bulbs"], N)
+        p["bulbs"] = [b[i % len(b)] for i in range(n)]  # a short pattern repeats along the light
     for k, hi in (("speed", 5.0), ("amount", 1.0)):  # amount over 1 drives fire and shimmer negative
         if k in p:
             p[k] = max(0.05, min(hi, float(p[k])))
@@ -1576,9 +1576,9 @@ def ask_keys(selected):
     return [selected] if isinstance(selected, str) and selected in lights else []
 
 
-ASK = """Govee controller. JSON only: {"say":"short reply or one clarification question","actions":[]}, max 16 actions. Unclear: ask, no actions. Only requested changes; no code. No lights: questions, themes and location still work; explain when a light is needed. target=light id|selected|all (default selected); never guess a missing selection. Schedule asks about all/every timers, or timers named by theme or time that exist on other lights, target every light that has them, and say which lights changed.
+ASK = """Govee controller. JSON only: {"say":"short reply or one clarification question","actions":[]}, max 16 actions. Unclear: ask, no actions. say only what the actions really change. Only requested changes; no code. No lights: questions, themes and location still work; explain when a light is needed. target=light id|selected|all (default selected); never guess a missing selection. Schedule asks about all/every timers, or timers named by theme or time that exist on other lights, target every light that has them, and say which lights changed.
 Actions:
-{"type":"set","settings":{}} optional fields: on bool, brightness 1-100 (0-1 = extra dim, below the light's lowest step; only when context extra_dim is true, else turn it on first with extra_dim), effect, colors 1-6 RGB integer triples 0-255, speed .05-5, amount .05-1, bulbs exactly light's slot count RGBs or null, animation or null. Effects: wave, smoothwave (slow), shimmer, twinkle, comet, fire, aurora, solid, pattern, chase, march (colors in order, one per bulb, stepping along), breathe, rainbow, paint, custom. effect white + kelvin 2000-9000 (2700 warm, 4000 neutral, 6500 cool) = the light's real white LEDs, still, any light; use it for warm/cool/true white. razer=false supports only power, brightness, one solid color, white and timers.
+{"type":"set","settings":{}} optional fields: on bool, brightness 1-100 (0-1 = extra dim, below the light's lowest step; only when context extra_dim is true, else turn it on first with extra_dim), effect, colors 1-6 RGB integer triples 0-255, speed .05-5, amount .05-1, bulbs light's slot count RGBs (a shorter list repeats along the light) or null, animation or null. Effects: wave, smoothwave (slow), shimmer, twinkle, comet, fire, aurora, solid, pattern, chase (color blocks moving along; amount sets bulbs per color: under .17 = 1, .3 = 2, .5 = 4), march (colors in order, one per bulb, stepping along), breathe, rainbow, paint, custom. effect white + kelvin 2000-9000 (2700 warm, 4000 neutral, 6500 cool) = the light's real white LEDs, still, any light; use it for warm/cool/true white. razer=false supports only power, brightness, one solid color, white and timers.
 custom animation={"frames":[{"pattern":[RGB,...],"duration":seconds,"fade":0..1}],"shift":integer,"motion":"forward|center|outward","block":integer}. 1-16 frames, 1..bulbs colors/pattern repeated, duration 1/12..60s, fade at end toward next shifted frame; shift -bulbs..bulbs each frame; block 1..bulbs per color. Loop; speed multiplies playback, so send speed 1 with a new custom animation. Prefer short custom patterns for new effects. Slow police: red/blue pattern, block half bulbs, shift half bulbs, duration 2. center moves inward.
 {"type":"paint","indices":[0,1],"color":[r,g,b]} zero based: user-visible bulb 1 is index 0. Use paint for one bulb; leave all other bulbs/lights unchanged. Use supplied light ids/names and per-light capabilities; never assume two lights or group neighboring bulbs.
 {"type":"save_theme","name":"name","settings":{}} creates from DEFAULT + settings without a light; omit settings to save target's resulting look (one look required). {"type":"apply_theme","name":"theme or preset"} restores saved settings including brightness; presets keep brightness. {"type":"rename_theme","name":"old","new":"new"}, {"type":"delete_theme","name":"name"}.
@@ -1637,8 +1637,8 @@ def chat_view():
 
 def ask_prompt(keys, text):
     bulbs = any(w in text.lower() for w in ("bulb", "paint", "pixel"))
-    def small(p):
-        return {k: v for k, v in p.items() if (k != "bulbs" or bulbs) and v is not None}
+    def small(p):  # a leftover animation on a non-custom effect is unused; showing it made Claude misread the look
+        return {k: v for k, v in p.items() if (k != "bulbs" or bulbs) and (k != "animation" or p.get("effect") == "custom") and v is not None}
     with lock:
         data = {"selected": keys, "lights": {k: {"name": lights[k]["name"], "look": small(look(v)),
                 "capabilities": capability(k), "schedule": schedule[k]} for k, v in st.items()}, "presets": BUILTIN, "extra_dim": extra_dim,
@@ -1829,8 +1829,6 @@ def _apply_answer(answer, keys):
                 if value["effect"] == "custom" and value["animation"] is None:
                     raise ValueError("Custom effect needs an animation.")
             for k in targets if kind != "save_theme" else []:
-                if kind == "set" and value.get("bulbs") is not None and len(a["settings"]["bulbs"]) != capability(k)["bulbs"]:
-                    raise ValueError("Supply exactly this light's bulb count.")
                 if set(value) - {"on", "brightness"} and dict(looks[k], **value) != looks[k]:
                     histories[k] = (histories[k] + [looks[k]])[-HISTORY:]
                 looks[k] = dict(looks[k], **light_settings(k, value))

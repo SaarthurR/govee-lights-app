@@ -262,11 +262,22 @@ class AskChecks(unittest.TestCase):
         before = copy.deepcopy((app.st, app.themes, app.schedule, app.location))
         for bad in (dict(type="location", lat=float("nan"), lon=0),
                     dict(type="save_theme", name="Bad", settings=dict(on="yes")),
-                    dict(type="apply_theme", name="missing"),
-                    dict(type="set", settings=dict(bulbs=[[1, 2, 3]]))):
+                    dict(type="apply_theme", name="missing")):
             with self.assertRaises((ValueError, TypeError)):
                 self.ask([dict(type="location", lat=1, lon=1), bad])
             self.assertEqual(before, (app.st, app.themes, app.schedule, app.location))
+        # a short per-bulb pattern repeats along each light instead of failing ("Supply exactly this light's bulb count")
+        red, green, white = [255, 0, 0], [0, 160, 40], [255, 255, 255]
+        self.ask([dict(type="set", target="all", settings=dict(effect="paint", bulbs=[red, green, white]))])
+        for k in self.keys:
+            n = app.capability(k)["bulbs"]
+            self.assertEqual(app.st[k]["bulbs"][:n], [[red, green, white][i % 3] for i in range(n)])
+        # chase: amount under .17 means one bulb per color, not pairs
+        frame = app.render(dict(app.DEFAULT, effect="chase", colors=[red, green, white], amount=.1), 0)
+        self.assertEqual(frame[:6], [red, green, white] * 2)
+        self.assertIn("under .17 = 1", app.ASK)
+        app.st[self.keys[0]].update(effect="chase", animation={"frames": [{"pattern": [red], "duration": 1, "fade": 0}], "shift": 1, "motion": "forward", "block": 1})
+        self.assertNotIn("animation", json.loads(app.ask_prompt(self.keys, "no pairs"))["lights"][self.keys[0]]["look"])
         with self.assertRaisesRegex(ValueError, "16 actions"):
             self.ask([dict(type="undo")] * 17)
 
