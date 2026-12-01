@@ -143,6 +143,9 @@
   .summary { font-size:17px; font-weight:600; letter-spacing:-.01em; line-height:1.35; }
   label[for=useSched] { border-bottom:1px solid var(--line); }
   #timers > .summary { margin:14px 0 2px; font-size:15px; font-weight:500; color:var(--mute); }
+  #timers > .group-title { margin:24px 0 8px; }
+  #timers > .group-title:first-child { margin-top:16px; }
+  #timers > .group-title + .summary { margin-top:0; }
   #addTimer { width:100%; margin-top:12px; }
   /* timer sheet: one column, one gap */
   .sheet { display:flex; flex-direction:column; gap:16px; }
@@ -1016,9 +1019,21 @@ function dayWords(days) {  // [4,5,6] -> "Fri–Sun", [0,2] -> "Mon, Wed"
   const runs = []; days.forEach(d => runs.length && runs.at(-1).at(-1) === d - 1 ? runs.at(-1).push(d) : runs.push([d]));
   return runs.map(r => r.length > 2 ? `${SHORT[r[0]]}–${SHORT[r.at(-1)]}` : r.map(d => SHORT[d]).join(', ')).join(', ');
 }
-function timerRow(k, t, ts) {
+// "All": a timer every light has with the same settings shows once; twins = {light: its copy}, each copy keeps its own id
+const timerKey = t => JSON.stringify([[...t.days].sort(), t.action, t.time, t.theme || null, !!t.enabled]);
+function shareTimers(keys, sched) {  // -> {shared: [twins], own: {light: [timers no other light has]}}
+  const own = Object.fromEntries(keys.map(k => [k, [...sched[k].timers]])), shared = [];
+  if (keys.length > 1) for (const t of [...own[keys[0]]]) {
+    const twins = keys.map(k => own[k].find(x => timerKey(x) === timerKey(t)));
+    if (!twins.every(Boolean)) continue;
+    keys.forEach((k, i) => own[k].splice(own[k].indexOf(twins[i]), 1));
+    shared.push(Object.fromEntries(keys.map((k, i) => [k, twins[i]])));
+  }
+  return {shared, own};
+}
+function timerRow(k, t, ts, twins) {
   const r = document.createElement('div'); r.className = 'timer' + (t.enabled ? '' : ' off');
-  const b = document.createElement('button'); b.className = 'open'; b.onclick = () => openTimer(k, t);
+  const b = document.createElement('button'); b.className = 'open'; b.onclick = () => openTimer(k, t, twins);
   const cell = (cls, text) => { const x = document.createElement('span'); x.className = cls; x.textContent = text; return x; };
   const sun = t.time.startsWith('sunset'), at = sun ? (sunsetToday ? fmt(timeOf(t.time)) : offsetWords(offsetOf(t.time))) : fmt(t.time);
   const what = t.action === 'off' ? 'Off' : t.theme && hasLook(t.theme) ? t.theme : 'On';
@@ -1027,19 +1042,31 @@ function timerRow(k, t, ts) {
   b.setAttribute('aria-label', `Edit timer: ${repeat(t.days, isNight(t, ts))}, ${what} at ${at}${sun ? ', ' + offsetWords(offsetOf(t.time)) : ''}`);
   const sw = document.createElement('button'); sw.className = 'power' + (t.enabled ? ' on' : ''); sw.setAttribute('aria-pressed', t.enabled);
   sw.setAttribute('aria-label', `Use timer ${what} ${dayWords(t.days)}`);
-  sw.onclick = () => saveTimers(k, {edit: [{id: t.id, enabled: !t.enabled}]}, `Timer ${t.enabled ? 'off' : 'on'}`);
+  const change = x => ({edit: [{id: x.id, enabled: !t.enabled}]}), msg = `Timer ${t.enabled ? 'off' : 'on'}`;
+  sw.onclick = () => twins ? saveEach(twins, change, msg) : saveTimers(k, change(t), msg);
   r.append(b, sw); return r;
 }
 function drawTimers() {
-  const keys = light === 'all' ? ids() : [light], out = [];
-  for (const k of keys) {
-    const sc = sched[k]; if (!sc) continue;
-    const el = (tag, cls, text) => { const x = document.createElement(tag); x.className = cls; x.textContent = text; out.push(x); return x; };
-    if (keys.length > 1) el('div', 'group-title', nameOf(k)).style.margin = out.length > 1 ? '20px 0 6px' : '0 0 6px';
-    if (sc.use) el('div', 'summary', nextWords(sc));
-    clashes(sc.timers).forEach(c => el('p', 'warn', clashWords(c)));
-    const at = t => (t.action === 'off') * 1e5 + t.days[0] * 1e4 + mins(timeOf(t.time) || '00:00');  // read like a week: Mon..Sun, offs last
-    el('div', 'timers', '').append(...[...sc.timers].sort((a, b) => at(a) - at(b)).map(t => timerRow(k, t, sc.timers)));
+  const keys = (light === 'all' ? ids() : [light]).filter(k => sched[k]), out = [];
+  const el = (tag, cls, text) => { const x = document.createElement(tag); x.className = cls; x.textContent = text; out.push(x); return x; };
+  const at = t => (t.action === 'off') * 1e5 + t.days[0] * 1e4 + mins(timeOf(t.time) || '00:00');  // read like a week: Mon..Sun, offs last
+  const rows = (items, pick, row) => el('div', 'timers', '').append(...[...items].sort((a, b) => at(pick(a)) - at(pick(b))).map(row));
+  const {shared, own} = shareTimers(keys, sched);
+  const next = keys.map(k => sched[k].use ? nextWords(sched[k]) : ''), oneNext = next.every(n => n === next[0]);
+  const warns = keys.map(k => clashes(sched[k].timers).map(clashWords)), common = (warns[0] || []).filter(w => warns.every(ws => ws.includes(w)));
+  const groups = keys.filter((k, i) => own[k].length || !oneNext && next[i] || warns[i].some(w => !common.includes(w)));
+  if (oneNext && next[0]) el('div', 'summary', next[0]);
+  common.forEach(w => el('p', 'warn', w));
+  if (shared.length) {
+    if (groups.length) el('div', 'group-title', 'Every light');
+    rows(shared, ts => ts[keys[0]], ts => timerRow('all', ts[keys[0]], sched[keys[0]].timers, ts));
+  }
+  for (const k of groups) {
+    const i = keys.indexOf(k), sc = sched[k];
+    if (keys.length > 1) el('div', 'group-title', nameOf(k));
+    if (!oneNext && next[i]) el('div', 'summary', next[i]);
+    warns[i].filter(w => !common.includes(w)).forEach(w => el('p', 'warn', w));
+    if (own[k].length) rows(own[k], t => t, t => timerRow(k, t, sc.timers));
   }
   $('timers').replaceChildren(...out);
   const full = keys.some(k => (sched[k] || {timers: []}).timers.length >= 10);
@@ -1078,9 +1105,9 @@ $('locForm').onsubmit = e => {
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) { $('loc').setAttribute('aria-invalid', 'true'); $('loc').focus(); return toast('Enter latitude and longitude as two numbers, like 51.50, -0.13', true); }
   $('loc').removeAttribute('aria-invalid'); saveLocation(lat, lon);
 };
-// timer sheet: add one (to every light with All) or edit one light's timer
-function openTimer(k = light, t) {
-  draft = t ? {...t, k, days: [...t.days], theme: hasLook(t.theme) ? t.theme : ''} : {k, time: '18:00', action: 'on', days: [...EVERY], enabled: true, theme: ''};
+// timer sheet: add one (to every light with All), edit one light's timer, or edit a shared one on every light (twins)
+function openTimer(k = light, t, twins) {
+  draft = t ? {...t, k, twins, days: [...t.days], theme: hasLook(t.theme) ? t.theme : ''} : {k, time: '18:00', action: 'on', days: [...EVERY], enabled: true, theme: ''};
   $('timerTitle').textContent = (t ? 'Edit timer' : 'Add timer') + (k === 'all' ? ' for all lights' : ids().length > 1 ? ' for ' + nameOf(k) : '');
   $('delTimer').hidden = !t;
   const group = (name, items) => { const g = document.createElement('optgroup'); g.label = name; g.append(...items.map(n => new Option(n, n))); return items.length ? [g] : []; };
@@ -1097,7 +1124,7 @@ function drawSheet() {
   $('lookRow').hidden = draft.action !== 'on'; $('timerLook').value = draft.theme;
   $('days').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', draft.days.includes(+b.dataset.d)));
   const d = {...draft, id: draft.id || 'new'}, keys = draft.k === 'all' ? ids() : [draft.k];
-  const lines = keys.flatMap(k => clashes(((sched[k] || {}).timers || []).filter(t => t.id !== draft.id).concat(d)).filter(c => c.includes(d)).map(clashWords));
+  const lines = keys.flatMap(k => clashes(((sched[k] || {}).timers || []).filter(t => t.id !== (draft.twins?.[k] || draft).id).concat(d)).filter(c => c.includes(d)).map(clashWords));
   $('sheetClash').textContent = lines.join(' '); $('sheetClash').hidden = !lines.length;
 }
 async function saveTimers(k, body, msg) {
@@ -1105,14 +1132,20 @@ async function saveTimers(k, body, msg) {
   if (j && j.ok) loadSchedule();
   return j;
 }
+async function saveEach(twins, change, msg) {  // a shared timer: the same call once per light, with that light's id; one reload at the end so the row never splits
+  const ks = Object.keys(twins); let j;
+  for (const k of ks) { j = await post('/api/schedule', {light: k, ...change(twins[k])}, k === ks.at(-1) ? msg : null); if (!j?.ok) break; }
+  loadSchedule(); return j;
+}
 async function saveTimer() {
   if (!draft.days.length) return toast('Pick at least one day.', true);
   const t = {time: draft.time, action: draft.action, days: draft.days, enabled: draft.enabled, theme: draft.action === 'on' && draft.theme || null};
-  const j = await saveTimers(draft.k, draft.id ? {edit: [{id: draft.id, ...t}]} : {add: [t]}, draft.id ? 'Timer saved' : `Timer added for ${draft.k === 'all' ? 'all lights' : nameOf(draft.k)}`);
+  const j = draft.twins ? await saveEach(draft.twins, x => ({edit: [{id: x.id, ...t}]}), 'Timer saved')
+    : await saveTimers(draft.k, draft.id ? {edit: [{id: draft.id, ...t}]} : {add: [t]}, draft.id ? 'Timer saved' : `Timer added for ${draft.k === 'all' ? 'all lights' : nameOf(draft.k)}`);
   if (j && j.ok) $('timerSheet').close();
 }
 async function deleteTimer() {
-  const j = await saveTimers(draft.k, {delete: [draft.id]}, 'Timer deleted');
+  const j = draft.twins ? await saveEach(draft.twins, x => ({delete: [x.id]}), 'Timer deleted') : await saveTimers(draft.k, {delete: [draft.id]}, 'Timer deleted');
   if (j && j.ok) $('timerSheet').close();
 }
 $('timerSheet').onclick = e => { if (e.target === $('timerSheet')) $('timerSheet').close(); };  // tap outside the card
