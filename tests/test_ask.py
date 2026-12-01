@@ -16,6 +16,10 @@ os.environ.update(GOVEE_DRY="1", PORT="8771", GOVEE_FAKE_LIGHTS="2")
 import server as app
 
 
+def done(stdout, returncode=0):  # a claude process that already answered
+    return SimpleNamespace(communicate=lambda input=None, timeout=None: (stdout, None), returncode=returncode, pid=0)
+
+
 class AskChecks(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -37,7 +41,7 @@ class AskChecks(unittest.TestCase):
 
     def ask(self, actions, selected=None):
         raw = json.dumps(dict(is_error=False, structured_output=dict(say="Done", actions=actions)))
-        with patch.object(app.subprocess, "run", return_value=SimpleNamespace(stdout=raw, returncode=0)) as run:
+        with patch.object(app.subprocess, "Popen", return_value=done(raw, 0)) as run:
             answer = app.ask_claude(self.keys if selected is None else selected, "test")
         args = run.call_args.args[0]
         self.assertEqual(args[args.index("--model") + 1], "haiku")
@@ -123,12 +127,12 @@ class AskChecks(unittest.TestCase):
         self.assertFalse(self.ask([])[1])
         self.assertEqual(before, app.st)
         for raw in ('prose {"say":"Hi","actions":[]}', '```json\n{}\n```'):
-            with patch.object(app.subprocess, "run", return_value=SimpleNamespace(stdout=raw, returncode=0)):
+            with patch.object(app.subprocess, "Popen", return_value=done(raw, 0)):
                 with self.assertRaises(ValueError): app.ask_claude(self.keys, "test")
         for result in ([], {}, {"result": '{"say":"Hi","actions":[]}'},
                        {"is_error": True, "structured_output": {"say": "Hi", "actions": []}},
                        {"structured_output": "not an object"}):
-            with patch.object(app.subprocess, "run", return_value=SimpleNamespace(stdout=json.dumps(result), returncode=0)):
+            with patch.object(app.subprocess, "Popen", return_value=done(json.dumps(result), 0)):
                 with self.assertRaises(ValueError): app.ask_claude(self.keys, "test")
         schema = json.loads(app.ASK_SCHEMA)
         self.assertEqual(schema["$defs"]["rgb"]["items"], {"type": "integer", "minimum": 0, "maximum": 255})
@@ -147,15 +151,15 @@ class AskChecks(unittest.TestCase):
                     (app.subprocess.TimeoutExpired("claude", 60), "too long"),
                     (UnicodeError(), "Could not run"))
         for error, message in failures:
-            with self.subTest(error=type(error).__name__), patch.object(app.subprocess, "run", side_effect=error):
+            with self.subTest(error=type(error).__name__), patch.object(app.subprocess, "Popen", side_effect=error):
                 with self.assertRaisesRegex(ValueError, message): app.ask_claude(self.keys, "test")
             self.assertFalse(app.ask_lock.locked())
-        for response, message in ((SimpleNamespace(stdout="", returncode=1), "signed in"),
-                                  (SimpleNamespace(stdout="x" * (app.MAX_BODY + 1), returncode=0), "too large")):
-            with patch.object(app.subprocess, "run", return_value=response):
+        for response, message in ((done("", 1), "signed in"),
+                                  (done("x" * (app.MAX_BODY + 1), 0), "too large")):
+            with patch.object(app.subprocess, "Popen", return_value=response):
                 with self.assertRaisesRegex(ValueError, message): app.ask_claude(self.keys, "test")
             self.assertFalse(app.ask_lock.locked())
-        with app.ask_lock, patch.object(app.subprocess, "run") as run:
+        with app.ask_lock, patch.object(app.subprocess, "Popen") as run:
             with self.assertRaisesRegex(ValueError, "still working"): app.ask_claude(self.keys, "test")
             run.assert_not_called()
         self.assertEqual(before, (app.st, app.schedule, app.themes))
@@ -316,7 +320,7 @@ class AskChecks(unittest.TestCase):
                 with e:
                     return e.code, json.load(e)
         try:
-            with patch.object(app, "ask_claude", side_effect=lambda keys, text: (json.loads(app.ask_prompt(keys, text)), answer)[1]) as model:
+            with patch.object(app, "ask_claude", side_effect=lambda keys, text, aid=None: (json.loads(app.ask_prompt(keys, text)), answer)[1]) as model:
                 for selected, expected in (("all", self.keys), ("", []), (None, []), ("gone", []), (self.keys[0], [self.keys[0]])):
                     self.assertEqual(post(selected)[0], 200)
                     self.assertEqual(model.call_args.args[0], expected)
@@ -341,6 +345,43 @@ class AskChecks(unittest.TestCase):
                 self.assertEqual(post("")[1]["turns"], [])
         finally:
             http.shutdown(); http.server_close(); thread.join()
+
+    @unittest.skipUnless(os.name == "posix", "the fake claude is a shell script")
+    def test_stop_kills_claude_and_applies_nothing(self):
+        # a real process on PATH named claude that would turn every light off after 30 s
+        answer = json.dumps(dict(is_error=False, structured_output=dict(say="Off", actions=[dict(type="set", target="all", settings=dict(on=False))])))
+        fake = Path(self.tmp.name) / "claude"
+        fake.write_text(f"#!/bin/sh\ncat > /dev/null\nsleep 30\necho '{answer}'\n"); fake.chmod(0o755)
+        before = copy.deepcopy((app.st, app.schedule, app.themes))
+        http = app.Server(("127.0.0.1", 8774), app.H)
+        threading.Thread(target=http.serve_forever, daemon=True).start()
+        def post(path, body):
+            req = app.request.Request("http://127.0.0.1:8774" + path, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
+            with app.request.urlopen(req, timeout=20) as r:
+                return json.load(r)
+        replies = []
+        try:
+            with patch.dict(os.environ, PATH=f"{self.tmp.name}{os.pathsep}{os.environ['PATH']}"):
+                asking = threading.Thread(target=lambda: replies.append(post("/api/ask", dict(light="all", text="lights off", id="ask1"))))
+                started = app.time.monotonic(); asking.start()
+                while not app.ask_proc and app.time.monotonic() - started < 5:
+                    app.time.sleep(.02)
+                proc = app.ask_proc[1]
+                self.assertEqual(post("/api/ask/stop", dict(id="ask1")), {"ok": True})
+                asking.join(10)
+            self.assertLess(app.time.monotonic() - started, 10)
+            self.assertEqual(replies, [{"stopped": True}])
+            self.assertLess(proc.returncode, 0)  # killed, not finished
+            self.assertEqual(before, (app.st, app.schedule, app.themes))
+            self.assertEqual(app.chat["turns"], [])
+            self.assertFalse(app.ask_lock.locked())
+            self.assertIsNone(app.ask_proc)
+            post("/api/ask/stop", dict(id="ask2"))  # a Stop that beats its own ask: that ask never runs claude
+            with patch.object(app.subprocess, "Popen") as run:
+                self.assertEqual(post("/api/ask", dict(light="all", text="lights off", id="ask2")), {"stopped": True})
+                run.assert_not_called()
+        finally:
+            http.shutdown(); http.server_close()
 
     def test_mac_local_network_block(self):
         class Blocked:  # what macOS does to every LAN send before the user allows Local Network

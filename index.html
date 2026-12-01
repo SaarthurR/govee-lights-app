@@ -230,7 +230,7 @@
   .logbox:has(> .log:not([hidden])) + .chat-empty { display:none; }
   .chat-empty { margin:12px 0 14px; font-size:15px; color:var(--mute); text-wrap:balance; }
   .msg { max-width:min(82%, 520px); padding:8px 16px; border-radius:var(--r-card); font-size:15px; line-height:1.4; overflow-wrap:anywhere; text-wrap:pretty; }
-  .msg.new { animation:fade 200ms var(--ease-out) both; }
+  .msg.new { animation:fade 200ms var(--ease-out) backwards; }
   .msg.me { align-self:flex-end; background:var(--ink); color:var(--on-ink); border-bottom-right-radius:4px; }
   .msg.me:not(:first-child) { margin-top:8px; }
   .msg.ai { align-self:flex-start; background:var(--soft); border-bottom-left-radius:4px; }
@@ -252,8 +252,17 @@
   .composer input::placeholder { color:var(--mute); }
   .send { position:relative; flex:none; display:grid; place-items:center; width:38px; height:38px; padding:0; border:0; border-radius:var(--r-sm); background:var(--ink); color:var(--on-ink); cursor:pointer; }
   .send::after { content:""; position:absolute; inset:-3px; }  /* 44px hit area */
-  .send .i { stroke-width:2.2; }
-  .send:disabled { background:var(--line); color:var(--mute); cursor:default; }
+  .send .i { grid-area:1 / 1; stroke-width:2.2; transition:opacity 150ms var(--ease-out), scale 150ms var(--ease-out); }
+  .send .sq { fill:currentColor; stroke:none; }
+  .send:not(.stop) .sq, .send.stop .up { opacity:0; scale:.6; }
+  .msg.me.queued { opacity:.5; }
+  .msg.me { transition:opacity 150ms var(--ease-out); }
+  .msg.note { align-self:center; padding:2px 0; font-size:14px; color:var(--mute); }
+  /* suggestions: only on an empty chat; the first message folds them away and their space goes to the chat */
+  .fold { display:grid; grid-template-rows:1fr; transition:grid-template-rows 250ms var(--ease-out), opacity 200ms var(--ease-out); }
+  .fold > div { min-height:0; }
+  #askCard:has(.log:not([hidden])) #chipFold { grid-template-rows:0fr; opacity:0; visibility:hidden; transition:grid-template-rows 150ms var(--ease-out), opacity 100ms var(--ease-out), visibility 0s 150ms; }
+  #askCard:has(.log:not([hidden])) #chipFold > div { overflow-y:clip; }
   .chips { display:flex; gap:8px; flex-wrap:wrap; margin-top:8px; }
   /* suggestion: small outlined button, 36px, 44px hit area; the 8px row gap keeps wrapped hit areas from overlapping */
   .chip { position:relative; border:1px solid var(--line); background:var(--card); border-radius:var(--r-sm); padding:0 12px; min-height:36px; font:inherit; font-size:14px; font-weight:500; color:var(--ink); cursor:pointer; white-space:nowrap; }
@@ -404,6 +413,7 @@
     .wstep, .scanning { animation:none !important; }
     .msg.busy::after { animation:pulse 1.6s ease-in-out infinite; }
     [data-scene].pal::after { animation:none; scale:1; }
+    .fold { transition-property:opacity, visibility !important; }
     * { scale:none !important; }
     input[type=range]::-webkit-slider-thumb { scale:none !important; transition:none; }
     input[type=range]::-webkit-slider-runnable-track { transition:none; }
@@ -629,9 +639,9 @@
     <p class="chat-empty">Describe a look or a schedule, and Claude sets it up.</p>
     <form class="composer" id="askForm">
       <input id="askText" placeholder="Make it slower and more gold…" aria-label="Ask Claude" autocomplete="off" enterkeyhint="send">
-      <button class="send" id="askBtn" aria-label="Send"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>
+      <button class="send" id="askBtn" aria-label="Send"><svg class="i up" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg><svg class="i sq" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2"/></svg></button>
     </form>
-    <div class="chips" id="chips"></div>
+    <div class="fold" id="chipFold"><div><div class="chips" id="chips"></div></div></div>
   </div>
   </div>
 
@@ -1798,8 +1808,8 @@ function actions(b) {  // only on Claude's latest reply that changed the look
   b.appendChild(a);
 }
 let chatKey = '', asking = false;
-function drawChat(c) {  // never while an ask is out: its bubbles would be wiped and the answer land nowhere
-  if (asking) return;
+function drawChat(c) {  // never while an ask is out or waiting: its bubbles would be wiped and the answer land nowhere
+  if (asking || queued.length) return;
   const key = JSON.stringify(c.turns); if (key === chatKey) return expireIn(c.expires_in); chatKey = key;
   $('log').innerHTML = ''; $('log').hidden = $('newChat').hidden = !c.turns.length;
   c.turns.forEach(([me, say, changed], i) => { bubble('me', me); const b = bubble('ai', say); if (changed && i === c.turns.length - 1) actions(b); });
@@ -1807,20 +1817,44 @@ function drawChat(c) {  // never while an ask is out: its bubbles would be wiped
 }
 function expireIn(s) { clearTimeout(chatTimer); if (s) chatTimer = setTimeout(() => drawChat({turns: []}), s * 1000); }
 async function newChat() { const j = await post('/api/chat/clear', {}, 'New chat'); if (j && j.ok) drawChat({turns: []}); }
-async function ask(text) {
-  if (asking) return;  // Enter or a chip while Claude is still thinking
-  $('askBtn').disabled = true; $('askText').value = ''; asking = true;
+// asking = the id of the ask Claude is working on; the button is Stop while it works and the box is empty
+async function ask(text, mine) {  // mine = its bubble, already shown dimmed while it waited in the queue
+  if (asking) return wait(text);
+  const id = Math.random().toString(36).slice(2); asking = id;
+  if (mine) mine.classList.remove('queued'); else $('askText').value = '';
+  askMode();
   await refresh(); fixLight();
+  if (asking !== id) return;  // stopped already
   $('log').querySelectorAll('.acts').forEach(x => x.remove());
-  bubble('me', text, true); const b = bubble('ai', 'Thinking…', true); b.classList.add('busy'); $('log').scrollTop = $('log').scrollHeight;
-  const j = await post('/api/ask', {text}, null);
-  asking = false; $('askBtn').disabled = false; b.classList.remove('busy');
+  if (!mine) bubble('me', text, true);
+  const b = bubble('ai', 'Thinking…', true); b.classList.add('busy'); $('log').scrollTop = $('log').scrollHeight;
+  const j = await post('/api/ask', {text, id}, null);
+  if (asking !== id) return;  // stopped: the bubble already says so and the server applied nothing
+  asking = false; b.classList.remove('busy');
   if (j && j.say) { b.textContent = j.say; if (j.changed) actions(b); expireIn(j.expires_in); loadThemes(); loadSchedule(); }
-  else { b.textContent = (j && j.error) || 'Could not reach Claude.'; b.classList.add('err'); $('askText').value = text; }
+  else { b.textContent = (j && j.error) || 'Could not reach Claude.'; b.classList.add('err'); if (!queued.length && !$('askText').value) $('askText').value = text; }
   $('log').scrollTop = $('log').scrollHeight;
+  const next = queued.shift(); next ? ask(...next) : askMode();
+}
+let queued = [];  // [text, bubble] sent one by one after the current answer
+function wait(text) {
+  const b = bubble('me', text, true); b.classList.add('queued'); queued.push([text, b]);
+  $('askText').value = ''; askMode(); $('log').scrollTop = $('log').scrollHeight;
+}
+function stopAsk() {
+  const id = asking; if (!id) return;
+  asking = false; fetch('/api/ask/stop', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({id})}).catch(() => {});
+  queued.splice(0).forEach(([, b]) => b.remove());
+  const b = $('log').querySelector('.busy') || bubble('note', '', true); b.className = 'msg note'; b.textContent = 'Stopped.';
+  askMode();
+}
+function askMode() {
+  const stop = !!asking && !$('askText').value.trim(), b = $('askBtn');
+  b.classList.toggle('stop', stop); b.setAttribute('aria-label', stop ? 'Stop' : 'Send');
 }
 fetch('/api/chat').then(r => r.json()).then(drawChat).catch(() => {});
-$('askForm').onsubmit = e => { e.preventDefault(); const t = $('askText').value.trim(); if (t) ask(t); };
+$('askText').addEventListener('input', askMode);
+$('askForm').onsubmit = e => { e.preventDefault(); const t = $('askText').value.trim(); if (t) ask(t); else stopAsk(); };
 
 // theme, per device: "system" follows the device; the header button flips to the opposite, and flipping back returns to system
 const darkQuery = matchMedia('(prefers-color-scheme: dark)');

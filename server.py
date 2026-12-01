@@ -89,6 +89,8 @@ schedule = {}  # per light: {"use": False = Govee timers instead, "timers": [{"i
 MAX_TIMERS = 10
 location = None  # [lat, lon] for sunset, set from the browser or typed in
 ask_lock = threading.Lock()
+ask_guard = threading.Lock()  # guards ask_proc and ask_stopped
+ask_proc, ask_stopped = None, set()  # (ask id, the running claude process); ask ids the page stopped
 PORT = int(os.environ.get("PORT", 8765))
 DRY = os.environ.get("GOVEE_DRY") == "1"  # test mode: nothing is sent to the lights
 FAKE = int(os.environ.get("GOVEE_FAKE_LIGHTS") or 0) if DRY else 0  # test mode: the scan "finds" this many lights
@@ -1627,21 +1629,57 @@ def ask_prompt(keys, text):
         return json.dumps(data, separators=(",", ":"))
 
 
-def ask_claude(keys, text):
+class AskStopped(Exception):
+    pass
+
+
+def kill_tree(p):  # claude runs helpers of its own; end them too, or they keep its output open
+    try:
+        os.killpg(p.pid, signal.SIGKILL) if os.name == "posix" else p.kill()
+    except OSError:
+        pass
+
+
+def stop_ask(aid):
+    with ask_guard:
+        if len(ask_stopped) > 50:
+            ask_stopped.clear()
+        ask_stopped.add(aid)  # also stops an ask whose request is still on its way
+        if ask_proc and ask_proc[0] == aid:
+            kill_tree(ask_proc[1])
+
+
+def ask_claude(keys, text, aid=None):
+    global ask_proc
     if not ask_lock.acquire(blocking=False):
         raise ValueError("Claude is still working on the last ask. Wait a second.")
     try:
-        out = subprocess.run(["claude", "-p", "--model", "haiku", "--tools", "", "--strict-mcp-config",
-                              "--no-session-persistence", "--effort", "low", "--output-format", "json", "--json-schema", ASK_SCHEMA, "--system-prompt", ASK,
-                              "--disable-slash-commands", "--setting-sources", "",
-                              "--exclude-dynamic-system-prompt-sections"],
-                             input=ask_prompt(keys, text), capture_output=True, text=True, timeout=60, cwd=HERE)
-        if len(out.stdout) > MAX_BODY:
+        prompt = ask_prompt(keys, text)
+        with ask_guard:
+            if aid in ask_stopped:
+                raise AskStopped
+            p = subprocess.Popen(["claude", "-p", "--model", "haiku", "--tools", "", "--strict-mcp-config",
+                                  "--no-session-persistence", "--effort", "low", "--output-format", "json", "--json-schema", ASK_SCHEMA, "--system-prompt", ASK,
+                                  "--disable-slash-commands", "--setting-sources", "",
+                                  "--exclude-dynamic-system-prompt-sections"],
+                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, cwd=HERE, start_new_session=True)
+            ask_proc = (aid, p)
+        try:
+            stdout, _ = p.communicate(prompt, timeout=60)
+        except subprocess.TimeoutExpired:
+            kill_tree(p); p.communicate()
+            raise
+        finally:
+            with ask_guard:
+                ask_proc = None
+        if aid in ask_stopped:
+            raise AskStopped
+        if len(stdout) > MAX_BODY:
             raise ValueError("Claude's answer was too large. Try a simpler request.")
-        if out.returncode:
+        if p.returncode:
             raise ValueError("Claude could not answer. Check Claude Code is signed in and has usage available.")
         try:
-            result = json.loads(out.stdout)
+            result = json.loads(stdout)
         except ValueError:
             raise ValueError("Claude returned invalid JSON. Try again.")
         if not isinstance(result, dict) or result.get("is_error") or not isinstance(result.get("structured_output"), dict):
@@ -2058,13 +2096,25 @@ class H(BaseHTTPRequestHandler):
                 with lock:
                     save()
                 return self.reply(200, {"ok": True})
+            if self.path == "/api/ask/stop":
+                stop_ask(str(body.get("id", "")))
+                return self.reply(200, {"ok": True})
             if self.path == "/api/ask":
                 if not ask_on:
                     raise ValueError("Ask Claude is off. Turn it on in Settings.")
                 keys = ask_keys(body.get("light"))
-                text = str(body.get("text", ""))
-                answer = ask_claude(keys, text)
-                say, changed = apply_answer(answer, keys)
+                text, aid = str(body.get("text", "")), str(body.get("id") or "") or None
+                try:
+                    answer = ask_claude(keys, text, aid)
+                    with ask_guard:  # a Stop that lands now still wins: nothing is applied
+                        if aid in ask_stopped:
+                            raise AskStopped
+                        say, changed = apply_answer(answer, keys)
+                except AskStopped:
+                    return self.reply(200, {"stopped": True})
+                finally:
+                    with ask_guard:
+                        ask_stopped.discard(aid)
                 for k in keys:
                     if k in st:
                         st[k]["said"] = say

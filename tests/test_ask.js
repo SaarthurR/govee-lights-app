@@ -52,7 +52,7 @@ drawContext.draw(); assert.equal(paintButton.disabled, false);
   release(); await posting; assert.equal(done, true);
 
   const elements = {};
-  const element = () => ({hidden: false, style: {}, classList: {toggle() {}, add() {}, remove() {}}, close() {},
+  const element = () => ({hidden: false, value: '', style: {}, classList: {toggle() {}, add() {}, remove() {}}, close() {},
     replaceChildren() {}, setAttribute() {}, querySelectorAll: () => [], parentElement: {}});
   Object.assign(context, {
     $: id => elements[id] ||= element(),
@@ -95,7 +95,7 @@ drawContext.draw(); assert.equal(paintButton.disabled, false);
   context.refresh = async () => { context.state.lights.a = {name: 'First'}; };
   Object.assign(context, {asking: false, bubble: element, expireIn() {}, loadThemes() {}, loadSchedule() {},
     post: async () => { selected = context.light; return {say: 'Done'}; }});
-  vm.runInContext(extract('async function ask(text)', "fetch('/api/chat')"), context);
+  vm.runInContext(extract('async function ask(', "fetch('/api/chat')"), context);
   await context.ask('question');
   assert.equal(selected, 'a');
 
