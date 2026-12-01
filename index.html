@@ -264,12 +264,29 @@
   .group + .group { margin-top:24px; }
   #sceneFavs h3, #sceneCategories h3 { font-size:15px; font-weight:600; margin:24px 0 8px; }
   #sceneCategories + .linkbtn { margin:16px 0 0 -8px; }
-  .wrap { display:flex; flex-direction:column; }
+  /* a scene's colors, as the effect tiles draw bulbs: real colors on a dark strip */
+  .pal { display:inline-flex; align-items:center; gap:3px; height:14px; padding:0 4px; margin:0 8px 0 -4px; border-radius:99px; background:#141414; vertical-align:-1px; }
+  .pal i { width:6px; height:6px; border-radius:50%; }
+  .wrap { position:relative; display:flex; flex-direction:column; min-width:0; }
   .wrap .tile { width:100%; flex:1; }
-  .tacts { display:none; gap:4px; margin-top:4px; }
-  #mythemes.editing .tacts { display:flex; animation:fade 200ms var(--ease-out) both; }
-  .tacts .linkbtn { flex:1; justify-content:center; }
-  .tacts .linkbtn + .linkbtn { color:var(--bad); }
+  .wrap .tile span { display:block; padding-right:28px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  /* a theme's "…": hidden until hover or keyboard focus, always there on touch, like the color remove badge */
+  .more { position:absolute; right:2px; bottom:2px; display:grid; place-items:center; width:30px; height:30px; padding:0; border:0; border-radius:var(--r-sm); background:none; color:var(--mute); cursor:pointer;
+    opacity:0; pointer-events:none; transition:opacity 120ms var(--ease-out), background-color 120ms var(--ease-out), color 120ms var(--ease-out); }
+  .more::after { content:""; position:absolute; inset:-7px; }
+  .more .i { width:18px; height:18px; }
+  .wrap:has(:focus-visible) .more, .more[aria-expanded=true] { opacity:1; pointer-events:auto; }
+  @media (hover:hover) and (pointer:fine) { .wrap:hover .more { opacity:1; pointer-events:auto; } }
+  @media (hover:none) { .more { opacity:1; pointer-events:auto; } }
+  #themeMenu { position:fixed; inset:auto; margin:0; padding:4px; min-width:168px; background:var(--card); border:1px solid var(--line); border-radius:var(--r); box-shadow:var(--shadow-pop); color:var(--ink); }
+  #themeMenu:popover-open { animation:pop 150ms var(--ease-out); }
+  #themeMenu button { display:flex; align-items:center; width:100%; min-height:40px; padding:0 12px; border:0; border-radius:var(--r-sm); background:none; font:inherit; font-size:15px; color:var(--ink); text-align:left; cursor:pointer; }
+  #themeMenu button.danger { color:var(--bad); }
+  #themeMenu button:focus-visible { outline-offset:-2px; }
+  @media (pointer:coarse) { #themeMenu button { min-height:44px; } }
+  #toast.act { display:flex; align-items:center; gap:8px; padding-block:4px; padding-right:4px; pointer-events:auto; }
+  #toast button { position:relative; min-height:36px; padding:0 12px; border:0; border-radius:var(--r-sm); background:none; font:inherit; font-weight:600; color:inherit; cursor:pointer; }
+  #toast button::after { content:""; position:absolute; inset:-4px 0; }
   .field { font:inherit; font-size:16px; border:1px solid var(--line); border-radius:var(--r); padding:8px 12px; background:var(--field); min-height:44px; color:var(--ink); width:100%; }
   .field::placeholder { color:var(--mute); }
   .swatches { display:flex; gap:8px; flex-wrap:wrap; margin-top:16px; }
@@ -358,13 +375,16 @@
   @keyframes pulse { 50% { opacity:.4; } }
   @keyframes rise { from { opacity:0; translate:0 8px; } }
   @keyframes fade { from { opacity:0; } }
+  @keyframes pop { from { opacity:0; scale:.95; } }
   [data-page]:not([hidden]) { animation:fade 200ms var(--ease-out) both; }
   #qrBox.on { animation:fade 200ms var(--ease-out) both; }
   #qrBox.on .card { animation:rise 250ms var(--ease-out) both; }
   @media (hover:hover) and (pointer:fine) {
     .btn:not(:disabled):hover, .chip:hover, :is(.tabs, .seg) button:not(.on):hover { border-color:var(--line-strong); }
     .btn.quiet:not(:disabled):hover, .linkbtn:not(:disabled):hover, .days button[aria-pressed=false]:hover { background:var(--hover); border-color:transparent; }
-    .btn.quiet.danger:not(:disabled):hover, .tacts .linkbtn + .linkbtn:hover { background:var(--bad-soft); }
+    .btn.quiet.danger:not(:disabled):hover, #themeMenu button.danger:hover { background:var(--bad-soft); }
+    .more:hover, #themeMenu button:not(.danger):hover { background:var(--hover); color:var(--ink); }
+    #toast button:hover { background:color-mix(in srgb, currentColor 14%, transparent); }
     .btn.dark:not(:disabled):hover, .send:not(:disabled):hover { background:var(--ink-hover); }
     summary:hover::after { border-color:var(--ink); }
     .tile:not(.on):hover { border-color:var(--line-strong); box-shadow:var(--shadow-sm); }
@@ -372,7 +392,7 @@
     .sw:hover, .bulb:hover { scale:1.08; }
   }
   @media (prefers-reduced-motion:reduce) {
-    [data-page], #qrBox .card, :is(#timerSheet, #askSheet) .card, .msg.new, .paintbar.on, #askCard.open, #mythemes.editing .tacts { animation-name:fade !important; }
+    [data-page], #qrBox .card, :is(#timerSheet, #askSheet) .card, .msg.new, .paintbar.on, #askCard.open, #themeMenu { animation-name:fade !important; }
     .wstep, .scanning { animation:none !important; }
     .msg.busy::after { animation:pulse 1.6s ease-in-out infinite; }
     * { scale:none !important; }
@@ -637,7 +657,7 @@
 
   <section data-page="themes" hidden>
   <div class="card">
-    <div class="head"><h2>My themes</h2><button class="linkbtn" id="themesEdit" hidden>Edit</button></div>
+    <h2>My themes</h2>
     <div class="grid" id="mythemes"></div>
     <div class="hint" id="themesHint">No themes yet. Tap “Save as theme” on Control.<span id="themesAsk" hidden> Or ask Claude: “save this as movie night”.</span></div>
   </div>
@@ -753,6 +773,7 @@
   <hex-color-picker id="colorWheel"></hex-color-picker>
   <input id="colorHex" class="field" aria-label="Hex color" maxlength="7" spellcheck="false" autocomplete="off" placeholder="#FFFFFF">
 </div>
+<div id="themeMenu" popover role="menu" aria-label="Theme"><button role="menuitem" id="themeRename">Rename</button><button role="menuitem" class="danger" id="themeDelete">Delete</button></div>
 <script src="/vendor/color-controls.js?v=1"></script>
 <script>
 let govee = {connected:false, devices:[]}, sceneRead = 0;
@@ -774,9 +795,13 @@ const and = a => new Intl.ListFormat('en', {type:'conjunction'}).format(a);
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 let toastTimer;
-function toast(msg, bad) {
-  const t = $('toast'); t.textContent = (bad ? '✕ ' : '✓ ') + msg; t.className = 'show' + (bad ? ' bad' : '');
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.className = bad ? 'bad' : '', bad ? 4500 : 2200);
+function toast(msg, bad, act) {  // act = [label, fn]: one button in the toast, e.g. Undo
+  const t = $('toast'); t.textContent = (bad ? '✕ ' : '✓ ') + msg; t.className = 'show' + (bad ? ' bad' : '') + (act ? ' act' : '');
+  if (act) { const b = document.createElement('button'); b.textContent = act[0]; b.onclick = () => { t.className = ''; act[1](); }; t.append(b); }
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => {
+    t.className = bad ? 'bad' : '';
+    setTimeout(() => { if (!t.classList.contains('show')) t.querySelector('button')?.remove(); }, 200);  // after the fade, so a hidden Undo can't take focus
+  }, act ? 6000 : bad ? 4500 : 2200);
 }
 const where = () => light === 'all' ? 'all lights' : nameOf(light);
 const OFFLINE = 'Can’t reach the app. Check it’s still running on your computer.';
@@ -869,19 +894,46 @@ async function loadThemes() {
   list.forEach(([name, s, frames]) => {
     const w = document.createElement('div'); w.className = 'wrap'; $('mythemes').appendChild(w);
     const b = tile(w, name, frames, () => playLook(name, s, true)); b.dataset.look = JSON.stringify(s);
-    const acts = document.createElement('div'); acts.className = 'tacts'; w.appendChild(acts);
-    [['Rename', async () => {
-      const n = await sheet('Rename theme', name, 'Rename'); if (!n || n === name) return;
-      const j = await post('/api/theme/rename', {name, new: n}, `Renamed to “${n}”`); if (j && j.ok) { loadThemes(); loadSchedule(); }
-    }], ['Delete', async () => { if (await sheet(`Delete “${name}”?`, undefined, 'Delete')) { await post('/api/theme/delete', {name}, `Deleted “${name}”`); loadThemes(); } }]]
-      .forEach(([t, fn]) => { const x = document.createElement('button'); x.className = 'linkbtn'; x.textContent = t; x.setAttribute('aria-label', `${t} ${name}`); x.onclick = fn; acts.appendChild(x); });
+    const more = document.createElement('button'); more.className = 'more'; more.dataset.theme = name;
+    more.setAttribute('aria-label', `More for ${name}`); more.setAttribute('aria-haspopup', 'menu'); more.setAttribute('aria-expanded', 'false');
+    more.innerHTML = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="18" cy="12" r="1.2"/></svg>';
+    more.onclick = e => themeMenu(more, e.detail > 0); w.appendChild(more);
   });
-  if (!list.length) editThemes(false);
-  $('themesEdit').hidden = !list.length;
   themeSaveUI();
 }
-const editThemes = on => { $('mythemes').classList.toggle('editing', on); $('themesEdit').textContent = on ? 'Done' : 'Edit'; };
-$('themesEdit').onclick = () => editThemes(!$('mythemes').classList.contains('editing'));
+// one small menu for every theme: opens under its "…", closes on a tap outside or Escape
+let menuFor = null, menuClosedAt = 0;
+function themeMenu(btn, pointer) {
+  const m = $('themeMenu');
+  if (pointer && menuFor === btn && performance.now() - menuClosedAt < 300) return;  // pressing "…" again just closed it
+  menuFor = btn; m.showPopover(); btn.setAttribute('aria-expanded', 'true');
+  const r = btn.getBoundingClientRect(), up = r.bottom + 4 + m.offsetHeight > innerHeight - 12;
+  m.style.left = Math.max(12, Math.min(r.right - m.offsetWidth, innerWidth - m.offsetWidth - 12)) + 'px';
+  m.style.top = (up ? r.top - 4 - m.offsetHeight : r.bottom + 4) + 'px';
+  m.style.transformOrigin = (up ? 'bottom' : 'top') + ' right';
+  m.firstElementChild.focus();
+}
+$('themeMenu').addEventListener('toggle', e => {
+  if (e.newState !== 'closed' || !menuFor) return;
+  menuClosedAt = performance.now(); menuFor.setAttribute('aria-expanded', 'false');
+  if (!document.activeElement || document.activeElement === document.body || $('themeMenu').contains(document.activeElement)) menuFor.isConnected && menuFor.focus();
+});
+$('themeMenu').onkeydown = e => {
+  const items = [...$('themeMenu').children], i = items.indexOf(document.activeElement), d = {ArrowDown: 1, ArrowUp: -1}[e.key];
+  if (d) { items[(i + d + items.length) % items.length].focus(); e.preventDefault(); }
+};
+$('themeRename').onclick = async () => {
+  const name = menuFor.dataset.theme; $('themeMenu').hidePopover();
+  const n = await sheet('Rename theme', name, 'Rename'); if (!n || n === name) return;
+  const j = await post('/api/theme/rename', {name, new: n}, `Renamed to “${n}”`); if (j && j.ok) { loadThemes(); loadSchedule(); }
+};
+$('themeDelete').onclick = async e => {  // no "are you sure": Undo in the toast puts it back
+  const name = menuFor.dataset.theme, settings = savedThemes[name], keys = e.detail === 0; $('themeMenu').hidePopover();
+  const j = await post('/api/theme/delete', {name}, null); if (!j?.ok) return;
+  await loadThemes();
+  toast(`Deleted “${name}”`, false, ['Undo', async () => { if ((await post('/api/theme', {name, settings}, `“${name}” is back`))?.ok) loadThemes(); }]);
+  if (keys) $('toast').querySelector('button').focus();
+};
 // asks in the page: the Mac app window ignores prompt() and confirm(), so those did nothing there
 function sheet(title, value, ok = 'OK') {  // value undefined = yes/no question; resolves true / the typed text / null
   const d = $('askSheet'), inp = $('sheetInput');
@@ -1489,9 +1541,11 @@ async function disconnectAccount() {
   if (j?.ok) { await loadGovee(); loadGoveeScenes(); }
 }
 
-let sceneNames = new Set(), favKey = null;
+let sceneNames = new Set(), favKey = null, scenePalettes = {};
 function sceneBtn(name) {
   const b = document.createElement('button'); b.textContent = name; b.dataset.scene = name;
+  const pal = scenePalettes[name];  // no palette: no preview. Six bulbs for every scene, its colors repeated, so the strips line up
+  if (pal) { const p = document.createElement('span'); p.className = 'pal'; p.setAttribute('aria-hidden', 'true'); p.append(...[0, 1, 2, 3, 4, 5].map(i => Object.assign(document.createElement('i'), {style: `background:rgb(${pal[i % pal.length]})`}))); b.prepend(p); }
   b.onclick = async () => { b.disabled = true; await post('/api/play-scene', {scene:name}, `Playing ${name} on ${where()}`); b.disabled = false; };
   return b;
 }
@@ -1513,6 +1567,7 @@ async function loadOnlightScenes() {
     const j = await r.json();
     if (dev !== light || reading !== onlightRead) return;
     if (j.error) { $('sceneStatus').textContent = j.error; return; }
+    scenePalettes = j.palettes || {}; favKey = null;
     const count = j.categories.reduce((n, c) => n + c.scenes.length, 0);
     $('sceneStatus').textContent = j.offline ? (count ? 'Offline. Showing saved scenes.' : 'Offline. Load scenes once while connected to the internet.') : count ? '' : light === 'all' ? 'These lights have no scenes in common. Pick one light.' : 'This light has no scenes.';
     j.categories.filter(c => c.scenes.length).forEach(c => {

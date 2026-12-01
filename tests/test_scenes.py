@@ -106,6 +106,9 @@ class SceneChecks(unittest.TestCase):
         frame = app.scene_frame('H805D')
         self.assertEqual(len(frame), app.capability('H805D')['bulbs'])
         self.assertEqual(frame[:7], [pal[0]] * 6 + [pal[1]])
+        self.assertEqual(app.scenes_for_light('H805D')['palettes'], {'Forest': pal})  # the list reply carries it, no extra request
+        app.scene_cache['H805D']['categories'][0]['scenes'][0]['param'] = 'AQ=='
+        self.assertEqual(app.scenes_for_light('H805D')['palettes'], {})  # bytes that don't decode: no preview, not an empty bar
 
     def test_dry_socket_and_saved_state(self):
         with patch.object(app, 'sock') as sock:

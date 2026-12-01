@@ -313,7 +313,9 @@ def scenes_for_light(dev):
     catalogs = [scene_catalog(lights[k]["sku"]) for k in keys]
     # All offers only names every selected SKU can play, with each SKU's own bytes.
     common = set.intersection(*[{s["name"] for c in cat["categories"] for s in c["scenes"]} for cat in catalogs])
+    shown = [s for c in catalogs[0]["categories"] for s in c["scenes"] if s["name"] in common]
     return {"categories": [{"name": c["name"], "scenes": [s["name"] for s in c["scenes"] if s["name"] in common]} for c in catalogs[0]["categories"]],
+            "palettes": {s["name"]: p for s in shown if (p := scene_palette(s["param"]))},  # scenes whose bytes don't decode get no preview
             "offline": any(cat["offline"] for cat in catalogs)}
 
 
