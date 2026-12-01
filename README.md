@@ -62,6 +62,7 @@ Then open `http://<this computer's IP>:8765`. `--network host` is needed so the 
 | Tested | H608B, H612B, H16C0, H61D3, H610A, H6056 | Per-bulb paint, power, brightness. Bulb counts and what was seen are in [models.json](models.json) and [docs/protocol.md](docs/protocol.md). |
 | Should work | H619A | Per-bulb effects (20 color slots) from [OpenRGB's model table](https://github.com/CalcProgrammer1/OpenRGB/blob/master/Controllers/GoveeController/RGBController_Govee.cpp#L38-L58); not tested on real hardware. |
 | Tested | H7038 (Outdoor String Lights 2, 96 ft) | Per-bulb Paint and moving effects across all 30 bulbs. |
+| Tested | H805A | Per-bulb effects (72 bulbs, 6 strands of 12). Seen working with 4 strands connected. |
 | Untested | 93 more models in [models.json](models.json) | Basic, until you turn on **Try untested models** in **Settings**. Then per-bulb effects with a bulb count taken from another project, which may be wrong. |
 | Basic | Other models with LAN Control | On/off, brightness, one solid color and timers. |
 
@@ -69,7 +70,7 @@ Govee's [LAN guide](https://app-h5.govee.com/user-manual/wlan-guide) lists most 
 
 ### Help test a model
 
-[models.json](models.json) has a bulb count for 102 models, one per line. Eight were watched working on real lights. The rest come from other open-source projects and nobody has confirmed them here; two that were checked turned out wrong (the H61D3 was listed as 15 and is 7, the H6056 as 6 and is 12).
+[models.json](models.json) has a bulb count for 103 models, one per line. Nine were watched working on real lights. The rest come from other open-source projects and nobody has confirmed them here; two that were checked turned out wrong (the H61D3 was listed as 15 and is 7, the H6056 as 6 and is 12).
 
 If your model is listed as `untested`:
 
