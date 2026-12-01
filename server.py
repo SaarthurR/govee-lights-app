@@ -285,8 +285,8 @@ def scene_catalog(sku):
             req = request.Request("https://app2.govee.com/appsku/v1/light-effect-libraries?" + urlencode({"sku": sku}), headers={
                 "AppVersion": "6.5.02", "User-Agent": "GoveeHome/6.5.02 (com.ihoment.GoVeeSensor; build:2; iOS 16.5.0) Alamofire/5.6.4"})
             with request.urlopen(req, timeout=15) as response:
-                raw = response.read(2_000_001)
-            if len(raw) > 2_000_000:
+                raw = response.read(20_000_001)
+            if len(raw) > 20_000_000:  # H616D's list is 5.6 MB; only the names and codes are kept
                 raise ValueError("Catalog too large")
             categories = filter_scene_catalog(json.loads(raw))
         except (OSError, ValueError, KeyError, TypeError):
