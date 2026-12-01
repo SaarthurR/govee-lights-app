@@ -199,8 +199,10 @@
   .controls { display:flex; align-items:flex-end; gap:16px; }
   /* off: empty sockets, a grey slider; dragging brightness turns the light back on */
   #liveCard.off input[type=range] { --fill:var(--fill-off); }
-  .paintbar { display:none; gap:8px; align-items:center; margin-top:16px; }
-  .paintbar.on { display:flex; animation:fade 200ms var(--ease-out) both; }
+  .paintbar { display:flex; gap:8px; align-items:center; padding-top:16px; }
+  /* grows open under the strip and shrinks shut, like the Ask Claude suggestions (.fold) */
+  #paintFold:not(.on) { grid-template-rows:0fr; opacity:0; visibility:hidden; transition:grid-template-rows 150ms var(--ease-out), opacity 100ms var(--ease-out), visibility 0s 150ms; }
+  #paintFold:not(.on) > div { overflow-y:clip; }
   .paintbar .sw { flex:none; }
   .paintbar .btn { flex:none; }
   .paintbar .sels { display:flex; margin:0 -8px 0 auto; }
@@ -449,7 +451,7 @@
     .sw:hover, .bulb:hover { scale:1.08; }
   }
   @media (prefers-reduced-motion:reduce) {
-    [data-page], #qrBox .card, :is(#timerSheet, #askSheet, #updateSheet) .card, .msg.new, .paintbar.on, #askCard.open, #themeMenu { animation-name:fade !important; }
+    [data-page], #qrBox .card, :is(#timerSheet, #askSheet, #updateSheet) .card, .msg.new, #askCard.open, #themeMenu { animation-name:fade !important; }
     .wstep, .scanning { animation:none !important; }
     .msg.busy::after, #updRing.unknown .arc { animation:pulse 1.6s ease-in-out infinite; }
     [data-scene].pal::after { animation:none; scale:1; }
@@ -664,12 +666,12 @@
     <div class="row" id="themeSave" style="margin:8px 0 12px" hidden><p class="hint grow" id="themeSaveHint" style="margin:0" aria-live="polite"></p><button class="btn" id="themeSaveBtn" onclick="saveThemeChanges()">Save changes</button></div>
     <div class="strip" id="strip" data-advanced></div>
     <p class="hint" id="sceneNote" hidden></p>
-    <div class="paintbar" id="paintbar" data-advanced>
+    <div class="fold" id="paintFold" data-advanced><div><div class="paintbar" id="paintbar">
       <button class="sw" id="paintColor" aria-label="Paint color" title="Paint color"></button>
       <button class="btn dark" id="paintBtn" onclick="paint()">Paint</button>
       <button class="btn" onclick="sel.clear();draw()">Cancel</button>
       <span class="sels"><button class="linkbtn" onclick="selectEvery(2)">Every 2nd</button><button class="linkbtn" onclick="selectEvery(1)">All</button></span>
-    </div>
+    </div></div></div>
   </div>
 
   <div class="card" id="askCard" hidden>
@@ -1569,7 +1571,7 @@ function syncControls() {
   if (key !== shownColors && !colorDragging && !colorWriting && !colorPending && !$('colorPicker').matches(':popover-open')) { shownColors = key; colorsUI(cs.map(c => [...c]), anim); }
 }
 function draw() {
-  $('paintbar').classList.toggle('on', sel.size > 0);
+  $('paintFold').classList.toggle('on', sel.size > 0);
   $('paintColor').style.background = paintHex();
   if (!sel.size && pickerFor === $('paintColor')) $('colorPicker').hidePopover();
   $('paintBtn').disabled = (light === 'all' ? ids() : [light]).some(k => !state?.lights[k]?.frame);
