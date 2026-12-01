@@ -5,7 +5,7 @@ const html = fs.readFileSync(`${__dirname}/../index.html`, 'utf8');
 // the page script must compile: a name declared twice (e.g. a second `let shown`) blanks the whole app
 for (const [, js] of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) new (require('node:vm').Script)(js);
 const SWEEP_MS = +html.match(/const SWEEP_MS = (\d+)/)[1];
-const lookOf = eval(html.match(/const lookOf = (s => .*?);\n/)[1]);
+const lookOf = eval(html.match(/const lookOf = (s => .*?);\r?\n/)[1]);
 const sweepFront = eval(html.match(/const sweepFront = (\(ms, n\) => .*?);/)[1]);
 const s = {on: true, effect: 'wave', colors: [[255, 0, 0]], speed: .5, amount: .3, brightness: 80, scene: null, animation: null, kelvin: 2700, bulbs: null};
 assert.equal(lookOf({...s, brightness: 20, speed: .9, amount: .1}), lookOf(s), 'sliders do not sweep');
