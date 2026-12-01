@@ -405,6 +405,8 @@
   .wline, #setup.welcome .setup-intro { font-size:18px; color:var(--mute); margin:0; text-wrap:pretty; }
   #setup.welcome .setup-intro { margin-bottom:24px; }
   .wgo { width:100%; margin-top:36px; }
+  .wextras { margin-top:24px; }
+  .wextras .setrow + .setrow { border-top:1px solid var(--line); }
   /* a look-alike of the macOS Local Network alert, so the real one is no surprise */
   .mock { width:min(100%, 272px); margin:32px auto 24px; padding:20px 16px 16px; border-radius:20px; background:var(--card); box-shadow:var(--shadow-pop), 0 0 0 .5px var(--ring-strong); text-align:center; font-size:12px; line-height:1.35; color:var(--mute); }
   .mock img { display:block; width:48px; height:48px; margin:0 auto 10px; }
@@ -624,6 +626,15 @@
     <h1 class="wtitle">Ask Claude</h1>
     <p class="wline">Claude is on this computer. Use it to make looks and schedules by just typing? It uses your Claude account.</p>
     <div class="row wgo"><button class="btn grow" onclick="useAsk(false)">Not now</button><button class="btn dark grow" onclick="useAsk(true)">Turn on</button></div>
+  </div>
+  <div class="wstep" data-step="extras">
+    <h1 class="wtitle">A few extras</h1>
+    <p class="wline">Optional. You can change these any time in Settings.</p>
+    <div class="wextras">
+      <label class="setrow" for="wDim"><span>Extra dim<small>Brightness goes below 1% with darker colors.</small></span><input type="checkbox" class="switch" role="switch" id="wDim" onchange="post('/api/extra-dim', {enabled:this.checked})"></label>
+      <label class="setrow" for="wUntested" id="wUntestedRow" hidden><span>Try untested models<small>Per-bulb effects on lights nobody has confirmed yet.</small></span><input type="checkbox" class="switch" role="switch" id="wUntested" onchange="post('/api/untested', {enabled:this.checked})"></label>
+    </div>
+    <button class="btn dark wgo" onclick="step(1)">Continue</button>
   </div>
   <div class="wstep" data-step="feedback">
     <h1 class="wtitle">This app is new</h1>
@@ -1775,7 +1786,7 @@ function drawOutside(data) {
 let setupOpen = false, setupKey = '', typed = {}, wsteps = null, wat = 0, scanning = false, welcomeDone = false;
 function openSetup() { setupOpen = true; setupKey = ''; typed = {}; drawSetup(); showSetup(); }
 function addLights() { openSetup(); scan(); }
-function openWelcome() { wsteps = ['hello', ...(lanBlocked() ? ['network'] : []), 'find', ...(state.claude ? ['claude'] : []), 'feedback', 'done']; wat = 0; openSetup(); }
+function openWelcome() { wsteps = ['hello', ...(lanBlocked() ? ['network'] : []), 'find', ...(state.claude ? ['claude'] : []), 'extras', 'feedback', 'done']; wat = 0; openSetup(); }
 // macOS: the server sends nothing on the Wi-Fi until Continue, so its one Local Network prompt comes right after this explanation.
 // Then nobody gets past this step, from the welcome or as a blocker over every page, while access is off.
 let netAt = 0;
@@ -2097,7 +2108,8 @@ async function refresh(quick) {  // quick = only the bulbs; the rest of the page
   if (serverVersion && state.update?.version !== serverVersion) { location.reload(); return; }
   serverVersion = state.update?.version || '';
   $('feedback').href = feedbackURL();
-  $('tryUntested').checked = !!state.untested;
+  $('tryUntested').checked = $('wUntested').checked = !!state.untested; $('wDim').checked = !!state.extra_dim;
+  $('wUntestedRow').hidden = !Object.values(state.lights || {}).some(l => l.untested);
   $('extraDim').checked = !!state.extra_dim; $('bright').min = state.extra_dim ? -10 : 1; $('bright').classList.toggle('extra', !!state.extra_dim);
   $('askCard').hidden = $('themesAsk').hidden = !(state.claude && state.ask);
   $('askUse').hidden = !state.claude; $('askUse').checked = !!state.ask; $('askGet').hidden = state.claude;
