@@ -953,9 +953,13 @@ function themeMenu(btn, pointer) {
   m.style.transformOrigin = (up ? 'bottom' : 'top') + ' right';
   m.firstElementChild.focus();
 }
-$('themeMenu').addEventListener('toggle', e => {
+// beforetoggle runs right away; toggle comes later and merges a close with a quick reopen on another "…", which left the first one marked open
+$('themeMenu').addEventListener('beforetoggle', e => {
   if (e.newState !== 'closed' || !menuFor) return;
   menuClosedAt = performance.now(); menuFor.setAttribute('aria-expanded', 'false');
+});
+$('themeMenu').addEventListener('toggle', e => {
+  if (e.newState !== 'closed' || !menuFor) return;
   if (!document.activeElement || document.activeElement === document.body || $('themeMenu').contains(document.activeElement)) menuFor.isConnected && menuFor.focus();
 });
 $('themeMenu').onkeydown = e => {
