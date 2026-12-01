@@ -264,9 +264,14 @@
   .group + .group { margin-top:24px; }
   #sceneFavs h3, #sceneCategories h3 { font-size:15px; font-weight:600; margin:24px 0 8px; }
   #sceneCategories + .linkbtn { margin:16px 0 0 -8px; }
-  /* a scene's colors, as the effect tiles draw bulbs: real colors on a dark strip */
-  .pal { display:inline-flex; align-items:center; gap:3px; height:14px; padding:0 4px; margin:0 8px 0 -4px; border-radius:99px; background:#141414; vertical-align:3px; }
-  .pal i { width:6px; height:6px; border-radius:50%; }
+  /* a scene's colors: a thin strip grows from the center on hover or focus, stays on the playing scene, and flows sideways.
+     --pal holds the palette twice over a 200% wide tile, so moving it by one tile loops without a seam */
+  [data-scene].pal { position:relative; }
+  [data-scene].pal::after { content:""; position:absolute; left:12px; right:12px; bottom:5px; height:4px; border-radius:99px; pointer-events:none;
+    background:var(--pal) 0 0 / 200% 100% repeat-x; opacity:0; scale:0 1; transition:opacity 180ms var(--ease-out), scale 180ms var(--ease-out); animation:flow 4s linear infinite paused; }
+  [data-scene].pal:is(.on, :focus-visible)::after { opacity:1; scale:1; animation-play-state:running; }
+  @media (hover:hover) and (pointer:fine) { [data-scene].pal:hover::after { opacity:1; scale:1; animation-play-state:running; } }
+  @keyframes flow { to { background-position:200% 0; } }
   .wrap { position:relative; display:flex; flex-direction:column; min-width:0; }
   .wrap .tile { width:100%; flex:1; }
   .wrap .tile span { display:block; padding-right:28px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -395,6 +400,7 @@
     [data-page], #qrBox .card, :is(#timerSheet, #askSheet) .card, .msg.new, .paintbar.on, #askCard.open, #themeMenu { animation-name:fade !important; }
     .wstep, .scanning { animation:none !important; }
     .msg.busy::after { animation:pulse 1.6s ease-in-out infinite; }
+    [data-scene].pal::after { animation:none; scale:1; }
     * { scale:none !important; }
     input[type=range]::-webkit-slider-thumb { scale:none !important; transition:none; }
     input[type=range]::-webkit-slider-runnable-track { transition:none; }
@@ -1544,8 +1550,8 @@ async function disconnectAccount() {
 let sceneNames = new Set(), favKey = null, scenePalettes = {};
 function sceneBtn(name) {
   const b = document.createElement('button'); b.textContent = name; b.dataset.scene = name;
-  const pal = scenePalettes[name];  // no palette: no preview. Six bulbs for every scene, its colors repeated, so the strips line up
-  if (pal) { const p = document.createElement('span'); p.className = 'pal'; p.setAttribute('aria-hidden', 'true'); p.append(...[0, 1, 2, 3, 4, 5].map(i => Object.assign(document.createElement('i'), {style: `background:rgb(${pal[i % pal.length]})`}))); b.prepend(p); }
+  const pal = scenePalettes[name];  // no palette: no strip. The first color closes the loop
+  if (pal) { b.classList.add('pal'); b.style.setProperty('--pal', `linear-gradient(90deg, ${[...pal, pal[0]].map(c => `rgb(${c})`).join(', ')})`); }
   b.onclick = async () => { b.disabled = true; await post('/api/play-scene', {scene:name}, `Playing ${name} on ${where()}`); b.disabled = false; };
   return b;
 }
