@@ -74,9 +74,6 @@
   .white summary { display:flex; align-items:center; gap:10px; min-height:48px; list-style:none; cursor:pointer; font-size:15px; font-weight:500; }
   .white summary::-webkit-details-marker { display:none; }
   .white summary small { margin-left:auto; font-size:14px; font-weight:400; color:var(--mute); }
-  .white summary::after { content:""; width:7px; height:7px; border:solid var(--mute); border-width:0 1.5px 1.5px 0; rotate:45deg; translate:0 -2px; transition:rotate 200ms var(--ease-out); }
-  .white[open] summary::after { rotate:225deg; translate:0 2px; }
-  .white[open] > .row { animation:fade 200ms var(--ease-out) both; }
   .tdot { width:18px; height:18px; border-radius:50%; background:linear-gradient(135deg, #ffcea2, #fff5ec 60%, #eef0ff); box-shadow:inset 0 0 0 1px var(--ring-strong); }
   #kelvin { --fill:transparent; --temp:linear-gradient(90deg, #ffbe7a, #ffcea2 16%, #ffdcc0 33%, #ffead9 56%, #fff5ec 78%, #f6f7ff); }
   #kelvin::-webkit-slider-runnable-track { background:var(--temp); box-shadow:inset 0 0 0 .5px rgba(0,0,0,.12); }
@@ -140,6 +137,9 @@
   [data-theme=dark] :is(#timerSheet, #askSheet)::backdrop { background:rgba(0,0,0,.55); }
   :is(#timerSheet, #askSheet) .card { margin:0; box-shadow:var(--shadow-pop); }
   :is(#timerSheet, #askSheet)[open] .card { animation:rise 250ms var(--ease-out) both; }
+  :is(#timerSheet, #askSheet)[open]::backdrop { animation:fade 200ms var(--ease-out) both; }
+  :is(#timerSheet, #askSheet), :is(#timerSheet, #askSheet)::backdrop { transition:opacity 150ms var(--ease-out), display 150ms allow-discrete, overlay 150ms allow-discrete; }
+  :is(#timerSheet, #askSheet):not([open]), :is(#timerSheet, #askSheet):not([open])::backdrop { opacity:0; }
   .summary { font-size:17px; font-weight:600; letter-spacing:-.01em; line-height:1.35; }
   label[for=useSched] { border-bottom:1px solid var(--line); }
   #timers > .summary { margin:14px 0 2px; font-size:15px; font-weight:500; color:var(--mute); }
@@ -214,9 +214,11 @@
   summary { display:flex; align-items:center; justify-content:space-between; gap:16px; min-height:56px; padding:8px 0; list-style:none; cursor:pointer; font-size:16px; }
   summary::-webkit-details-marker { display:none; }
   summary::after { content:""; flex:none; width:7px; height:7px; margin-right:6px; border:solid var(--mute); border-width:0 1.8px 1.8px 0; rotate:45deg; translate:0 -2px; transition:rotate 200ms var(--ease-out), translate 200ms var(--ease-out); }
-  details[open] > summary::after { rotate:225deg; translate:0 2px; }
+  /* every disclosure: fold() grows the height open and shrinks it shut; .closing is on while it shrinks */
+  details[open]:not(.closing) > summary::after { rotate:225deg; translate:0 2px; }
   details[open] { padding-bottom:16px; }
-  details[open] > :not(summary) { animation:fade 200ms var(--ease-out) both; }
+  details[open] > :not(summary) { animation:fade 200ms var(--ease-out) backwards; }
+  details.closing > :not(summary) { opacity:0; transition:opacity 100ms var(--ease-out); }
   details > .hint:first-of-type { margin-top:0; }
   #locForm { margin-top:2px; }
   #goveeForm .field { margin:6px 0 0; }
@@ -296,7 +298,11 @@
   @media (hover:hover) and (pointer:fine) { .wrap:hover .more { opacity:1; pointer-events:auto; } }
   @media (hover:none) { .more { opacity:1; pointer-events:auto; } }
   #themeMenu { position:fixed; inset:auto; margin:0; padding:4px; min-width:168px; background:var(--card); border:1px solid var(--line); border-radius:var(--r); box-shadow:var(--shadow-pop); color:var(--ink); }
-  #themeMenu:popover-open { animation:pop 150ms var(--ease-out); }
+  /* menus and popups: grow from their button on open, fade out faster on close */
+  :is(#themeMenu, #colorPicker):popover-open { animation:pop 150ms var(--ease-out); }
+  :is(#themeMenu, #colorPicker) { transition:opacity 100ms var(--ease-out), scale 100ms var(--ease-out), display 100ms allow-discrete, overlay 100ms allow-discrete; }
+  :is(#themeMenu, #colorPicker):not(:popover-open) { opacity:0; scale:.95; }
+  #colorPicker { transform-origin:top left; }
   #themeMenu button { display:flex; align-items:center; width:100%; min-height:40px; padding:0 12px; border:0; border-radius:var(--r-sm); background:none; font:inherit; font-size:15px; color:var(--ink); text-align:left; cursor:pointer; }
   #themeMenu button.danger { color:var(--bad); }
   #themeMenu button:focus-visible { outline-offset:-2px; }
@@ -375,7 +381,8 @@
   .steps code { display:block; width:fit-content; margin-top:6px; padding:6px 10px; }
   .wstep:not([hidden]) { animation:fade 250ms var(--ease-out) both; }
   .scanning { animation:pulse 1.6s ease-in-out infinite; }
-  #qrBox { position:fixed; inset:0; background:var(--scrim); display:none; align-items:center; justify-content:center; padding:16px; z-index:9; }
+  #qrBox { position:fixed; inset:0; background:var(--scrim); display:none; align-items:center; justify-content:center; padding:16px; z-index:9; opacity:0; transition:opacity 150ms var(--ease-out), display 150ms allow-discrete; }
+  #qrBox.on { opacity:1; }
   #qrBox.on { display:flex; }
   #qrBox .card { text-align:center; max-width:320px; width:100%; padding:24px; box-shadow:var(--shadow-pop); }
   /* phones need the white quiet zone around the code to scan it, in dark mode too */
@@ -812,6 +819,20 @@ const advanced = () => (light === 'all' ? ids() : [lead()]).every(k => state?.li
 const nameOf = k => (state && state.lights[k] || {}).name || '';
 const and = a => new Intl.ListFormat('en', {type:'conjunction'}).format(a);
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+// every <details>: the height grows open in 250 ms and shrinks shut in 150 ms; the open attribute flips around the motion
+const stillMotion = matchMedia('(prefers-reduced-motion: reduce)');
+function fold(d, open) {
+  const closing = d.classList.contains('closing'); if (open === (d.open && !closing)) return;
+  const from = d.offsetHeight; d.getAnimations().forEach(a => a.cancel());
+  d.classList.toggle('closing', !open);
+  if (stillMotion.matches) { d.open = open; d.classList.remove('closing'); return; }
+  d.open = open; const to = d.offsetHeight; d.open = true;
+  d.style.overflow = 'hidden';
+  d.animate({height: [from + 'px', to + 'px']}, {duration: open ? 250 : 150, easing: 'cubic-bezier(.23, 1, .32, 1)'}).onfinish = () => {
+    d.style.overflow = ''; if (!open) { d.open = false; d.classList.remove('closing'); }
+  };
+}
+document.querySelectorAll('details').forEach(d => d.querySelector('summary').addEventListener('click', e => { e.preventDefault(); fold(d, !d.open || d.classList.contains('closing')); }));
 
 let toastTimer;
 function toast(msg, bad, act) {  // act = [label, fn]: one button in the toast, e.g. Undo
@@ -1099,7 +1120,7 @@ async function loadSchedule() {
 $('geoBtn').hidden = false;
 async function saveLocation(lat, lon) {
   const j = await post('/api/location', {lat, lon}, 'Location saved. Sunset times are ready');
-  if (j && j.ok) { $('locBox').open = false; $('loc').value = ''; loadSchedule(); }
+  if (j && j.ok) { fold($('locBox'), false); $('loc').value = ''; loadSchedule(); }
 }
 async function useMyLocation() {  // the browser first; if it says no (or is not https), the server looks it up from the network
   $('geoBtn').disabled = true;
@@ -1107,7 +1128,7 @@ async function useMyLocation() {  // the browser first; if it says no (or is not
     ? navigator.geolocation.getCurrentPosition(ok, () => ok(null), {timeout: 8000}) : ok(null));
   const j = await post('/api/location', p ? {lat: p.coords.latitude, lon: p.coords.longitude} : {auto: true}, 'Location saved. Sunset times are ready');
   $('geoBtn').disabled = false;
-  if (j && j.ok) { $('locBox').open = false; $('loc').value = ''; loadSchedule(); } else { $('locBox').open = true; $('loc').focus(); }
+  if (j && j.ok) { fold($('locBox'), false); $('loc').value = ''; loadSchedule(); } else { fold($('locBox'), true); $('loc').focus(); }
 }
 $('locForm').onsubmit = e => {
   e.preventDefault();
@@ -1466,7 +1487,7 @@ function syncControls() {
   markOnlightScene();
   $('amountLabel').textContent = AMOUNT[s.effect] || 'Amount';
   $('speed').disabled = NO_SPEED.includes(s.effect); $('amount').disabled = !AMOUNT[s.effect];
-  const white = s.effect === 'white'; $('whiteBtn').classList.toggle('dark', white); $('whiteBtn').setAttribute('aria-pressed', white); $('whiteBtn').textContent = white ? 'Turn white off' : 'Use white'; $('whiteState').textContent = white ? `On at ${s.kelvin}K` : 'The light’s own white LEDs'; $('colors').classList.toggle('idle', white); if (white && !wasWhite) $('whiteBox').open = true; wasWhite = white;  // opens once when white starts, so it can still be closed
+  const white = s.effect === 'white'; $('whiteBtn').classList.toggle('dark', white); $('whiteBtn').setAttribute('aria-pressed', white); $('whiteBtn').textContent = white ? 'Turn white off' : 'Use white'; $('whiteState').textContent = white ? `On at ${s.kelvin}K` : 'The light’s own white LEDs'; $('colors').classList.toggle('idle', white); if (white && !wasWhite) fold($('whiteBox'), true); wasWhite = white;  // opens once when white starts, so it can still be closed
   [['bright', toSlider(s.brightness)], ['speed', s.speed], ['amount', s.amount], ['kelvin', s.kelvin || 2700]].forEach(([id, v]) => { const r = $(id); if (!holding(r)) { r.value = v; slid(r); } });
   if (full) adaptEffects();
   const anim = s.effect === 'custom' && s.animation;
