@@ -26,8 +26,8 @@ delete context.state.lights.b; context.fixLight(); assert.equal(context.light, '
 const paintButton = {disabled: false};
 const drawContext = {
   light: 'a', state: {lights: {a: {frame: [[1, 2, 3]]}, b: {}}}, sel: new Set([0]),
-  ids() { return Object.keys(drawContext.state.lights); }, cur: () => null,
-  $: id => id === 'paintBtn' ? paintButton : {classList: {toggle() {}}, querySelectorAll: () => []},
+  ids() { return Object.keys(drawContext.state.lights); }, cur: () => null, paintHex: () => '#ffffff', pickerFor: null,
+  $: id => id === 'paintBtn' ? paintButton : {classList: {toggle() {}}, querySelectorAll: () => [], style: {}},
 };
 vm.createContext(drawContext);
 vm.runInContext(extract('function draw()', 'function selectEvery('), drawContext);

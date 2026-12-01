@@ -18,7 +18,7 @@ const copy = x => JSON.parse(JSON.stringify(x));
 const red = [255, 0, 0], green = [0, 255, 0], blue = [0, 0, 255];
 const events = new Map(), frames = [];
 let sensorOptions;
-const context = {$, window: {addEventListener() {}}, picked: 0, shownColors: '', light: 'a', innerWidth: 390, innerHeight: 844,
+const context = {$, window: {addEventListener() {}}, performance: {now: () => 0}, picked: 0, shownColors: '', light: 'a', innerWidth: 390, innerHeight: 844,
   document: {activeElement: null}, requestAnimationFrame: callback => frames.push(callback),
   matchMedia: () => ({matches: touch}), toHex: c => '#' + Buffer.from(c).toString('hex'),
   ColorControls: {
@@ -44,9 +44,9 @@ const settle = () => new Promise(resolve => setImmediate(resolve));
 (async () => {
   assert.equal(sensorOptions.activationConstraints({pointerType: 'mouse'}, {})[0].value, 5);
   assert.equal(sensorOptions.activationConstraints({pointerType: 'touch'}, {}), 'touch defaults');
-  $('custom').onclick();
+  $('custom').onclick({detail: 1});
   assert.equal($('colorPicker').open, true);
-  assert.deepEqual($('colorPicker').style, {left: '30px', top: '210px'}); // positioned in the opening click, before paint
+  assert.deepEqual($('colorPicker').style, {transformOrigin: 'top left', left: '30px', top: '210px'}); // positioned in the opening click, before paint
   $('colorPicker').hidePopover();
   run('colorDragging = true; colorSorter.dragOperation.status.idle = false');
   const dropped = events.get('dragend')({operation: {source: null}, canceled: true});
