@@ -26,7 +26,7 @@ Then **open Govee Lights from Launchpad** (Mac), **the Start Menu** (Windows) or
 
 **On a Mac, click Allow** when macOS asks to let Govee Lights find devices on your local network. Without it the app cannot reach your lights. If the installer says the native app could not be built, run `xcode-select --install` and install again. **On Windows, click Allow** when the firewall asks about Python, for the same reason.
 
-The installer downloads this repo into `govee-lights` in your home folder, adds the app, and starts Lights at login (no admin needed). Run it again to update; your lights, themes and timers are kept. Lights also updates itself from `main` about once a day; turn **Auto-update** off in **Settings** to stop that. Read the scripts first if you like: [install.sh](install.sh), [install.ps1](install.ps1).
+The installer downloads this repo into `govee-lights` in your home folder, adds the app, and starts Lights at login (no admin needed). Run it again to update; your lights, themes and timers are kept. When a new [release](https://github.com/SaarthurR/govee-lights-app/releases) is out, Lights shows what's new and updates when you press **Update**; **Settings** has **Check for updates**. Read the scripts first if you like: [install.sh](install.sh), [install.ps1](install.ps1).
 
 ## Set up
 
@@ -52,7 +52,7 @@ docker run -d --name govee-lights --restart unless-stopped --network host \
   -e TZ=America/New_York -v govee-lights:/data ghcr.io/saarthurr/govee-lights-app:latest
 ```
 
-Then open `http://<this computer's IP>:8765`. `--network host` is needed so the app can find lights on your Wi-Fi, and only works on Linux. Set `TZ` to your time zone so timers run at the right time. Your lights, themes and timers are kept in the `govee-lights` volume. Update by pulling the image again; the in-app auto-update is off in Docker.
+Then open `http://<this computer's IP>:8765`. `--network host` is needed so the app can find lights on your Wi-Fi, and only works on Linux. Set `TZ` to your time zone so timers run at the right time. Your lights, themes and timers are kept in the `govee-lights` volume. Update by pulling the image again; in Docker the app shows a new release but can't install it.
 
 ## Supported lights
 

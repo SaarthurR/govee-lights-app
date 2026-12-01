@@ -1,5 +1,6 @@
 """Offline launcher/update checks. Only temporary HOME, fake server and ports 8771+."""
 import importlib.util
+import itertools
 from contextlib import contextmanager
 import os
 import signal
@@ -13,6 +14,8 @@ import tempfile
 import time
 import unittest
 from unittest.mock import MagicMock, patch
+from urllib.parse import urlparse
+from urllib.request import url2pathname
 
 SOURCE = Path(__file__).resolve().parent.parent
 spec = importlib.util.spec_from_file_location('lights_update', SOURCE / 'launcher/update.py')
@@ -31,10 +34,12 @@ class LauncherTests(unittest.TestCase):
         self.addCleanup(setattr, update, 'HERE', self.old_here)
         (self.root / '.version').write_text('a' * 40)
         (self.root / 'state.json').write_text('{"sentinel":true}')
-        self.meta = self.root / 'github.json'
-        self.meta.write_text(json.dumps({'sha': 'b' * 40}))
+        (self.root / '.update-available').write_text(json.dumps({'version': 'v2.0', 'sha': 'b' * 40, 'notes': '', 'url': update.RELEASES}))
+        self.archive = os.urandom(300_000)
+        for kind in ('.tar.gz', '.zip'):
+            (self.root / ('b' * 40 + kind)).write_bytes(self.archive)
         self.config = dict(env={'GOVEE_DRY': '1'}, home=str(self.root), label='test', service='foreground',
-                           update_url=self.meta.as_uri(), update_archive=(self.root / '{sha}').as_uri())
+                           update_archive=self.root.as_uri() + '/{sha}')
 
     @contextmanager
     def installer(self, action):
@@ -44,35 +49,65 @@ class LauncherTests(unittest.TestCase):
         with patch.object(update.subprocess, 'Popen', side_effect=start), patch.object(update.subprocess, 'run', side_effect=action):
             yield
 
-    def test_update_new_same_failure_off_and_daily(self):
-        runs = []
+    def progress(self):
+        return json.loads((self.root / '.update-progress').read_text())
+
+    def test_install_downloads_with_progress_then_installs(self):
+        seen, runs = [], []
+        write = update.write_json
+        def record(name, value):
+            if name == '.update-progress':
+                seen.append(value)
+            write(name, value)
         def install(command, **kwargs):
             runs.append(command)
+            env = kwargs['env']
+            tarball = Path(env.get('GOVEE_ZIP') or url2pathname(urlparse(env['GOVEE_TARBALL']).path))
+            self.assertEqual(tarball.read_bytes(), self.archive)  # the installer gets the file the page watched download
             (self.root / '.version').write_text(kwargs['env']['GOVEE_VERSION'])
-        with self.installer(install):
-            self.assertTrue(update.check(self.config))
-            self.assertEqual(len(runs), 1)
-            self.assertFalse(update.check(self.config, force=True))  # same commit
-            self.meta.write_text(json.dumps({'sha': 'c' * 40}))
-            self.assertFalse(update.check(self.config))  # daily throttle
-            self.assertEqual(len(runs), 1)
-            def fail(command, **kwargs):
-                if UPDATE & set(command):
-                    (self.root / '.version').write_text('broken')
-                    (self.root / 'extra.py').touch()
-                    raise subprocess.CalledProcessError(1, command)
-            with self.installer(fail):
-                self.assertFalse(update.check(self.config, force=True))
-            self.assertEqual((self.root / '.version').read_text(), 'b' * 40)
-            self.assertFalse((self.root / 'extra.py').exists())
-            self.assertEqual((self.root / 'state.json').read_text(), '{"sentinel":true}')
-            update.set_enabled(False)
-            with patch.object(update, 'urlopen', side_effect=AssertionError('disabled must not check')):
-                self.assertFalse(update.check(self.config, force=True))
-        update.set_enabled(True)
-        self.meta.unlink()
-        self.assertFalse(update.check(self.config, force=True))  # offline
+        with self.installer(install), patch.object(update, 'write_json', record), \
+                patch.object(update.time, 'monotonic', side_effect=itertools.count()):
+            self.assertTrue(update.install(self.config))
+        self.assertEqual(len(runs), 1)
+        downloading = [p['progress'] for p in seen if p['stage'] == 'downloading']
+        self.assertEqual(downloading[0], 0)
+        self.assertEqual(downloading[-1], 1)
+        self.assertEqual(downloading, sorted(downloading))
+        self.assertGreater(len(set(downloading)), 3, 'real steps from the download, not one jump')
+        self.assertEqual(seen[-1], {'stage': 'installing', 'sha': 'b' * 40})
         self.assertEqual((self.root / '.version').read_text(), 'b' * 40)
+        self.assertEqual((self.root / '.version-name').read_text(), 'v2.0')
+        self.assertFalse((self.root / '.update-available').exists())
+        self.assertFalse((self.root / '.update-progress').exists())
+
+    def test_install_needs_a_found_release(self):
+        (self.root / '.update-available').unlink()
+        with self.installer(lambda *a, **k: self.fail('nothing to install')):
+            self.assertFalse(update.install(self.config))
+        self.assertEqual(self.progress()['stage'], 'error')
+
+    def test_failed_install_rolls_back_and_says_so(self):
+        def fail(command, **kwargs):
+            if UPDATE & set(command):
+                (self.root / '.version').write_text('broken')
+                (self.root / 'extra.py').touch()
+                raise subprocess.CalledProcessError(1, command)
+        with self.installer(fail):
+            self.assertFalse(update.install(self.config))
+        self.assertEqual((self.root / '.version').read_text(), 'a' * 40)
+        self.assertFalse((self.root / 'extra.py').exists())
+        self.assertFalse((self.root / '.version-name').exists())
+        self.assertEqual((self.root / 'state.json').read_text(), '{"sentinel":true}')
+        self.assertEqual(self.progress(), {'stage': 'error', 'sha': 'b' * 40, 'message': "The update couldn't be installed, so Lights stays on the version you have."})
+        self.assertTrue((self.root / '.update-available').exists(), 'Update stays on offer to try again')
+
+    def test_failed_download_leaves_the_app_alone(self):
+        (self.root / ('b' * 40 + '.tar.gz')).unlink()
+        with self.installer(lambda *a, **k: self.fail('installer must not run without a download')):
+            self.assertFalse(update.install(self.config))
+        self.assertEqual((self.root / '.version').read_text(), 'a' * 40)
+        self.assertIn('download', self.progress()['message'])
+        self.assertIn('Update failed', (self.root / 'lights.log').read_text())
 
     def test_startup_failure_rolls_back(self):
         calls = []
@@ -84,10 +119,11 @@ class LauncherTests(unittest.TestCase):
             if UPDATE & set(command):
                 (self.root / '.version').write_text('b' * 40)
         with self.installer(install):
-            self.assertFalse(update.check(self.config, restart=restart))
+            self.assertFalse(update.install(self.config, restart=restart))
         self.assertEqual(calls, ['b' * 40, 'a' * 40])
+        self.assertEqual(self.progress()['stage'], 'error')
 
-    def test_failures_log_preserve_bad_state_and_retry_in_one_hour(self):
+    def test_failures_log_and_preserve_bad_state(self):
         bad = self.root / 'state.json.bad'
         bad.write_text('original corruption')
         self.config['env']['GOVEE_STATE'] = str(self.root / 'custom.json')
@@ -103,28 +139,11 @@ class LauncherTests(unittest.TestCase):
                 custom_bad.write_text('new custom corruption')
                 raise subprocess.CalledProcessError(3, command)
         with self.installer(fail):
-            self.assertFalse(update.check(self.config))
+            self.assertFalse(update.install(self.config))
         self.assertEqual(bad.read_text(), 'new corruption')
         self.assertEqual(custom_bad.read_text(), 'new custom corruption')
         self.assertTrue(log.read_text().startswith('older log\ninstaller stdout and stderr\n'))
         self.assertIn('exit status 3', log.read_text())
-        for response in ('offline', 'bad sha'):
-            with self.subTest(response=response):
-                if response == 'offline':
-                    self.meta.unlink()
-                else:
-                    self.meta.write_text('{"sha":"bad"}')
-                self.assertFalse(update.check(self.config, force=True))
-                stamp = (self.root / '.last-update-check').stat().st_mtime
-                self.assertAlmostEqual(time.time() - stamp, 86400 - 3600, delta=2)
-                with patch.object(update, 'urlopen', side_effect=OSError('retry attempted')) as fetch:
-                    with patch.object(update.time, 'time', return_value=stamp + 86399):
-                        self.assertFalse(update.check(self.config))
-                        fetch.assert_not_called()
-                    with patch.object(update.time, 'time', return_value=stamp + 86401):
-                        self.assertFalse(update.check(self.config))
-                        fetch.assert_called_once()
-                self.assertIn('retry attempted', log.read_text())
 
     def test_log_write_failure_does_not_prevent_rollback(self):
         real_open = Path.open
@@ -141,9 +160,9 @@ class LauncherTests(unittest.TestCase):
                 raise subprocess.CalledProcessError(3, command)
         with patch.object(Path, 'open', open_file), patch.object(update.subprocess, 'Popen', side_effect=fail), \
              patch.object(update.subprocess, 'run', side_effect=fail):
-            self.assertFalse(update.check(self.config))
+            self.assertFalse(update.install(self.config))
         self.assertEqual((self.root / '.version').read_text(), 'a' * 40)
-        self.assertAlmostEqual(time.time() - (self.root / '.last-update-check').stat().st_mtime, 82800, delta=2)
+        self.assertEqual(self.progress()['stage'], 'error')
 
     @unittest.skipIf(os.name == 'nt', 'POSIX process groups only')
     def test_timeout_kills_installer_group_before_rollback(self):
@@ -151,13 +170,12 @@ class LauncherTests(unittest.TestCase):
         process.wait.side_effect = [subprocess.TimeoutExpired('installer', 180), 0]
         with patch.object(update.subprocess, 'Popen', return_value=process) as start, \
              patch.object(update.subprocess, 'run') as rebuild, patch.object(update.os, 'killpg') as kill:
-            self.assertFalse(update.check(self.config))
+            self.assertFalse(update.install(self.config))
         self.assertTrue(start.call_args.kwargs['start_new_session'])
         kill.assert_called_once_with(12345, signal.SIGKILL)
         self.assertEqual(process.wait.call_count, 2)
         rebuild.assert_called_once()
         self.assertIn('timed out', (self.root / 'lights.log').read_text())
-        self.assertAlmostEqual(time.time() - (self.root / '.last-update-check').stat().st_mtime, 82800, delta=2)
 
     def test_windows_installer_uses_run_without_posix_session(self):
         windows = MagicMock(wraps=update.os)
@@ -165,9 +183,10 @@ class LauncherTests(unittest.TestCase):
         windows.killpg = MagicMock()
         with patch.object(update, 'os', windows), patch.object(update.subprocess, 'run') as run, \
              patch.object(update.subprocess, 'Popen') as start:
-            self.assertTrue(update.check(self.config))
+            self.assertTrue(update.install(self.config))
         start.assert_not_called()
         self.assertEqual(run.call_args.args[0][0], 'powershell.exe')
+        self.assertTrue(run.call_args.kwargs['env']['GOVEE_ZIP'].endswith('app.zip'))  # a local path install.ps1 copies
         self.assertNotIn('start_new_session', run.call_args.kwargs)
         windows.killpg.assert_not_called()
 
@@ -175,7 +194,6 @@ class LauncherTests(unittest.TestCase):
         shutil.copytree(SOURCE / 'launcher', self.root / 'launcher')
         self.config.update(start=[])
         (self.root / '.launcher.json').write_text(json.dumps(self.config))
-        update.set_enabled(False)
         (self.root / 'server.py').write_text('''import os
 from http.server import BaseHTTPRequestHandler
 from socketserver import TCPServer

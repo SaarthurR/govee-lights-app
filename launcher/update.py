@@ -1,4 +1,4 @@
-"""Commit checks and installer reuse; no light commands or state-file writes."""
+"""Release checks and installer reuse; no light commands or state-file writes."""
 import json
 import os
 from pathlib import Path
@@ -10,73 +10,167 @@ import subprocess
 import sys
 import tempfile
 import time
-from urllib.request import urlopen
+from urllib.error import HTTPError
+from urllib.parse import quote
+from urllib.request import Request, urlopen
 
 HERE = Path(__file__).resolve().parent.parent
 PYTHON = str(Path(sys.executable).with_name('python.exe')) if os.name == 'nt' else sys.executable
 HIDDEN = {'creationflags': subprocess.CREATE_NO_WINDOW} if os.name == 'nt' else {}
-API = 'https://api.github.com/repos/SaarthurR/govee-lights-app/commits/main'
+REPO = 'https://api.github.com/repos/SaarthurR/govee-lights-app'
+RELEASE = REPO + '/releases/latest'
+COMMIT = REPO + '/commits/{tag}'
+COMPARE = REPO + '/compare/{base}...{head}'
 ARCHIVE = 'https://github.com/SaarthurR/govee-lights-app/archive/{sha}'
+RELEASES = 'https://github.com/SaarthurR/govee-lights-app/releases'
 # python.org's macOS Python has no CA certificates until "Install Certificates" is run.
 CERTS = ssl.create_default_context(cafile='/etc/ssl/cert.pem') if sys.platform == 'darwin' else None
+SHA = re.compile('[0-9a-f]{40}')
+# Owned by the running app and the page, not the code: an update and its rollback leave these alone.
+KEEP = {'state.json', 'state.json.bad', '.server.lock', 'lights.log', '.auto-update-off', '.last-update-check', '.check-update',
+        '.stop-server', '.install-update', '.update-available', '.update-available.tmp', '.update-progress', '.update-progress.tmp'}
 
 
-def settings():
-    return {'enabled': not (HERE / '.auto-update-off').exists(),
-            'version': (HERE / '.version').read_text().strip() if (HERE / '.version').exists() else 'development'}
+def read_json(name):
+    try:
+        return json.loads((HERE / name).read_text())
+    except (OSError, ValueError):
+        return None
 
 
-def set_enabled(enabled):
-    if type(enabled) is not bool:
-        raise ValueError('Auto-update must be on or off.')
-    if enabled:
-        (HERE / '.auto-update-off').unlink(missing_ok=True)
-    else:
-        (HERE / '.auto-update-off').touch()
+def write_json(name, value):
+    (HERE / (name + '.tmp')).write_text(json.dumps(value))
+    (HERE / (name + '.tmp')).replace(HERE / name)  # one step, so the page never reads half a file
 
 
-def check(config, force=False, restart=None):
-    if not settings()['enabled']:
-        return False
+def log(line):
+    try:
+        with (HERE / 'lights.log').open('a') as out:
+            out.write(line + '\n')
+    except OSError:
+        pass
+
+
+def settings(running=None):
+    """running: the version this process started with; .version changes on disk while an update installs."""
+    version = running or ((HERE / '.version').read_text().strip() if (HERE / '.version').exists() else 'development')
+    found, progress = read_json('.update-available'), read_json('.update-progress')
+    return {'version': version,
+            'name': (HERE / '.version-name').read_text().strip() if (HERE / '.version-name').exists() else '',
+            'can_install': os.environ.get('GOVEE_SELF_UPDATE') == '1',  # set by launch.py, which runs the installer
+            'available': {k: found[k] for k in ('version', 'notes', 'url')} if isinstance(found, dict) and found.get('sha') != version else None,
+            # the new server starts before launch.py clears the progress; its own install is no longer in progress
+            'progress': progress if isinstance(progress, dict) and progress.get('sha') != version else None}
+
+
+def fetch(url):
+    with urlopen(Request(url, headers={'Accept': 'application/vnd.github+json'}), timeout=10, context=CERTS) as response:
+        return json.load(response)
+
+
+def find(config, force=False):
+    """Looks for a newer GitHub release and remembers it; never installs. Returns it, or None."""
     checked = HERE / '.last-update-check'
     if not force and checked.exists() and time.time() - checked.stat().st_mtime < 86400:
-        return False
+        return None
     try:
         checked.touch()
-        with urlopen(config.get('update_url', API), timeout=10, context=CERTS) as response:
-            sha = json.load(response)['sha']
-        if not re.fullmatch('[0-9a-f]{40}', sha):
-            raise ValueError('Invalid update commit: ' + str(sha))
-        if sha == settings()['version'] or not settings()['enabled']:
-            return False
+        release = fetch(config.get('release_url', RELEASE))
+        tag = release['tag_name']
+        if type(tag) is not str or not re.fullmatch(r'[\w.+-]{1,64}', tag):
+            raise ValueError('Invalid release tag: ' + repr(tag)[:80])
+        sha = fetch(config.get('commit_url', COMMIT).format(tag=quote(tag)))['sha']
+        if type(sha) is not str or not SHA.fullmatch(sha):
+            raise ValueError('Invalid release commit: ' + repr(sha)[:80])
+        version = settings()['version']
+        if sha == version:
+            (HERE / '.version-name').write_text(tag)
+        if sha == version or SHA.fullmatch(version) and not newer(config, version, sha):
+            (HERE / '.update-available').unlink(missing_ok=True)
+            return None
+        notes, url = release.get('body'), release.get('html_url')
+        write_json('.update-available', {'version': tag, 'sha': sha, 'notes': notes[:20000] if type(notes) is str else '',
+                                         'url': url if type(url) is str and url.startswith(RELEASES + '/') else RELEASES})
+        return settings()['available']
+    except Exception as exc:
+        log(f'Update check failed: {exc}')
+        try:
+            retry = time.time() - 86400 + 3600
+            os.utime(checked, (retry, retry))
+        except OSError:
+            pass
+        raise
+
+
+def newer(config, version, sha):
+    """False when this install is already at or past the release, e.g. installed from main after it."""
+    try:
+        return fetch(config.get('compare_url', COMPARE).format(base=version, head=sha))['status'] in ('ahead', 'diverged')
+    except HTTPError:
+        return True  # a commit GitHub doesn't know, like a local build
+
+
+def download(url, path, progress):
+    with urlopen(url, timeout=30, context=CERTS) as response, path.open('wb') as out:
+        total = int(response.headers.get('Content-Length') or 0)  # GitHub's source archives send none
+        done, shown = 0, 0.0
+        while chunk := response.read(65536):
+            out.write(chunk)
+            done += len(chunk)
+            if time.monotonic() - shown > .2:
+                shown = time.monotonic()
+                progress(progress=done / total if total else None, bytes=done)
+    if total and done != total:
+        raise ValueError(f'Download stopped at {done} of {total} bytes')
+    progress(progress=1 if total else None, bytes=done)
+
+
+def install(config, restart=None):
+    """Downloads and installs the release find() stored, writing progress for the page; rolls back on failure."""
+    stage = 'downloading'
+    sha = None
+    def progress(**fields):
+        write_json('.update-progress', dict(fields, stage=stage, sha=sha))
+    try:
+        found = read_json('.update-available') or {}
+        sha = found.get('sha')
+        if type(sha) is not str or not SHA.fullmatch(sha):
+            raise ValueError('No update to install')
+        progress(progress=0, bytes=0)
         env = dict(os.environ, **config['env'], HOME=config['home'], GOVEE_VERSION=sha, GOVEE_PYTHON=PYTHON)
-        env.update({var: config[key] for key, var in (('update_url', 'GOVEE_UPDATE_URL'), ('update_archive', 'GOVEE_UPDATE_ARCHIVE')) if key in config})
-        archive = config.get('update_archive', ARCHIVE).format(sha=sha)
-        if os.name == 'nt':
-            env['GOVEE_ZIP'] = archive + '.zip'
-            command = ['powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', str(HERE / 'install.ps1'), '-UpdateOnly']
-        else:
-            env['GOVEE_TARBALL'] = archive + '.tar.gz'
-            env['GOVEE_LABEL'] = config['label']
-            command = ['sh', str(HERE / 'install.sh'), '--update-only']
-        # The installed service stays alive until installation succeeds. Keep a
-        # rollback copy of code, excluding state and files owned by running processes.
-        keep = {'state.json', 'state.json.bad', '.server.lock', 'lights.log', '.auto-update-off', '.last-update-check', '.check-update', '.stop-server'}
+        env.update({var: config[key] for key, var in (('release_url', 'GOVEE_RELEASE_URL'), ('commit_url', 'GOVEE_COMMIT_URL'),
+                                                      ('compare_url', 'GOVEE_COMPARE_URL'), ('update_archive', 'GOVEE_UPDATE_ARCHIVE')) if key in config})
+        windows = os.name == 'nt'
+        keep = set(KEEP)
         state = Path(env.get('GOVEE_STATE', HERE / 'state.json')).resolve()
         if state.parent == HERE:
             keep.update({state.name, state.name + '.bad'})
         with tempfile.TemporaryDirectory(prefix='lights-update-') as temp:
+            kind = '.zip' if windows else '.tar.gz'
+            archive = Path(temp) / ('app' + kind)
+            download(config.get('update_archive', ARCHIVE).format(sha=sha) + kind, archive, progress)
+            stage = 'installing'
+            progress()
+            if windows:
+                env['GOVEE_ZIP'] = str(archive)
+                command = ['powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', str(HERE / 'install.ps1'), '-UpdateOnly']
+            else:
+                env['GOVEE_TARBALL'] = archive.as_uri()
+                env['GOVEE_LABEL'] = config['label']
+                command = ['sh', str(HERE / 'install.sh'), '--update-only']
+            # The installed service stays alive until installation succeeds. Keep a
+            # rollback copy of code, excluding state and files owned by running processes.
             backup = Path(temp) / 'old'
             shutil.copytree(HERE, backup, ignore=lambda directory, names: keep if Path(directory) == HERE else {'__pycache__'})
             restarting = False
             try:
-                with (HERE / 'lights.log').open('a') as log:
-                    if os.name == 'nt':
+                with (HERE / 'lights.log').open('a') as out:
+                    if windows:
                         subprocess.run(command, env=env, cwd=temp, check=True, timeout=180,
-                                       stdout=log, stderr=subprocess.STDOUT, **HIDDEN)
+                                       stdout=out, stderr=subprocess.STDOUT, **HIDDEN)
                     else:
                         process = subprocess.Popen(command, env=env, cwd=temp, start_new_session=True,
-                                                   stdout=log, stderr=subprocess.STDOUT)
+                                                   stdout=out, stderr=subprocess.STDOUT)
                         try:
                             code = process.wait(timeout=180)
                         except subprocess.TimeoutExpired:
@@ -88,8 +182,7 @@ def check(config, force=False, restart=None):
                             raise
                         if code:
                             raise subprocess.CalledProcessError(code, command)
-                if not settings()['enabled']:
-                    raise RuntimeError('Auto-update was turned off')
+                (HERE / '.version-name').write_text(found['version'])
                 if restart:
                     restarting = True
                     restart()
@@ -105,16 +198,14 @@ def check(config, force=False, restart=None):
                 if restart and restarting:
                     restart()
                 raise
+        (HERE / '.update-available').unlink(missing_ok=True)
+        (HERE / '.update-progress').unlink(missing_ok=True)
         return True
     except Exception as exc:
+        log(f'Update failed: {exc}')
         try:
-            with (HERE / 'lights.log').open('a') as log:
-                log.write(f'Update failed: {exc}\n')
-        except OSError:
-            pass
-        try:
-            retry = time.time() - 86400 + 3600
-            os.utime(checked, (retry, retry))
+            write_json('.update-progress', {'stage': 'error', 'sha': sha, 'message': "Couldn't download the update. Check your internet connection and try again."
+                                            if stage == 'downloading' else "The update couldn't be installed, so Lights stays on the version you have."})
         except OSError:
             pass
         return False  # Offline, bad downloads and failed installs leave the running app alone.

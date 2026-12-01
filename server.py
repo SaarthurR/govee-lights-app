@@ -1037,6 +1037,26 @@ def rediscover_loop():
             pass
 
 
+def launcher_config():
+    try:
+        return json.loads((update.HERE / ".launcher.json").read_text())
+    except (OSError, ValueError):
+        return {}  # Docker or a plain checkout: GitHub's own release URLs
+
+
+def update_loop():
+    """Finds a new release once a day, and right away when the app is opened; installing waits for the Update button."""
+    while True:
+        opened = update.HERE / ".check-update"
+        force = opened.exists()
+        opened.unlink(missing_ok=True)
+        try:
+            update.find(launcher_config(), force)
+        except Exception:
+            pass  # logged; tries again in an hour
+        time.sleep(60)
+
+
 def reconnect(key):
     """Re-send power, brightness and per-bulb mode (after a power cut or a router change). Run discover() first."""
     push(key, look(st[key]), remember=False)
@@ -1981,7 +2001,7 @@ class H(BaseHTTPRequestHandler):
             return self.reply(200, {"lights": {k: {x: v for x, v in st[k].items() if x != "history" and (x != "frame" or show in ("all", k))} | {"undo": len(st[k]["history"]), "short": short(k), "paused": k in paused} | ({"frame": scene_frame(k)} if st[k]["effect"] == "scene" and show in ("all", k) else {}) | ({"frame": render(st[k], 0, capability(k)["bulbs"]), "before_white": next((h["effect"] for h in reversed(st[k]["history"]) if h.get("effect") not in ("white", "scene")), "solid")} if st[k]["effect"] == "white" and show in ("all", k) else {}) | d | {"capabilities": capability(k), "untested": d.get("sku") in UNTESTED, "known": d.get("sku") in MODELS}
                                                for k, d in saved if k in st},
                                     "found": [{"id": k, "sku": d["sku"], "short": short(k)} for k, d in found.items() if k not in lights],
-                                    "n": N, "phone": PHONE, "phone_ip": PHONE_IP, "version": VERSION, "claude": CLAUDE, "ask": ask_on, "untested": try_untested, "extra_dim": extra_dim, "fav_scenes": fav_scenes, "update": dict(update.settings(), version=APP_VERSION),
+                                    "n": N, "phone": PHONE, "phone_ip": PHONE_IP, "version": VERSION, "claude": CLAUDE, "ask": ask_on, "untested": try_untested, "extra_dim": extra_dim, "fav_scenes": fav_scenes, "update": update.settings(APP_VERSION),
                                     "lan": {"asked": lan_open(), "allowed": allowed, "fallback": allowed is False and fallback_app()}})
         if self.path == "/api/previews":
             return self.reply(200, PREVIEWS)
@@ -2016,8 +2036,20 @@ class H(BaseHTTPRequestHandler):
             if self.path == "/api/govee/disconnect":
                 disconnect_govee()
                 return self.reply(200, {"ok": True})
-            if self.path == "/api/update":
-                update.set_enabled(body.get("enabled"))
+            if self.path == "/api/update/check":
+                try:
+                    return self.reply(200, {"available": update.find(launcher_config(), force=True)})
+                except Exception:
+                    raise ValueError("Couldn't check for updates. Check your internet connection and try again.")
+            if self.path == "/api/update/install":
+                u = update.settings(APP_VERSION)
+                if not u["can_install"]:
+                    raise ValueError("This copy of Lights can't update itself. Get the new version from GitHub.")
+                if not u["available"]:
+                    raise ValueError("There's no update to install.")
+                if (u["progress"] or {}).get("stage") not in ("downloading", "installing"):
+                    update.write_json(".update-progress", {"stage": "downloading", "progress": 0, "bytes": 0})
+                    (update.HERE / ".install-update").touch()  # launch.py runs the installer and restarts this server
                 return self.reply(200, {"ok": True})
             if self.path == "/api/fav-scene":
                 set_fav_scene(body.get("scene"), body.get("on"))
@@ -2213,7 +2245,12 @@ if __name__ == "__main__":
     if sys.platform == "darwin":
         threading.Thread(target=watch_sleep, daemon=True).start()
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))  # launchd and systemd stop the app with SIGTERM
+    threading.Thread(target=update_loop, daemon=True).start()
     try:
-        Server(("0.0.0.0", PORT), H).serve_forever()
+        httpd = Server(("0.0.0.0", PORT), H)
+        if (update.HERE / ".launcher.json").exists():
+            # An older launch.py still in memory installs main by itself unless this file exists; launch.py ignores it now.
+            (update.HERE / ".auto-update-off").touch()
+        httpd.serve_forever()
     finally:
         rest()

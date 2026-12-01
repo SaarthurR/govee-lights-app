@@ -12,7 +12,7 @@ COPY --chown=lights:lights . .
 
 # The image is updated by pulling a new tag, not by the in-app updater
 ARG GOVEE_VERSION=development
-RUN echo "$GOVEE_VERSION" > .version && touch .auto-update-off
+RUN echo "$GOVEE_VERSION" > .version
 
 ENV PORT=8765 \
     GOVEE_STATE=/data/state.json \

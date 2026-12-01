@@ -58,7 +58,7 @@ drawContext.draw(); assert.equal(paintButton.disabled, false);
     $: id => elements[id] ||= element(),
     document: {querySelectorAll: () => [], createElement: element},
     setupOpen: true, wsteps: ['hello'], wat: 0, welcomeDone: false,
-    scrollTo() {}, drawTabs() {}, syncControls() {}, draw() {}, feedbackURL: () => '', needLan() {},
+    scrollTo() {}, drawTabs() {}, syncControls() {}, draw() {}, feedbackURL: () => '', needLan() {}, drawUpdate() {}, updStep: '',
   });
   vm.runInContext(extract('function showSetup()', 'async function useAsk('), context);
   vm.runInContext(extract('function closeSetup()', 'function step('), context);
@@ -80,11 +80,10 @@ drawContext.draw(); assert.equal(paintButton.disabled, false);
   context.alertUI = message => { if (!message) cleared++; };
   context.fetch = async () => { throw Error('restarting'); };
   await context.refresh();
-  context.fetch = async () => ({json: async () => ({lights: {}, update: {version: 'old', enabled: false}})});
+  context.fetch = async () => ({json: async () => ({lights: {}, update: {version: 'old'}})});
   await context.refresh();
   assert.equal(cleared, 1);
-  assert.equal(elements.autoUpdate.checked, false);
-  context.fetch = async () => ({json: async () => ({lights: {}, update: {version: 'new', enabled: true}})});
+  context.fetch = async () => ({json: async () => ({lights: {}, update: {version: 'new'}})});
   await context.refresh();
   assert.equal(reloaded, 1); // Fetch the new page after the updated server starts.
 

@@ -59,8 +59,10 @@ def serve(config):
         (HERE / '.port.tmp').replace(HERE / '.port')  # one step, so a reader never sees it empty
         os.environ['PORT'] = str(port)
         log = (HERE / 'lights.log').open('ab')
+        for name in ('.install-update', '.update-progress'):  # left by an install this process didn't finish
+            (HERE / name).unlink(missing_ok=True)
         def start_child():
-            return subprocess.Popen([update.PYTHON, '-u', str(HERE / 'server.py')],
+            return subprocess.Popen([update.PYTHON, '-u', str(HERE / 'server.py')], env=dict(os.environ, GOVEE_SELF_UPDATE='1'),
                                     stdout=log, stderr=log, **update.HIDDEN)
         child = start_child()
         signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
@@ -86,11 +88,10 @@ def serve(config):
                 if (HERE / '.stop-server').exists():
                     (HERE / '.stop-server').unlink(missing_ok=True)
                     return
-                marker = HERE / '.check-update'
-                force = marker.exists()
-                marker.unlink(missing_ok=True)
-                if update.check(config, force=force, restart=restart) and config['service'] == 'launchd':
-                    return  # launchd restarts the rebuilt app so Local Network access matches its new binary
+                if (HERE / '.install-update').exists():  # the page's Update button
+                    (HERE / '.install-update').unlink(missing_ok=True)
+                    if update.install(config, restart=restart) and config['service'] == 'launchd':
+                        return  # launchd restarts the rebuilt app so Local Network access matches its new binary
                 if child.poll() is not None:
                     raise RuntimeError('Lights server stopped.')
                 time.sleep(1)
@@ -106,8 +107,7 @@ def serve(config):
 
 
 def ensure_server(config):
-    if update.settings()['enabled']:
-        (HERE / '.check-update').touch()
+    (HERE / '.check-update').touch()  # the server looks for a new release when the app is opened
     # Starting the managed service preserves login/crash recovery. Its server lock
     # also excludes a simultaneous desktop launch or repeated service start.
     command = config['start']

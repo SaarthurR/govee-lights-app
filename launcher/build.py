@@ -16,7 +16,8 @@ start = {'launchd': ['launchctl', 'kickstart', f'gui/{os.getuid()}/{label}'] if 
          'task': ['schtasks', '/Run', '/TN', label], 'foreground': []}[service]
 env = {k: os.environ[k] for k in ('GOVEE_DRY', 'GOVEE_FAKE_LIGHTS', 'GOVEE_FAKE_SKUS', 'GOVEE_STATE') if k in os.environ}
 (HERE / '.launcher.json').write_text(json.dumps(dict(start=start, env=env, python=sys.executable, home=str(Path.home()), label=label, service=service,
-    **{key: os.environ[var] for key, var in (('update_url', 'GOVEE_UPDATE_URL'), ('update_archive', 'GOVEE_UPDATE_ARCHIVE')) if var in os.environ})))
+    **{key: os.environ[var] for key, var in (('release_url', 'GOVEE_RELEASE_URL'), ('commit_url', 'GOVEE_COMMIT_URL'), ('compare_url', 'GOVEE_COMPARE_URL'),
+                                             ('update_archive', 'GOVEE_UPDATE_ARCHIVE')) if var in os.environ})))
 if sys.platform == 'darwin':
     app = Path.home() / 'Applications/Govee Lights.app'
     mac = app / 'Contents/MacOS'

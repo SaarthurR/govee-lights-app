@@ -53,7 +53,8 @@ function Install-Lights {
       try { $version = (Invoke-RestMethod 'https://api.github.com/repos/SaarthurR/govee-lights-app/commits/main').sha } catch { $version = $null }
     }
     $url = if ($env:GOVEE_ZIP) { $env:GOVEE_ZIP } else { "https://github.com/SaarthurR/govee-lights-app/archive/$(if ($version) { $version } else { 'main' }).zip" }
-    Invoke-WebRequest $url -OutFile "$tmp/app.zip" -UseBasicParsing
+    # The in-app updater downloads the zip itself (to show progress) and passes its path.
+    if (Test-Path -LiteralPath $url) { Copy-Item -LiteralPath $url "$tmp/app.zip" } else { Invoke-WebRequest $url -OutFile "$tmp/app.zip" -UseBasicParsing }
     # Expand-Archive in Windows PowerShell 5.1 broke after a late-2026 Windows update ("ExtractToDirectory" overload)
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     [System.IO.Compression.ZipFile]::ExtractToDirectory("$tmp/app.zip", "$tmp/app")

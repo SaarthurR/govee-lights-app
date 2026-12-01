@@ -19,7 +19,7 @@ from urllib.request import urlopen
 import zipfile
 
 ROOT = Path(__file__).resolve().parent.parent
-SHA = '0' * 40  # installed version == "latest", so auto-update stays a no-op
+SHA = '0' * 40  # installed version == the latest release, so the update check finds nothing
 MAC, WIN = sys.platform == 'darwin', os.name == 'nt'
 if not MAC and not os.environ.get('CI'):
     sys.exit('This installs into your real profile; run it in CI only.')
@@ -36,7 +36,8 @@ with tarfile.open(fileobj=tar_bytes, mode='w:gz') as tar, zipfile.ZipFile(zip_by
         if (ROOT / name).is_file():
             tar.add(ROOT / name, 'govee-lights-app-ci/' + name)
             z.write(ROOT / name, 'govee-lights-app-ci/' + name)
-served = {'/app.tar.gz': tar_bytes.getvalue(), '/app.zip': zip_bytes.getvalue(), '/commit.json': json.dumps({'sha': SHA}).encode()}
+served = {'/app.tar.gz': tar_bytes.getvalue(), '/app.zip': zip_bytes.getvalue(), '/commit.json': json.dumps({'sha': SHA}).encode(),
+          '/release.json': json.dumps({'tag_name': 'v0.0.0', 'body': ''}).encode()}
 
 
 class Files(BaseHTTPRequestHandler):
@@ -61,7 +62,7 @@ def answers(port):
 
 first = next(p for p in range(8771, 8800) if not any(answers(q) for q in range(p, p + 6)))
 env = dict(os.environ, GOVEE_DRY='1', GOVEE_FAKE_LIGHTS='2', PORT=str(first), GOVEE_VERSION=SHA, GOVEE_PYTHON=sys.executable,
-           GOVEE_TARBALL=base + '/app.tar.gz', GOVEE_ZIP=base + '/app.zip', GOVEE_UPDATE_URL=base + '/commit.json')
+           GOVEE_TARBALL=base + '/app.tar.gz', GOVEE_ZIP=base + '/app.zip', GOVEE_RELEASE_URL=base + '/release.json', GOVEE_COMMIT_URL=base + '/commit.json')
 if MAC:
     env.update(HOME=str(home), GOVEE_LABEL=label)
 

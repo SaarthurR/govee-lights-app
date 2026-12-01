@@ -132,14 +132,48 @@
   .timer.off :is(.t, .day, .at) { color:var(--mute); opacity:.6; }
   .power::before { content:""; position:absolute; inset:-6px -4px; }  /* 44px hit area */
   .warn { background:var(--warn-bg); color:var(--warn-ink); border-radius:var(--r); padding:8px 12px; font-size:14px; margin:8px 0 0; text-wrap:pretty; }
-  :is(#timerSheet, #askSheet) { border:0; padding:0; background:none; width:min(100% - 24px, 460px); max-width:100%; max-height:calc(100dvh - 24px); overscroll-behavior:contain; }
-  :is(#timerSheet, #askSheet)::backdrop { background:rgba(0,0,0,.35); }
-  [data-theme=dark] :is(#timerSheet, #askSheet)::backdrop { background:rgba(0,0,0,.55); }
-  :is(#timerSheet, #askSheet) .card { margin:0; box-shadow:var(--shadow-pop); }
-  :is(#timerSheet, #askSheet)[open] .card { animation:rise 250ms var(--ease-out) both; }
-  :is(#timerSheet, #askSheet)[open]::backdrop { animation:fade 200ms var(--ease-out) both; }
-  :is(#timerSheet, #askSheet), :is(#timerSheet, #askSheet)::backdrop { transition:opacity 150ms var(--ease-out), display 150ms allow-discrete, overlay 150ms allow-discrete; }
-  :is(#timerSheet, #askSheet):not([open]), :is(#timerSheet, #askSheet):not([open])::backdrop { opacity:0; }
+  :is(#timerSheet, #askSheet, #updateSheet) { border:0; padding:0; background:none; width:min(100% - 24px, 460px); max-width:100%; max-height:calc(100dvh - 24px); overscroll-behavior:contain; }
+  :is(#timerSheet, #askSheet, #updateSheet)::backdrop { background:rgba(0,0,0,.35); }
+  [data-theme=dark] :is(#timerSheet, #askSheet, #updateSheet)::backdrop { background:rgba(0,0,0,.55); }
+  :is(#timerSheet, #askSheet, #updateSheet) .card { margin:0; box-shadow:var(--shadow-pop); }
+  :is(#timerSheet, #askSheet, #updateSheet)[open] .card { animation:rise 250ms var(--ease-out) both; }
+  :is(#timerSheet, #askSheet, #updateSheet)[open]::backdrop { animation:fade 200ms var(--ease-out) both; }
+  :is(#timerSheet, #askSheet, #updateSheet), :is(#timerSheet, #askSheet, #updateSheet)::backdrop { transition:opacity 150ms var(--ease-out), display 150ms allow-discrete, overlay 150ms allow-discrete; }
+  :is(#timerSheet, #askSheet, #updateSheet):not([open]), :is(#timerSheet, #askSheet, #updateSheet):not([open])::backdrop { opacity:0; }
+  /* update card: one mark on top (icon, progress ring, check or cross), then the words, then full-width buttons */
+  .upd { display:flex; flex-direction:column; align-items:center; gap:8px; padding:24px; text-align:center; }
+  .card.upd h2 { margin:8px 0 0; }
+  .upd-mark { display:grid; place-items:center; width:72px; height:72px; }
+  .upd-mark > * { grid-area:1 / 1; }
+  .upd-mark > :not([hidden]) { animation:fade 200ms var(--ease-out) both; }
+  #updIcon { width:64px; height:64px; border-radius:14px; box-shadow:var(--shadow-sm); }
+  #updRing { width:72px; height:72px; rotate:-90deg; fill:none; stroke-width:4; stroke-linecap:round; }
+  #updRing circle { stroke:var(--track); }
+  #updRing .arc { stroke:var(--ink); stroke-dasharray:100; stroke-dashoffset:calc(100 - var(--p, 0) * 100); transition:stroke-dashoffset 200ms linear; }
+  #updRing.unknown .arc { stroke-dasharray:25 75; stroke-dashoffset:0; animation:spin 1s linear infinite; transform-box:fill-box; transform-origin:center; }
+  #updPct { font-size:15px; font-weight:600; font-variant-numeric:tabular-nums; }
+  #updDone circle { fill:color-mix(in srgb, var(--on) 16%, transparent); }
+  #updDone path { fill:none; stroke:var(--on); stroke-width:5; stroke-linecap:round; stroke-linejoin:round; stroke-dasharray:1; animation:draw 300ms 100ms var(--ease-out) backwards; }
+  #updFail circle { fill:var(--bad-soft); }
+  #updFail path { fill:none; stroke:var(--bad); stroke-width:5; stroke-linecap:round; }
+  :is(#updDone, #updFail):not([hidden]) { animation:pop 250ms var(--ease-out) both; }
+  .upd-ver, .upd-line { margin:0; font-size:15px; color:var(--mute); font-variant-numeric:tabular-nums; text-wrap:pretty; }
+  .upd-ver b { color:var(--ink); font-weight:600; }
+  .upd-notes { width:100%; margin-top:16px; text-align:left; }
+  .upd-notes-head { display:flex; align-items:center; justify-content:space-between; gap:16px; margin-bottom:8px; font-size:15px; font-weight:600; }
+  .upd-notes-head a, .upd-md a { color:var(--ink); font-weight:500; text-underline-offset:2px; }
+  .upd-notes-head a { font-size:14px; color:var(--mute); }
+  .upd-md { max-height:240px; overflow-y:auto; overscroll-behavior:contain; padding:12px 16px; border-radius:var(--r); background:var(--soft); font-size:14px; line-height:1.5; overflow-wrap:anywhere; }
+  .upd-md > * { margin:0; }
+  .upd-md > * + * { margin-top:8px; }
+  .upd-md :is(h3, h4) { font-size:15px; font-weight:600; }
+  .upd-md h4 { font-size:14px; }
+  .upd-md > * + :is(h3, h4) { margin-top:16px; }
+  .upd-md ul { padding-left:20px; }
+  .upd-md code { font:13px ui-monospace, SFMono-Regular, Menlo, monospace; padding:1px 4px; border-radius:4px; background:var(--card); }
+  .upd-acts { display:grid; gap:8px; width:100%; margin-top:16px; }
+  @keyframes spin { to { rotate:360deg; } }
+  @keyframes draw { from { stroke-dashoffset:1; } }
   .summary { font-size:17px; font-weight:600; letter-spacing:-.01em; line-height:1.35; }
   label[for=useSched] { border-bottom:1px solid var(--line); }
   #timers > .summary { margin:14px 0 2px; font-size:15px; font-weight:500; color:var(--mute); }
@@ -206,7 +240,6 @@
   label.setrow { cursor:pointer; }
   .setrow > span:first-child { min-width:0; text-wrap:pretty; }
   .setrow small { display:block; margin-top:2px; font-size:13px; color:var(--mute); }
-  #appVersion:not(:empty)::before { content:"Version "; }
   .setrow .btn { flex:none; min-height:36px; padding:0 16px; border-radius:var(--r-sm); font-size:14px; }
   .setrow > .field { flex:none; width:auto; }
   .setrow .btn::after { content:""; position:absolute; inset:-4px 0; }  /* 44px hit area */
@@ -416,9 +449,9 @@
     .sw:hover, .bulb:hover { scale:1.08; }
   }
   @media (prefers-reduced-motion:reduce) {
-    [data-page], #qrBox .card, :is(#timerSheet, #askSheet) .card, .msg.new, .paintbar.on, #askCard.open, #themeMenu { animation-name:fade !important; }
+    [data-page], #qrBox .card, :is(#timerSheet, #askSheet, #updateSheet) .card, .msg.new, .paintbar.on, #askCard.open, #themeMenu { animation-name:fade !important; }
     .wstep, .scanning { animation:none !important; }
-    .msg.busy::after { animation:pulse 1.6s ease-in-out infinite; }
+    .msg.busy::after, #updRing.unknown .arc { animation:pulse 1.6s ease-in-out infinite; }
     [data-scene].pal::after { animation:none; scale:1; }
     .fold { transition-property:opacity, visibility !important; }
     * { scale:none !important; }
@@ -501,8 +534,8 @@
     .strip { grid-template-columns:repeat(12, minmax(0, 1fr)); gap:4px; }
     .fx { flex-direction:column; align-items:stretch; gap:4px !important; }
     .grid { grid-template-columns:repeat(2, 1fr); }
-    :is(#timerSheet, #askSheet) { width:100%; max-height:calc(100dvh - 12px); margin:auto 0 0; }  /* bottom sheet */
-    :is(#timerSheet, #askSheet) .card { border-radius:var(--r-card) var(--r-card) 0 0; padding-bottom:calc(16px + env(safe-area-inset-bottom)); }
+    :is(#timerSheet, #askSheet, #updateSheet) { width:100%; max-height:calc(100dvh - 12px); margin:auto 0 0; }  /* bottom sheet */
+    :is(#timerSheet, #askSheet, #updateSheet) .card { border-radius:var(--r-card) var(--r-card) 0 0; padding-bottom:calc(16px + env(safe-area-inset-bottom)); }
   }
 </style>
 </head>
@@ -760,7 +793,7 @@
   </div>
   <div class="card">
     <h2>App</h2>
-    <label class="setrow" for="autoUpdate"><span>Auto-update<small id="appVersion"></small></span><input type="checkbox" class="switch" role="switch" id="autoUpdate" checked onchange="post('/api/update', {enabled:this.checked})"></label>
+    <div class="setrow"><span>Version<small id="appVersion"></small></span><button class="btn" id="checkUpdate" onclick="checkUpdates()">Check for updates</button></div>
     <label class="setrow" for="tryUntested"><span>Try untested models<small>Per-bulb effects on lights nobody has confirmed yet</small></span><input type="checkbox" class="switch" role="switch" id="tryUntested" onchange="post('/api/untested', {enabled:this.checked})"></label>
     <label class="setrow" for="extraDim"><span>Extra dim<small>Brightness goes below 1% with darker colors. White and Govee scenes stop at 1%.</small></span><input type="checkbox" class="switch" role="switch" id="extraDim" onchange="post('/api/extra-dim', {enabled:this.checked})"></label>
     <label class="setrow" for="themePick"><span>Appearance</span><select class="field" id="themePick" onchange="setTheme(this.value)"><option value="system">Match system</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
@@ -791,6 +824,28 @@
       <span class="grow" style="min-width:0"></span>
       <button class="btn" onclick="$('timerSheet').close()">Cancel</button>
       <button class="btn dark" onclick="saveTimer()">Save</button>
+    </div>
+  </div></dialog>
+  <dialog id="updateSheet" aria-labelledby="updTitle"><div class="card upd">
+    <div class="upd-mark" aria-hidden="true">
+      <img id="updIcon" src="/docs/icon.svg" alt="">
+      <svg id="updRing" viewBox="0 0 72 72"><circle cx="36" cy="36" r="32"/><circle class="arc" cx="36" cy="36" r="32" pathLength="100"/></svg>
+      <span id="updPct"></span>
+      <svg id="updDone" viewBox="0 0 72 72"><circle cx="36" cy="36" r="36"/><path d="M24 37l8 8 16-17" pathLength="1"/></svg>
+      <svg id="updFail" viewBox="0 0 72 72"><circle cx="36" cy="36" r="36"/><path d="M27 27l18 18M45 27 27 45"/></svg>
+    </div>
+    <h2 id="updTitle" tabindex="-1"></h2>
+    <p id="updVer" class="upd-ver"></p>
+    <p id="updLine" class="upd-line"></p>
+    <div id="updNotesBox" class="upd-notes">
+      <div class="upd-notes-head"><span>What’s new</span><a id="updLink" target="_blank" rel="noopener noreferrer">View on GitHub</a></div>
+      <div id="updNotes" class="upd-md"></div>
+    </div>
+    <div class="upd-acts">
+      <button class="btn dark" id="updGo" onclick="installUpdate()">Update</button>
+      <a class="btn dark" id="updGitHub" target="_blank" rel="noopener noreferrer">View on GitHub</a>
+      <button class="btn quiet" id="updLater" onclick="closeUpdate(true)">Later</button>
+      <button class="btn" id="updDismiss" onclick="closeUpdate()">Dismiss</button>
     </div>
   </div></dialog>
 </main>
@@ -1943,19 +1998,105 @@ function showQR() {
 }
 function hideQR() { if (!$('qrBox').classList.contains('on')) return; $('qrBox').classList.remove('on'); document.querySelector('[onclick="showQR()"]').focus(); }
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !document.querySelector('dialog[open]')) { hideQR(); askOpen(false); } });
+// release notes: headings, bullets, bold, code and http links; anything else stays plain text
+function md(text) {
+  const out = document.createDocumentFragment(); let list = null;
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim(), h = line.match(/^(#{1,6})\s+(.*)/), li = line.match(/^[-*+]\s+(.*)/);
+    if (!li) list = null;
+    if (!line) continue;
+    const el = document.createElement(h ? (h[1].length < 3 ? 'h3' : 'h4') : li ? 'li' : 'p');
+    if (li && !list) out.append(list = document.createElement('ul'));
+    (li ? list : out).append(el);
+    for (const part of (h ? h[2] : li ? li[1] : line).split(/(\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\(https?:\/\/[^)\s]+\))/)) {
+      const b = part.match(/^\*\*(.+)\*\*$/), code = part.match(/^`(.+)`$/), a = part.match(/^\[(.+)\]\((.+)\)$/);
+      if (a) el.append(Object.assign(document.createElement('a'), {textContent: a[1], href: a[2], target: '_blank', rel: 'noopener noreferrer'}));
+      else if (b || code) el.append(Object.assign(document.createElement(b ? 'b' : 'code'), {textContent: (b || code)[1]}));
+      else if (part) el.append(part);
+    }
+  }
+  return out;
+}
+// the update card: the server finds a release once a day; nothing installs until Update is pressed
+const kept = k => { try { return localStorage[k]; } catch (_) {} };
+const keep = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage[k] = v; } catch (_) {} };
+const versionName = u => u.name || (u.version || '').slice(0, 7);
+const UPD_PARTS = {updIcon: ['available'], updRing: ['downloading'], updPct: ['downloading'], updDone: ['installing'], updFail: ['error'],
+  updVer: ['available'], updLine: ['installing', 'error'], updNotesBox: ['available'], updGo: ['available'], updGitHub: ['available'],
+  updLater: ['available'], updDismiss: ['error']};
+let updStep = '', updNotes = null, updShown = '', updating = !!kept('updatingFrom');
+function showUpdate(step) {
+  const u = state.update, a = u.available, p = u.progress || {}, d = $('updateSheet');
+  if (step !== updStep) {
+    updStep = step;
+    for (const [id, steps] of Object.entries(UPD_PARTS)) $(id).toggleAttribute('hidden', !steps.includes(step));  // svg has no .hidden
+    $('updTitle').textContent = {available: 'Update available', downloading: 'Downloading update', installing: 'Installing…', error: 'Update failed'}[step];
+  }
+  if (step === 'available') {
+    $('updVer').replaceChildren(versionName(u) + ' → ', Object.assign(document.createElement('b'), {textContent: a.version}));
+    const notes = a.notes.replace(/^\s*#+\s*what[’']?s (new|changed)\s*(\n|$)/i, '');  // the card already says it
+    if (updNotes !== notes) { updNotes = notes; $('updNotes').replaceChildren(md(notes)); $('updNotes').scrollTop = 0; }
+    $('updNotes').hidden = !notes.trim();
+    $('updLink').href = $('updGitHub').href = a.url;
+    $('updGo').hidden = $('updLink').hidden = !u.can_install;  // Docker or a plain checkout: GitHub is the way to update
+    $('updGitHub').hidden = u.can_install;
+  }
+  if (step === 'downloading') {  // GitHub's archives come without a size: then the ring spins and counts megabytes
+    const known = typeof p.progress === 'number';
+    $('updRing').classList.toggle('unknown', !known);
+    $('updRing').style.setProperty('--p', known ? p.progress : 0);
+    $('updPct').textContent = known ? Math.round(p.progress * 100) + '%' : ((p.bytes || 0) / 1e6).toFixed(1) + ' MB';
+  }
+  if (step === 'installing') $('updLine').textContent = 'The app restarts by itself.';
+  if (step === 'error') $('updLine').textContent = p.message || 'The update couldn’t be installed.';
+  if (!d.open) { d.showModal(); $('updTitle').focus(); }
+}
+function closeUpdate(later) {
+  if (later) keep('updateLater', state.update.available?.version);  // until the next release
+  if (updStep === 'error') { updating = false; keep('updatingFrom'); }
+  $('updateSheet').close();
+}
+$('updateSheet').addEventListener('close', () => { updStep = ''; });
+$('updateSheet').addEventListener('cancel', e => { e.preventDefault(); if (!['downloading', 'installing'].includes(updStep)) closeUpdate(updStep === 'available'); });
+$('updateSheet').addEventListener('click', e => { if (e.target === $('updateSheet') && !['downloading', 'installing'].includes(updStep)) closeUpdate(updStep === 'available'); });
+async function installUpdate() {
+  updating = true; keep('updatingFrom', state.update.version);
+  const j = await post('/api/update/install', {});
+  if (j?.ok) showUpdate('downloading'); else { updating = false; keep('updatingFrom'); }
+}
+async function checkUpdates() {
+  const b = $('checkUpdate'); b.disabled = true; b.textContent = 'Checking…';
+  const j = await post('/api/update/check', {});
+  b.disabled = false; b.textContent = 'Check for updates';
+  if (j && !j.error) j.available ? showUpdate('available') : toast('You’re up to date');
+}
+function drawUpdate() {
+  const u = state.update || {}, stage = u.progress?.stage;
+  $('appVersion').textContent = versionName(u);
+  const from = kept('updatingFrom');
+  if (from && u.version && from !== u.version) { keep('updatingFrom'); updating = false; toast(`Updated to ${versionName(u)}`); }
+  if (stage === 'downloading' || stage === 'installing') return showUpdate(stage);  // on every open page: the app is about to restart
+  const busy = ['downloading', 'installing'].includes(updStep);  // and the progress is gone without a new version
+  if (stage === 'error' && updating || busy && updating) return showUpdate('error');
+  if (busy) $('updateSheet').close();
+  if (!u.available) { if (updStep === 'available') $('updateSheet').close(); return; }
+  if (updStep === 'available') return showUpdate('available');
+  if (!updStep && updShown !== u.available.version && kept('updateLater') !== u.available.version && ids().length && !setupOpen && !document.querySelector('dialog[open]')) {
+    updShown = u.available.version; showUpdate('available');  // once per page load; Later skips this release
+  }
+}
 let disconnected = false, serverVersion = '';
 async function refresh(quick) {  // quick = only the bulbs; the rest of the page syncs every 4th poll
   try { state = await (await fetch('/api/state?light=' + encodeURIComponent(light || 'all'))).json(); draw(); }
-  catch (e) { disconnected = true; alertUI('Can’t reach the app. Check this computer is awake and on the same Wi-Fi.', false); return; }
+  catch (e) { if (updStep === 'installing') return;  // the app is restarting on the new version
+    disconnected = true; alertUI('Can’t reach the app. Check this computer is awake and on the same Wi-Fi.', false); return; }
   if (disconnected) { alertUI('', false); disconnected = false; }
   if (quick) return;
   if (serverVersion && state.update?.version !== serverVersion) { location.reload(); return; }
   serverVersion = state.update?.version || '';
   $('feedback').href = feedbackURL();
-  $('autoUpdate').checked = state.update?.enabled !== false;
   $('tryUntested').checked = !!state.untested;
   $('extraDim').checked = !!state.extra_dim; $('bright').min = state.extra_dim ? -10 : 1; $('bright').classList.toggle('extra', !!state.extra_dim);
-  $('appVersion').textContent = (state.update?.version || state.version).slice(0, 12);
   $('askCard').hidden = $('themesAsk').hidden = !(state.claude && state.ask);
   $('askUse').hidden = !state.claude; $('askUse').checked = !!state.ask; $('askGet').hidden = state.claude;
   $('noLights').hidden = ids().length > 0;
@@ -1966,6 +2107,7 @@ async function refresh(quick) {  // quick = only the bulbs; the rest of the page
   if (setupOpen) { drawSetup(); $('setupDone').hidden = wsteps?.[wat] === 'network' || !!wsteps && ids().length > 0; }
   const oldLight = light; fixLight(); drawTabs(); syncControls(); draw();
   if (page === 'scenes' && oldLight !== light) loadOnlightScenes();
+  drawUpdate();
 }
 // the lights change 12 times a second; polling about twice per change shows every step, so the live strip does not stutter
 let polls = 0, listsAt = 0;
