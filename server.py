@@ -1,7 +1,7 @@
 # Govee light strip control app over Wi-Fi (LAN API, per-bulb "razer" stream). Tested on H805D.
 # Run: python3 server.py  → http://localhost:8765 (phone: http://<this computer's IP>:8765)
 # Needs "LAN Control" on in the Govee Home app for each light.
-import base64, datetime as dt, errno, ipaddress, json, math, os, random, shutil, socket, subprocess, sys, tempfile, threading, time
+import base64, datetime as dt, errno, ipaddress, json, math, os, random, shutil, signal, socket, subprocess, sys, tempfile, threading, time
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from socketserver import TCPServer
 from pathlib import Path
@@ -216,7 +216,7 @@ def send(key, cmd, data):
             sent_at[key] = at
         time.sleep(max(0, at - time.monotonic()))
     with lock:
-        if cmd == "razer" and (not capability(key)["razer"] or key in paused):
+        if cmd == "razer" and (not capability(key)["razer"] or key in paused or resting):
             return
         if cmd == "turn":
             command_at[key] = time.monotonic()
@@ -1036,6 +1036,66 @@ def rediscover_loop():
 def reconnect(key):
     """Re-send power, brightness and per-bulb mode (after a power cut or a router change). Run discover() first."""
     push(key, look(st[key]), remember=False)
+
+
+resting = False  # the Mac is going to sleep or the app is quitting: no stream until resume()
+
+
+def rest():
+    """Before sleep or quit. A light that loses the stream falls back to whatever Govee Home last set, so streaming
+    lights end per-bulb mode on their main color, and off lights are told off again."""
+    global resting
+    resting = True
+    for k, s in list(st.items()):
+        if k in paused or s["effect"] == "scene" or s["on"] and not capability(k)["razer"]:
+            continue  # white, outside changes, Govee scenes and one-color lights already hold their own look
+        try:
+            if s["on"]:
+                send(k, "colorwc", {"color": dict(zip("rgb", dim([s["colors"][0]], s["brightness"])[0])), "colorTemInKelvin": 0})
+            else:
+                send(k, "turn", {"value": 0})
+        except (OSError, KeyError):
+            pass
+
+
+def resume():
+    global resting
+    resting = False
+    wake()
+
+
+def watch_sleep():
+    """macOS only: rest() when the Mac is about to sleep, resume() after it wakes. IOKit power notifications via ctypes."""
+    import ctypes, ctypes.util
+    iokit, cf = (ctypes.CDLL(ctypes.util.find_library(n)) for n in ("IOKit", "CoreFoundation"))
+    CB = ctypes.CFUNCTYPE(None, ctypes.c_void_p, ctypes.c_uint, ctypes.c_uint32, ctypes.c_void_p)
+    iokit.IORegisterForSystemPower.restype = ctypes.c_uint
+    iokit.IORegisterForSystemPower.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p), CB, ctypes.POINTER(ctypes.c_uint)]
+    iokit.IONotificationPortGetRunLoopSource.restype = ctypes.c_void_p
+    iokit.IONotificationPortGetRunLoopSource.argtypes = [ctypes.c_void_p]
+    iokit.IOAllowPowerChange.argtypes = [ctypes.c_uint, ctypes.c_void_p]
+    cf.CFRunLoopGetCurrent.restype = ctypes.c_void_p
+    cf.CFRunLoopAddSource.argtypes = [ctypes.c_void_p] * 3
+    root = []
+
+    def on_power(_ref, _service, msg, arg):
+        if msg == 0xE0000280:  # kIOMessageSystemWillSleep: about 30 s to finish before the Mac sleeps
+            try:
+                rest()
+            finally:
+                iokit.IOAllowPowerChange(root[0], arg)
+        elif msg == 0xE0000270:  # kIOMessageCanSystemSleep
+            iokit.IOAllowPowerChange(root[0], arg)
+        elif msg == 0xE0000300:  # kIOMessageSystemHasPoweredOn: give Wi-Fi a moment to come back
+            threading.Timer(5, resume).start()
+
+    callback, port, notifier = CB(on_power), ctypes.c_void_p(), ctypes.c_uint()
+    root.append(iokit.IORegisterForSystemPower(None, ctypes.byref(port), callback, ctypes.byref(notifier)))
+    if not root[0]:
+        print("sleep watch: could not register")
+        return
+    cf.CFRunLoopAddSource(cf.CFRunLoopGetCurrent(), iokit.IONotificationPortGetRunLoopSource(port), ctypes.c_void_p.in_dll(cf, "kCFRunLoopDefaultMode"))
+    cf.CFRunLoopRun()
 
 
 def parse_scan(raw, sender=None):
@@ -2098,4 +2158,10 @@ if __name__ == "__main__":
     threading.Thread(target=schedule_loop, daemon=True).start()
     threading.Thread(target=status_loop, daemon=True).start()
     print(f"Govee app: http://localhost:{PORT}   phone (same Wi-Fi): {PHONE}" + ("   DRY RUN, lights untouched" if DRY else "") + "   Ctrl+C to stop.")
-    Server(("0.0.0.0", PORT), H).serve_forever()
+    if sys.platform == "darwin":
+        threading.Thread(target=watch_sleep, daemon=True).start()
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))  # launchd and systemd stop the app with SIGTERM
+    try:
+        Server(("0.0.0.0", PORT), H).serve_forever()
+    finally:
+        rest()
