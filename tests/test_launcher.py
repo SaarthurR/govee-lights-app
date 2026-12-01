@@ -102,7 +102,8 @@ class LauncherTests(unittest.TestCase):
         self.assertTrue((self.root / '.update-available').exists(), 'Update stays on offer to try again')
 
     def test_failed_download_leaves_the_app_alone(self):
-        (self.root / ('b' * 40 + '.tar.gz')).unlink()
+        for kind in ('.tar.gz', '.zip'):  # Windows downloads the zip
+            (self.root / ('b' * 40 + kind)).unlink()
         with self.installer(lambda *a, **k: self.fail('installer must not run without a download')):
             self.assertFalse(update.install(self.config))
         self.assertEqual((self.root / '.version').read_text(), 'a' * 40)

@@ -108,11 +108,12 @@ class Releases(unittest.TestCase):
             u = self.call("GET", "/api/state")[1]["update"]
             self.assertEqual((u["can_install"], u["available"]["version"], u["progress"]["stage"]), (True, "v1.4.0", "downloading"))
             # launch.py's side, with the network and the installer mocked
-            (self.root / ("b" * 40 + ".tar.gz")).write_bytes(b"archive")
+            for kind in (".tar.gz", ".zip"):  # Windows downloads the zip
+                (self.root / ("b" * 40 + kind)).write_bytes(b"archive")
             def installer(command, **kwargs):
                 (self.root / ".version").write_text(kwargs["env"]["GOVEE_VERSION"])
                 return MagicMock(wait=MagicMock(return_value=0))
-            with patch.object(update.subprocess, "Popen", side_effect=installer), patch.object(update.subprocess, "run"):
+            with patch.object(update.subprocess, "Popen", side_effect=installer), patch.object(update.subprocess, "run", side_effect=installer):  # run = Windows
                 self.assertTrue(update.install(self.config))
             u = self.call("GET", "/api/state")[1]["update"]
             self.assertEqual((u["available"], u["progress"], u["name"]), (None, None, "v1.4.0"))
