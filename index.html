@@ -2119,14 +2119,21 @@ function drawUpdate() {
     updShown = u.available.version; showUpdate('available');  // once per page load; Later skips this release
   }
 }
-let disconnected = false, serverVersion = '';
+let disconnected = false, serverVersion = '', downSince = 0, newSince = 0, restarting = false;
 async function refresh(quick) {  // quick = only the bulbs; the rest of the page syncs every 4th poll
   try { state = await (await fetch('/api/state?light=' + encodeURIComponent(light || 'all'))).json(); draw(); }
-  catch (e) { if (updStep === 'installing') return;  // the app is restarting on the new version
+  catch (e) { newSince = 0; downSince ||= Date.now();
+    // a restart is back in a few seconds (an update restarts twice on a Mac): keep quiet until it is clearly gone
+    if (Date.now() - downSince < (updStep === 'installing' || restarting ? 30000 : 5000)) return;
     disconnected = true; alertUI('Can’t reach the app. Check this computer is awake and on the same Wi-Fi.', false); return; }
+  downSince = 0;
   if (disconnected) { alertUI('', false); disconnected = false; }
   if (quick) return;
-  if (serverVersion && state.update?.version !== serverVersion) { location.reload(); return; }
+  if (serverVersion && state.update?.version !== serverVersion) {  // new version: reload once its server has stayed up 2 s
+    restarting = true; newSince ||= Date.now();
+    if (Date.now() - newSince >= 2000) location.reload();
+    return;
+  }
   serverVersion = state.update?.version || '';
   $('feedback').href = feedbackURL();
   $('tryUntested').checked = $('wUntested').checked = !!state.untested; $('wDim').checked = !!state.extra_dim;

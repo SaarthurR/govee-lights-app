@@ -78,14 +78,26 @@ drawContext.draw(); assert.equal(paintButton.disabled, false);
   let reloaded = 0, cleared = 0;
   context.location = {reload() { reloaded++; }};
   context.alertUI = message => { if (!message) cleared++; };
-  context.fetch = async () => { throw Error('restarting'); };
-  await context.refresh();
-  context.fetch = async () => ({json: async () => ({lights: {}, update: {version: 'old'}})});
-  await context.refresh();
+  let clock = 0, shown = 0;
+  context.Date = {now: () => clock};
+  context.alertUI = message => { if (message) shown++; else cleared++; };
+  const down = async () => { context.fetch = async () => { throw Error('restarting'); }; await context.refresh(); };
+  const up = async version => { context.fetch = async () => ({json: async () => ({lights: {}, update: {version}})}); await context.refresh(); };
+  await up('old'); clock = 1000; await down(); clock = 4000; await down();
+  assert.equal(shown, 0); // a short restart shows no red alert
+  clock = 7000; await down();
+  assert.equal(shown, 1); // gone for 5 s: now say so
+  await up('old');
   assert.equal(cleared, 1);
-  context.fetch = async () => ({json: async () => ({lights: {}, update: {version: 'new'}})});
-  await context.refresh();
-  assert.equal(reloaded, 1); // Fetch the new page after the updated server starts.
+  // a Mac update: the new server is up for half a second, then restarts again
+  clock = 10000; await down(); clock = 13600; await up('new'); clock = 14000; await up('new');
+  assert.equal(reloaded, 0); // not yet: it may restart again
+  clock = 14100; await down(); clock = 17000; await down();
+  assert.equal(shown, 1); // the second restart stays quiet too
+  clock = 17800; await up('new'); clock = 19000; await up('new');
+  assert.equal(reloaded, 0);
+  clock = 19900; await up('new');
+  assert.equal(reloaded, 1); // fetch the new page once the updated server has stayed up 2 s
 
 
   // Sending immediately after setup waits for refresh before choosing a light.
