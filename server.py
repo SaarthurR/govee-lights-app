@@ -497,6 +497,11 @@ def ramp(cs, f):
     return mix(cs[j], cs[min(j + 1, len(cs) - 1)], x - j)
 
 
+def ticked(t, rate):
+    """Steps taken by time t at `rate` steps/s, each step a whole number of sent frames, so every jump lands in time (no 6-7-7 jerk)."""
+    return round(t * FPS) // max(1, round(FPS / max(rate, 1e-6)))
+
+
 def render(p, t, n=N):
     """One frame of n colors for settings p at time t (seconds)."""
     cs, sp, amt, e = p["colors"] or [SILVER], p["speed"], p["amount"], p["effect"]
@@ -517,10 +522,10 @@ def render(p, t, n=N):
     if e == "wave":  # same, but holds each color then switches fast
         return [cycle(cs, (t * sp * 3 - i * amt * 0.38) / len(cs), lambda v: v * v * (3 - 2 * v)) for i in range(n)]
     if e == "chase":
-        shift, block = int(t * sp * 6), max(1, int(1 + amt * 6))
+        shift, block = ticked(t, sp * 6), max(1, int(1 + amt * 6))
         return [cs[((i + shift) // block) % len(cs)] for i in range(n)]
     if e == "march":  # the colors in order, one per bulb, all stepping one bulb along at a time
-        step = int(t * sp * 4)
+        step = ticked(t, sp * 4)
         return [cs[(i - step) % len(cs)] for i in range(n)]
     if e == "breathe":
         k = 0.15 + 0.85 * (math.sin(t * sp * 1.5) + 1) / 2
@@ -2235,6 +2240,9 @@ if __name__ == "__main__":
         pass
     PHONE_IP = f"http://{me}:{PORT}"
     PHONE = phone_address(me)
+    if os.name == "nt":  # scheduled tasks start below normal priority; frames then land late and uneven
+        import ctypes
+        ctypes.windll.kernel32.SetPriorityClass(ctypes.windll.kernel32.GetCurrentProcess(), 0x8000)  # ABOVE_NORMAL
     threading.Thread(target=streamer, daemon=True).start()
     threading.Thread(target=rediscover_loop, daemon=True).start()
     threading.Thread(target=schedule_loop, daemon=True).start()
