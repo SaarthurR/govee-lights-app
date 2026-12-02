@@ -549,7 +549,7 @@ def render(p, t, n=N):
             out.append(mix(c0, others[int((head - i) // gap) % len(others)], max(0.0, 1 - d / (gap * 0.45))))
         return out
     if e == "fire":  # warm flicker
-        out, k = [], int(t * sp * 10)
+        out, k = [], ticked(t, sp * 10)
         for i in range(n):
             f = hashf(i, k) * 0.6 + hashf(i // 3, k + 1) * 0.4
             out.append(scale(ramp(cs, f), 1 - amt * 0.6 * (1 - f)))
