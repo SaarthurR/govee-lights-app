@@ -2074,7 +2074,7 @@ const kept = k => { try { return localStorage[k]; } catch (_) {} };
 const keep = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage[k] = v; } catch (_) {} };
 const versionName = u => u.name || (u.version || '').slice(0, 7);
 const UPD_PARTS = {updIcon: ['available'], updRing: ['downloading', 'installing'], updPct: ['downloading'], updDone: ['done'], updFail: ['error'],
-  updVer: ['available', 'done'], updLine: ['installing', 'error'], updNotesBox: ['available'], updGo: ['available'], updGitHub: ['available'],
+  updVer: ['available', 'done'], updLine: ['error'], updNotesBox: ['available'], updGo: ['available'], updGitHub: ['available'],
   updLater: ['available'], updDismiss: ['error', 'done']};
 let updStep = '', updNotes = null, updShown = '', updating = !!kept('updatingFrom');
 function showUpdate(step) {
@@ -2102,7 +2102,7 @@ function showUpdate(step) {
     $('updRing').style.setProperty('--p', known ? p.progress : 0);
     $('updPct').textContent = known ? Math.round(p.progress * 100) + '%' : ((p.bytes || 0) / 1e6).toFixed(1) + ' MB';
   }
-  if (step === 'installing') { $('updRing').classList.add('unknown'); $('updLine').textContent = 'Govee Lights restarts by itself. Keep this window open.'; }
+  if (step === 'installing') $('updRing').classList.add('unknown');
   if (step === 'done') { $('updVer').replaceChildren('You’re on ', Object.assign(document.createElement('b'), {textContent: versionName(u)})); }
   if (step === 'error') $('updLine').textContent = p.message || 'The update couldn’t be installed.';
   if (!d.open) { d.showModal(); $('updTitle').focus(); }
@@ -2147,7 +2147,7 @@ async function refresh(quick) {  // quick = only the bulbs; the rest of the page
   try { state = await (await fetch('/api/state?light=' + encodeURIComponent(light || 'all'))).json(); draw(); bootStep('state'); }
   catch (e) { newSince = 0; downSince ||= Date.now();
     // a restart is back in a few seconds (an update restarts twice on a Mac): keep quiet until it is clearly gone
-    if (updStep === 'installing' && $('updTitle').textContent !== 'Restarting…') { $('updTitle').animate?.([{opacity: 0}, {opacity: 1}], 200); $('updTitle').textContent = 'Restarting…'; $('updLine').textContent = 'Almost done. The app comes back by itself.'; }
+    if (updStep === 'installing' && $('updTitle').textContent !== 'Almost done…') { $('updTitle').animate?.([{opacity: 0}, {opacity: 1}], 200); $('updTitle').textContent = 'Almost done…'; }
     if (Date.now() - downSince < (updStep === 'installing' || restarting ? 30000 : 5000)) return;
     disconnected = true; bootEnd('Can’t reach the app'); alertUI('Can’t reach the app. Check this computer is awake and on the same Wi-Fi.', false); return; }
   downSince = 0;
