@@ -90,7 +90,8 @@ def serve(config):
                     return
                 if (HERE / '.install-update').exists():  # the page's Update button
                     (HERE / '.install-update').unlink(missing_ok=True)
-                    if update.install(config, restart=restart) and config['service'] == 'launchd':
+                    mac = config['service'] == 'launchd'  # launchd restarts the whole app below: restarting the child first would be a 2nd restart
+                    if update.install(config, restart=None if mac else restart) and mac:
                         return  # launchd restarts the rebuilt app so Local Network access matches its new binary
                 if child.poll() is not None:
                     raise RuntimeError('Lights server stopped.')

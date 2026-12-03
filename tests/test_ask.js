@@ -89,15 +89,13 @@ drawContext.draw(); assert.equal(paintButton.disabled, false);
   assert.equal(shown, 1); // gone for 5 s: now say so
   await up('old');
   assert.equal(cleared, 1);
-  // a Mac update: the new server is up for half a second, then restarts again
-  clock = 10000; await down(); clock = 13600; await up('new'); clock = 14000; await up('new');
-  assert.equal(reloaded, 0); // not yet: it may restart again
-  clock = 14100; await down(); clock = 17000; await down();
-  assert.equal(shown, 1); // the second restart stays quiet too
-  clock = 17800; await up('new'); clock = 19000; await up('new');
+  // an update: one restart (launchd alone restarts a Mac app), quiet, then the new page as soon as the new server holds for 0.4 s
+  clock = 10000; await down(); clock = 12500; await down();
+  assert.equal(shown, 1); // the restart stays quiet
+  clock = 13000; await up('new'); clock = 13300; await up('new');
   assert.equal(reloaded, 0);
-  clock = 19900; await up('new');
-  assert.equal(reloaded, 1); // fetch the new page once the updated server has stayed up 2 s
+  clock = 13400; await up('new');
+  assert.equal(reloaded, 1);
 
 
   // Sending immediately after setup waits for refresh before choosing a light.
