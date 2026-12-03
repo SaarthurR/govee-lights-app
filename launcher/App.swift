@@ -1,7 +1,7 @@
 import Cocoa
 import WebKit
 
-final class App: NSObject, NSApplicationDelegate, WKUIDelegate {
+final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate {
     var window: NSWindow!
     var web: WKWebView!
     var loading = false
@@ -38,6 +38,7 @@ final class App: NSObject, NSApplicationDelegate, WKUIDelegate {
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1280, height: 860),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         window.title = "Govee Lights"
+        window.delegate = self
         window.collectionBehavior = .fullScreenPrimary
         window.contentView = web
         // Page colors (--bg) behind the web view, so launch never flashes black or white.
@@ -116,6 +117,21 @@ final class App: NSObject, NSApplicationDelegate, WKUIDelegate {
         return true
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+    // First close or quit only: say the lights keep going (the server is a separate LaunchAgent), like Signal's "still running" note.
+    func tellOnce(then done: @escaping () -> Void) -> Bool {
+        guard !UserDefaults.standard.bool(forKey: "toldKeepsRunning"), window.isVisible else { return false }
+        UserDefaults.standard.set(true, forKey: "toldKeepsRunning")
+        let alert = NSAlert()
+        alert.messageText = "Your lights keep going"
+        alert.informativeText = "Closing this window does not stop your lights or timers."
+        alert.addButton(withTitle: "Got it")
+        alert.beginSheetModal(for: window) { _ in done() }
+        return true
+    }
+    func windowShouldClose(_ sender: NSWindow) -> Bool { !tellOnce { sender.close() } }
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        tellOnce { sender.reply(toApplicationShouldTerminate: true) } ? .terminateLater : .terminateNow
+    }
     // target="_blank" links (Send feedback, Claude Code help) do nothing in WKWebView without this; open them in the browser
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                  for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {

@@ -98,6 +98,10 @@ Windows (keeps state; use `-Purge` to delete it too):
 & ([scriptblock]::Create((irm https://raw.githubusercontent.com/SaarthurR/govee-lights-app/main/install.ps1))) -Uninstall
 ```
 
+## Privacy
+
+Once a day the app adds 1 to a public daily counter, so we know how many people use it. It sends only the date, with no light names, IDs or settings. Turn it off in Settings → **Count me as a user**.
+
 ## Troubleshooting
 
 **No lights found.** Check LAN Control is on, and that the light and computer share a Wi-Fi network (not a guest network). Some routers block devices from seeing each other; turn off "client isolation" or "AP isolation". Allow Python through your firewall. On a Mac, turn on Govee Lights in System Settings → Privacy & Security → Local Network. Then click **Scan again**.

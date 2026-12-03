@@ -147,6 +147,7 @@
   #boot .bar i { display:block; height:100%; background:var(--ink); border-radius:inherit; transform-origin:left; transform:scaleX(.2); transition:transform 180ms var(--ease-out); }
   #boot p { margin:0; min-height:22px; font-size:16px; font-weight:500; color:var(--ink); font-variant-numeric:tabular-nums; }
   html.booted #boot { opacity:0; pointer-events:none; }
+  html { scrollbar-gutter:stable both-edges; }  /* a scrollbar on one page and not the next no longer shifts the layout */
   html:has(#boot), html:has(dialog[open]) { overflow:hidden; }  /* the page behind a popup or the launch bar never scrolls */
   .upd { display:flex; flex-direction:column; align-items:center; gap:8px; padding:24px; text-align:center; }
   .card.upd h2 { margin:8px 0 0; }
@@ -248,7 +249,7 @@
   .setrow { display:flex; align-items:center; justify-content:space-between; gap:16px; min-height:56px; padding:8px 0; font-size:16px; }
   label.setrow { cursor:pointer; }
   .setrow > span:first-child { min-width:0; text-wrap:pretty; }
-  .setrow small { display:block; margin-top:2px; font-size:13px; color:var(--mute); }
+  :is(.setrow, .sheetrow) small { display:block; margin-top:2px; font-size:13px; color:var(--mute); }
   .setrow .btn { flex:none; min-height:36px; padding:0 16px; border-radius:var(--r-sm); font-size:14px; }
   .setrow > .field { flex:none; width:auto; }
   .setrow .btn::after { content:""; position:absolute; inset:-4px 0; }  /* 44px hit area */
@@ -652,6 +653,7 @@
   </div>
   <div class="wstep" data-step="done">
     <h1 class="wtitle">You’re set.</h1>
+    <p class="wline">Close this window anytime. Your lights and timers keep going.</p>
     <button class="btn dark wgo" onclick="closeSetup()">Open my lights</button>
   </div>
   <button class="btn" id="setupDone" style="width:100%" onclick="closeSetup()" hidden>Done</button>
@@ -766,8 +768,7 @@
   <section data-page="schedule" hidden>
   <div class="card">
     <h2>Schedule <span class="sub" id="schedFor"></span></h2>
-    <label class="setrow" for="useSched"><span>Use this app's schedule</span><button class="power" id="useSched" aria-describedby="schedOffNote"></button></label>
-    <p class="hint" id="schedOffNote" style="margin-top:0" hidden>Off. This app won't turn your lights on or off.</p>
+    <label class="setrow" for="useSched"><span>Use this app's schedule<small id="schedOffNote">Timers below turn your lights on and off</small></span><button class="power" id="useSched" aria-describedby="schedOffNote"></button></label>
     <fieldset id="schedBody">
     <div id="outsideWarnings" role="status"></div>
     <div id="timers"></div>
@@ -818,6 +819,7 @@
     <div class="setrow"><span>Version<small id="appVersion"></small></span><button class="btn" id="checkUpdate" onclick="checkUpdates()">Check for updates</button></div>
     <label class="setrow" for="tryUntested"><span>Try untested models<small>Per-bulb effects on lights nobody has confirmed yet</small></span><input type="checkbox" class="switch" role="switch" id="tryUntested" onchange="post('/api/untested', {enabled:this.checked})"></label>
     <label class="setrow" for="extraDim"><span>Extra dim<small>Brightness goes below 1% with darker colors. White and Govee scenes stop at 1%.</small></span><input type="checkbox" class="switch" role="switch" id="extraDim" onchange="post('/api/extra-dim', {enabled:this.checked})"></label>
+    <label class="setrow" for="pingOn"><span>Count me as a user<small>One anonymous ping a day, so we know how many people use the app</small></span><input type="checkbox" class="switch" role="switch" id="pingOn" onchange="post('/api/ping', {enabled:this.checked})"></label>
     <label class="setrow" for="themePick"><span>Appearance</span><select class="field" id="themePick" onchange="setTheme(this.value)"><option value="system">Match system</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
   </div>
   </section>
@@ -836,6 +838,7 @@
     <div class="ctl" id="offsetRow"><label class="small" for="offset"><b id="offsetVal" aria-hidden="true"></b></label><input type="range" id="offset" min="-120" max="120" step="5" value="0"></div>
     <p class="hint" id="noSun">Sunset needs your location. <button type="button" class="linkbtn" onclick="$('timerSheet').close(); showPage('settings')">Set it in Settings</button></p>
     <div class="sheetrow" id="lookRow"><label for="timerLook">Look</label><select class="field" id="timerLook"></select></div>
+    <label class="sheetrow" for="timerFade"><span>Fade slowly<small id="fadeNote"></small></span><input type="checkbox" class="switch" role="switch" id="timerFade"></label>
     <div>
       <div class="sheetrow"><span class="group-title" id="tDaysTitle">Repeat</span><div class="chips" id="dayQuick"></div></div>
       <div class="days" id="days" role="group" aria-labelledby="tDaysTitle"></div>
@@ -1134,7 +1137,7 @@ function dayWords(days) {  // [4,5,6] -> "Fri–Sun", [0,2] -> "Mon, Wed"
   return runs.map(r => r.length > 2 ? `${SHORT[r[0]]}–${SHORT[r.at(-1)]}` : r.map(d => SHORT[d]).join(', ')).join(', ');
 }
 // "All": a timer every light has with the same settings shows once; twins = {light: its copy}, each copy keeps its own id
-const timerKey = t => JSON.stringify([[...t.days].sort(), t.action, t.time, t.theme || null, !!t.enabled]);
+const timerKey = t => JSON.stringify([[...t.days].sort(), t.action, t.time, t.theme || null, !!t.enabled, !!t.fade]);
 function shareTimers(keys, sched) {  // -> {shared: [twins], own: {light: [timers no other light has]}}
   const own = Object.fromEntries(keys.map(k => [k, [...sched[k].timers]])), shared = [];
   if (keys.length > 1) for (const t of [...own[keys[0]]]) {
@@ -1150,7 +1153,8 @@ function timerRow(k, t, ts, twins) {
   const b = document.createElement('button'); b.className = 'open'; b.onclick = () => openTimer(k, t, twins);
   const cell = (cls, text) => { const x = document.createElement('span'); x.className = cls; x.textContent = text; return x; };
   const sun = t.time.startsWith('sunset'), at = sun ? (sunsetToday ? fmt(timeOf(t.time)) : offsetWords(offsetOf(t.time))) : fmt(t.time);
-  const what = t.action === 'off' ? 'Off' : t.theme && hasLook(t.theme) ? t.theme : 'On';
+  const look = t.action === 'on' && t.theme && hasLook(t.theme) && t.theme;
+  const what = t.fade ? (look ? look + ' · fade' : t.action === 'off' ? 'Fade off' : 'Fade on') : look || (t.action === 'off' ? 'Off' : 'On');
   const when = cell('at', at); if (sun) { when.insertAdjacentHTML('afterbegin', SUN); when.title = offsetWords(offsetOf(t.time)); }
   b.append(cell('day', dayWords(t.days)), cell('t', what), when);
   b.setAttribute('aria-label', `Edit timer: ${repeat(t.days, isNight(t, ts))}, ${what} at ${at}${sun ? ', ' + offsetWords(offsetOf(t.time)) : ''}`);
@@ -1195,7 +1199,7 @@ async function loadSchedule() {
     $('sunText').textContent = d.location ? (d.sunset ? `Sunset at ${fmt(d.sunset)}` : 'No sunset here today') : 'Not set. Sunset timers need it.';
     const sc = d[lead()]; if (!sc) return;
     $('useSched').classList.toggle('on', sc.use); $('useSched').setAttribute('aria-pressed', sc.use);
-    $('schedBody').disabled = !sc.use; $('schedOffNote').hidden = sc.use;
+    $('schedBody').disabled = !sc.use; $('schedOffNote').textContent = sc.use ? 'Timers below turn your lights on and off' : 'Paused. No timer will run';
     $('schedFor').textContent = 'for ' + where();
     drawTimers();
   } catch (e) {}
@@ -1236,6 +1240,7 @@ function drawSheet() {
   $('timeWheel').hidden = sun; $('offsetRow').hidden = !sun;
   if (sun) { $('offset').value = offsetOf(draft.time); slid($('offset')); } else wheel.set(draft.time);
   $('lookRow').hidden = draft.action !== 'on'; $('timerLook').value = draft.theme;
+  $('timerFade').checked = !!draft.fade; $('fadeNote').textContent = draft.action === 'on' ? 'Rises from 1% over 15 minutes' : 'Dims over 15 minutes, then turns off';
   $('days').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', draft.days.includes(+b.dataset.d)));
   const d = {...draft, id: draft.id || 'new'}, keys = draft.k === 'all' ? ids() : [draft.k];
   const lines = keys.flatMap(k => clashes(((sched[k] || {}).timers || []).filter(t => t.id !== (draft.twins?.[k] || draft).id).concat(d)).filter(c => c.includes(d)).map(clashWords));
@@ -1253,7 +1258,7 @@ async function saveEach(twins, change, msg) {  // a shared timer: the same call 
 }
 async function saveTimer() {
   if (!draft.days.length) return toast('Pick at least one day.', true);
-  const t = {time: draft.time, action: draft.action, days: draft.days, enabled: draft.enabled, theme: draft.action === 'on' && draft.theme || null};
+  const t = {time: draft.time, action: draft.action, days: draft.days, enabled: draft.enabled, theme: draft.action === 'on' && draft.theme || null, fade: !!draft.fade};
   const j = draft.twins ? await saveEach(draft.twins, x => ({edit: [{id: x.id, ...t}]}), 'Timer saved')
     : await saveTimers(draft.k, draft.id ? {edit: [{id: draft.id, ...t}]} : {add: [t]}, draft.id ? 'Timer saved' : `Timer added for ${draft.k === 'all' ? 'all lights' : nameOf(draft.k)}`);
   if (j && j.ok) $('timerSheet').close();
@@ -1270,6 +1275,7 @@ $('whenSeg').onclick = e => {
 };
 $('offset').addEventListener('input', () => { draft.time = sunsetSpec(+$('offset').value); drawSheet(); });
 $('timerLook').onchange = () => { draft.theme = $('timerLook').value; };
+$('timerFade').onchange = () => { draft.fade = $('timerFade').checked; };
 // scroll-wheel time picker: hour, minute, AM/PM; each column is a spin button for the keyboard and screen readers
 function makeWheel(box, onChange) {
   const cols = [['Hour', [...Array(12)].map((_, i) => String(i + 1))], ['Minute', [...Array(60)].map((_, i) => String(i).padStart(2, '0'))], ['AM or PM', ['AM', 'PM']]];
@@ -2162,7 +2168,7 @@ async function refresh(quick) {  // quick = only the bulbs; the rest of the page
   $('feedback').href = feedbackURL();
   $('tryUntested').checked = $('wUntested').checked = !!state.untested; $('wDim').checked = !!state.extra_dim;
   $('wUntestedRow').hidden = !Object.values(state.lights || {}).some(l => l.untested);
-  $('extraDim').checked = !!state.extra_dim; $('bright').min = state.extra_dim ? -10 : 1; $('bright').classList.toggle('extra', !!state.extra_dim);
+  $('pingOn').checked = state.ping !== false; $('extraDim').checked = !!state.extra_dim; $('bright').min = state.extra_dim ? -10 : 1; $('bright').classList.toggle('extra', !!state.extra_dim);
   $('askCard').hidden = $('themesAsk').hidden = !(state.claude && state.ask);
   $('askUse').hidden = !state.claude; $('askUse').checked = !!state.ask; $('askGet').hidden = state.claude;
   $('noLights').hidden = ids().length > 0;

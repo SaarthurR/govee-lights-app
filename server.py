@@ -125,6 +125,7 @@ CLAUDE = shutil.which("claude") is not None
 ask_on = True  # the user's Ask Claude choice; saves from before the choice count as on
 fav_scenes = []  # Govee scene names the user starred on the Scenes page
 extra_dim = False  # Settings: brightness under 1% darkens the streamed colors (the light's own brightness stops at 1)
+ping_on, pinged = True, ""  # Settings: one anonymous daily count (ping_tick); last day sent
 try_untested = False  # Settings: also stream per-bulb to models whose count nobody has confirmed (UNTESTED)
 
 
@@ -606,6 +607,8 @@ def save():
     data["_ask"] = ask_on
     data["_try_untested"] = try_untested
     data["_extra_dim"] = extra_dim
+    data["_ping"] = ping_on
+    data["_pinged"] = pinged
     data["_fav_scenes"] = fav_scenes
     data["_lan_asked"] = lan_asked
     tmp = SAVE.with_suffix(".tmp")
@@ -646,16 +649,18 @@ def load():
             bad = True
             return {}
         return value
-    global location, govee_key, ask_on, lan_asked, try_untested, fav_scenes, extra_dim
+    global location, govee_key, ask_on, lan_asked, try_untested, fav_scenes, extra_dim, ping_on, pinged
     govee_key = data.get("_govee_key", "")
     if not isinstance(govee_key, str):
         bad, govee_key = True, ""
-    for name in ("_ask", "_lan_asked", "_try_untested", "_extra_dim"):
+    for name in ("_ask", "_lan_asked", "_try_untested", "_extra_dim", "_ping"):
         if name in data and type(data[name]) is not bool:
             bad = True
     ask_on = data.get("_ask") is not False
     try_untested = data.get("_try_untested") is True  # before the lights load: it decides how many bulbs each has
     lan_asked = data.get("_lan_asked") is True
+    ping_on = data.get("_ping") is not False
+    pinged = data.get("_pinged") if isinstance(data.get("_pinged"), str) else ""
     extra_dim = data.get("_extra_dim") is True  # before the looks load: it decides if a saved brightness under 1 stays
     favs = data.get("_fav_scenes", [])
     if isinstance(favs, list) and all(isinstance(f, str) and 0 < len(f) <= 80 for f in favs):
@@ -912,8 +917,8 @@ def clean_time(spec, location_set=None):
 
 def clean_timer(t, old=None, strict=True, saved=None, location_set=None):
     """A timer from the page or Claude, patched onto old (keeps old's id). strict: its theme must exist now."""
-    if not isinstance(t, dict) or set(t) - {"id", "time", "action", "days", "enabled", "theme"}:
-        raise ValueError("Send a timer as {time, action, days, enabled, theme}.")
+    if not isinstance(t, dict) or set(t) - {"id", "time", "action", "days", "enabled", "theme", "fade"}:
+        raise ValueError("Send a timer as {time, action, days, enabled, theme, fade}.")
     t = dict(old or {}, **t)
     if t.get("action") not in ("on", "off"):
         raise ValueError('A timer\'s action is "on" or "off".')
@@ -921,12 +926,14 @@ def clean_timer(t, old=None, strict=True, saved=None, location_set=None):
         raise ValueError("Pick a time.")
     if type(t.get("enabled", True)) is not bool:
         raise ValueError("enabled must be true or false.")
+    if type(t.get("fade", False)) is not bool:
+        raise ValueError("fade must be true or false.")
     theme = t.get("theme") if t["action"] == "on" else None  # an off timer has no look
     if theme is not None and (not isinstance(theme, str) or strict and theme not in (themes if saved is None else saved) and theme not in BUILTIN):
         raise ValueError("Pick one of your themes or presets, or keep the last look.")
     out = {"id": str((old or {}).get("id") or os.urandom(4).hex()), "time": clean_time(t["time"], location_set), "action": t["action"],
            "days": clean_days(t.get("days")), "enabled": t.get("enabled", True)}
-    return out | ({"theme": theme} if theme else {})
+    return out | ({"theme": theme} if theme else {}) | ({"fade": True} if t.get("fade") else {})
 
 
 def change_timers(scheds, keys, add=(), edit=(), delete=(), saved=None, location_set=None):
@@ -996,6 +1003,37 @@ def next_run(timers, now):
 
 
 fired = set()  # (light, timer id, local date), including the repeated DST hour
+FADE = 15 * 60  # seconds a fading timer takes, from its time
+fades = {}  # light -> {"t0", "a", "b", "last", "off", "keep"}; shortcut: lost on restart, fine for a 15 min fade
+
+
+def fade_tick(now):
+    """Step each fading light's brightness. Anyone else changing its brightness or power stops the fade."""
+    with lock:
+        for k, f in list(fades.items()):
+            s = st.get(k)
+            if not s or s["brightness"] != f["last"] or not s["on"]:
+                fades.pop(k, None)
+                continue
+            x = min(1, (now - f["t0"]) / FADE)
+            try:
+                push(k, {"brightness": round(f["a"] + (f["b"] - f["a"]) * x)}, remember=False, persist=False)
+                f["last"] = s["brightness"]
+                if x >= 1:
+                    fades.pop(k)
+                    if f["off"]:
+                        push(k, {"on": False}, remember=False, persist=False)
+                        s["brightness"] = f["keep"]  # the next on comes back at the old brightness
+                    save()
+            except (OSError, ValueError) as e:
+                fades.pop(k, None)
+                s["error"] = f"fade: {e}"
+
+
+def fade_loop():
+    while True:
+        time.sleep(2)
+        fade_tick(time.time())
 
 
 def schedule_tick(last, now):
@@ -1015,11 +1053,21 @@ def schedule_tick(last, now):
             day += dt.timedelta(days=1)
         for at, k, t, occurrence in sorted(runs, key=lambda r: r[0]):
             fired.add(occurrence)
+            fades.pop(k, None)
             p = {"on": t["action"] == "on"}
             if t.get("theme"):
                 p = dict(themes.get(t["theme"]) or BUILTIN.get(t["theme"]) or {}, **p)
+            goal = p.get("brightness", st[k]["brightness"])
+            if t.get("fade") and p["on"] and not st[k]["on"] and goal > 1:  # wake: start at 1%, rise to the look's brightness
+                p["brightness"] = 1
+                fades[k] = {"t0": time.time(), "a": 1, "b": goal, "last": 1, "off": False}
+            elif t.get("fade") and not p["on"] and st[k]["on"] and st[k]["brightness"] > 1:  # sleep: dim to 1%, then off
+                fades[k] = {"t0": time.time(), "a": st[k]["brightness"], "b": 1, "last": st[k]["brightness"], "off": True, "keep": st[k]["brightness"]}
+                continue
             try:
                 push(k, p)
+                if k in fades:
+                    fades[k]["last"] = st[k]["brightness"]
             except (OSError, ValueError) as e:
                 st[k]["error"] = f"schedule: {e}"
 
@@ -1047,6 +1095,38 @@ def launcher_config():
         return json.loads((update.HERE / ".launcher.json").read_text())
     except (OSError, ValueError):
         return {}  # Docker or a plain checkout: GitHub's own release URLs
+
+
+PING = "https://abacus.jasoncameron.dev/hit/govee-lights-app/d-"  # read a day: same URL with /get/ instead of /hit/
+
+
+def ping_tick(today):
+    """Once a day per install, add 1 to that day's public counter. Sends nothing but the date; Settings can turn it off."""
+    global pinged
+    if not ping_on or pinged == today or DRY:
+        return
+    try:
+        request.urlopen(PING + today, timeout=10).close()
+    except OSError:
+        return  # offline: try again next hour
+    with lock:
+        pinged = today
+        save()
+
+
+def ping_loop():
+    while True:
+        ping_tick(dt.date.today().isoformat())
+        time.sleep(3600)
+
+
+def set_ping(enabled):
+    global ping_on
+    if type(enabled) is not bool:
+        raise ValueError("Usage count must be on or off.")
+    with lock:
+        ping_on = enabled
+        save()
 
 
 def update_loop():
@@ -1595,7 +1675,7 @@ Actions:
 custom animation={"frames":[{"pattern":[RGB,...],"duration":seconds,"fade":0..1}],"shift":integer,"motion":"forward|center|outward","block":integer}. 1-16 frames, 1..bulbs colors/pattern repeated, duration 1/12..60s, fade at end toward next shifted frame; shift -bulbs..bulbs each frame; block 1..bulbs per color. Loop; speed multiplies playback, so send speed 1 with a new custom animation. Prefer short custom patterns for new effects. Slow police: red/blue pattern, block half bulbs, shift half bulbs, duration 2. center moves inward.
 {"type":"paint","indices":[0,1],"color":[r,g,b]} zero based: user-visible bulb 1 is index 0. Use paint for one bulb; leave all other bulbs/lights unchanged. Use supplied light ids/names and per-light capabilities; never assume two lights or group neighboring bulbs.
 {"type":"save_theme","name":"name","settings":{}} creates from DEFAULT + settings without a light; omit settings to save target's resulting look (one look required). {"type":"apply_theme","name":"theme or preset"} restores saved settings including brightness; presets keep brightness. {"type":"rename_theme","name":"old","new":"new"}, {"type":"delete_theme","name":"name"}.
-{"type":"schedule","schedule":{"add":[{"time":"HH:MM|sunset|sunset-20","action":"on|off","days":[5,6],"theme":"name","enabled":true}],"edit":[{"id":"id","enabled":false}],"delete":["id"],"use":true}} optional keys; edit=id+changes. Mon=0..Sun=6, default daily; sunset offset +/-120min, requires location to run. theme/preset on timers only; omit=last look. Max 10 timers/light. use=master switch: no timer runs while false; set true whenever the user wants timers on or running, else keep. Never changes lights now. Midnight off ends the preceding on-night; use same days as on.
+{"type":"schedule","schedule":{"add":[{"time":"HH:MM|sunset|sunset-20","action":"on|off","days":[5,6],"theme":"name","enabled":true}],"edit":[{"id":"id","enabled":false}],"delete":["id"],"use":true}} optional keys; edit=id+changes. Mon=0..Sun=6, default daily; sunset offset +/-120min, requires location to run. theme/preset on timers only; omit=last look. fade:true = on rises from 1% over 15 min, off dims over 15 min then turns off (sunrise/sleep). Max 10 timers/light. use=master switch: no timer runs while false; set true whenever the user wants timers on or running, else keep. Never changes lights now. Midnight off ends the preceding on-night; use same days as on.
 {"type":"location","lat":number,"lon":number} only user-provided coordinates; ask if unknown. {"type":"rename_light","name":"name"}, {"type":"undo"}, {"type":"flash"}, {"type":"reconnect"}, {"type":"forget_light"}, {"type":"scan"}, {"type":"save_lights","lights":[{"id":"discovered id","name":"name"}]}. Setup/network/account actions must be alone; scan then let user choose discovered lights.
 {"type":"govee_refresh"}, {"type":"govee_disconnect"}, {"type":"govee_scenes"}, {"type":"ask_use","use":false}, {"type":"extra_dim","use":true} (Settings switch; off puts lights under 1% back at 1%), {"type":"clear_chat"}. Enter account keys in page; browser location/QR/preview/help are page controls. Keep brightness for other edits unless asked. Names max 30 light/40 theme. Chat expires in 5 min."""
 CHAT_TTL, CHAT_TURNS = 1200, 6
@@ -2012,7 +2092,7 @@ class H(BaseHTTPRequestHandler):
             return self.reply(200, {"lights": {k: {x: v for x, v in st[k].items() if x != "history" and (x != "frame" or show in ("all", k))} | {"undo": len(st[k]["history"]), "short": short(k), "paused": k in paused} | ({"frame": scene_frame(k)} if st[k]["effect"] == "scene" and show in ("all", k) else {}) | ({"frame": render(st[k], 0, capability(k)["bulbs"]), "before_white": next((h["effect"] for h in reversed(st[k]["history"]) if h.get("effect") not in ("white", "scene")), "solid")} if st[k]["effect"] == "white" and show in ("all", k) else {}) | d | {"capabilities": capability(k), "untested": d.get("sku") in UNTESTED, "known": d.get("sku") in MODELS}
                                                for k, d in saved if k in st},
                                     "found": [{"id": k, "sku": d["sku"], "short": short(k)} for k, d in found.items() if k not in lights],
-                                    "n": N, "phone": PHONE, "phone_ip": PHONE_IP, "version": VERSION, "claude": CLAUDE, "ask": ask_on, "untested": try_untested, "extra_dim": extra_dim, "fav_scenes": fav_scenes, "update": update.settings(APP_VERSION),
+                                    "n": N, "phone": PHONE, "phone_ip": PHONE_IP, "version": VERSION, "claude": CLAUDE, "ask": ask_on, "untested": try_untested, "extra_dim": extra_dim, "ping": ping_on, "fav_scenes": fav_scenes, "update": update.settings(APP_VERSION),
                                     "lan": {"asked": lan_open(), "allowed": allowed, "fallback": allowed is False and fallback_app()}})
         if self.path == "/api/previews":
             return self.reply(200, PREVIEWS)
@@ -2064,6 +2144,9 @@ class H(BaseHTTPRequestHandler):
                 return self.reply(200, {"ok": True})
             if self.path == "/api/fav-scene":
                 set_fav_scene(body.get("scene"), body.get("on"))
+                return self.reply(200, {"ok": True})
+            if self.path == "/api/ping":
+                set_ping(body.get("enabled"))
                 return self.reply(200, {"ok": True})
             if self.path == "/api/extra-dim":
                 set_extra_dim(body.get("enabled"))
@@ -2254,6 +2337,8 @@ if __name__ == "__main__":
     threading.Thread(target=streamer, daemon=True).start()
     threading.Thread(target=rediscover_loop, daemon=True).start()
     threading.Thread(target=schedule_loop, daemon=True).start()
+    threading.Thread(target=fade_loop, daemon=True).start()
+    threading.Thread(target=ping_loop, daemon=True).start()
     threading.Thread(target=status_loop, daemon=True).start()
     print(f"Govee app: http://localhost:{PORT}   phone (same Wi-Fi): {PHONE}" + ("   DRY RUN, lights untouched" if DRY else "") + "   Ctrl+C to stop.")
     if sys.platform == "darwin":
