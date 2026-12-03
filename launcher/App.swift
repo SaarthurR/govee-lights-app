@@ -32,6 +32,12 @@ final class App: NSObject, NSApplicationDelegate, WKUIDelegate {
         window.title = "Govee Lights"
         window.collectionBehavior = .fullScreenPrimary
         window.contentView = web
+        // Page colors (--bg) behind the web view, so launch never flashes black or white.
+        window.backgroundColor = NSColor(name: nil) { $0.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            ? NSColor(srgbRed: 0x1b / 255.0, green: 0x1a / 255.0, blue: 0x18 / 255.0, alpha: 1)
+            : NSColor(srgbRed: 0xf6 / 255.0, green: 0xf5 / 255.0, blue: 0xf2 / 255.0, alpha: 1) }
+        web.setValue(false, forKey: "drawsBackground")
+        web.loadHTMLString(App.splash, baseURL: nil)
         window.center()
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
@@ -65,6 +71,7 @@ final class App: NSObject, NSApplicationDelegate, WKUIDelegate {
                     NSApp.activate(ignoringOtherApps: true)
                 }
                 else {
+                    self.web.evaluateJavaScript("failed()")
                     let alert = NSAlert()
                     alert.messageText = "Lights could not start"
                     alert.informativeText = "Open lights.log in your govee-lights folder for details, or run the installer again."
@@ -73,6 +80,31 @@ final class App: NSObject, NSApplicationDelegate, WKUIDelegate {
             }
         }
     }
+    // Shown while launch.py starts the server: five bulbs warm up in turn. Waits 300 ms so a fast start never flashes it.
+    static let splash = """
+    <!DOCTYPE html><html><head><meta name="color-scheme" content="light dark"><style>
+    :root { --bg:#f6f5f2; --ink:#1d1d1f; --mute:#66666b; --off:#e3e1dc; --bad:#c0392b; }
+    @media (prefers-color-scheme: dark) { :root { --bg:#1b1a18; --ink:#ecebe7; --mute:#a3a19b; --off:#35332f; --bad:#e2786c; } }
+    html, body { height:100%; margin:0; background:var(--bg); cursor:default; -webkit-user-select:none; }
+    body { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:20px;
+           font:15px/1.4 -apple-system, system-ui, sans-serif; color:var(--ink); opacity:0; animation:in 600ms cubic-bezier(.23,1,.32,1) 300ms forwards; }
+    .bulbs { display:flex; gap:12px; }
+    .bulbs i { width:10px; height:10px; border-radius:50%; background:var(--off); animation:glow 1.6s ease-in-out infinite; }
+    .bulbs i:nth-child(2) { animation-delay:.16s } .bulbs i:nth-child(3) { animation-delay:.32s }
+    .bulbs i:nth-child(4) { animation-delay:.48s } .bulbs i:nth-child(5) { animation-delay:.64s }
+    p { margin:0; color:var(--mute); font-size:13px; letter-spacing:.01em; transition:color 200ms; }
+    body.bad .bulbs i { animation:none; } body.bad p { color:var(--bad); }
+    @keyframes glow { 0%, 60%, 100% { background:var(--off); box-shadow:none; } 25% { background:#ffb36b; box-shadow:0 0 14px 2px rgba(255,170,90,.45); } }
+    @keyframes in { from { opacity:0; transform:translateY(4px); } to { opacity:1; transform:none; } }
+    @media (prefers-reduced-motion: reduce) { .bulbs i { animation:none; } body { animation-duration:1ms; } }
+    </style></head><body>
+    <div class="bulbs"><i></i><i></i><i></i><i></i><i></i></div>
+    <p id="say">Starting your lights</p>
+    <script>
+    setTimeout(() => { say.textContent = 'Still starting. This can take a minute.'; }, 10000);
+    function failed() { document.body.classList.add('bad'); say.textContent = 'Lights could not start'; }
+    </script></body></html>
+    """
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         window.makeKeyAndOrderFront(nil)
         load()

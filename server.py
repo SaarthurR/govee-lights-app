@@ -2254,6 +2254,11 @@ if __name__ == "__main__":
     threading.Thread(target=update_loop, daemon=True).start()
     try:
         httpd = Server(("0.0.0.0", PORT), H)
+        try:
+            # macOS lets another app bind 127.0.0.1 on our port on top of 0.0.0.0 and take every localhost request; holding it ourselves blocks that.
+            threading.Thread(target=Server(("127.0.0.1", PORT), H).serve_forever, daemon=True).start()
+        except OSError:
+            pass  # Linux refuses the second bind and already blocks intruders
         if (update.HERE / ".launcher.json").exists():
             # An older launch.py still in memory installs main by itself unless this file exists; launch.py ignores it now.
             (update.HERE / ".auto-update-off").touch()
