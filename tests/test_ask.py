@@ -64,7 +64,7 @@ class AskChecks(unittest.TestCase):
         frame = app.render(app.st[a], .3)
         self.assertEqual(frame, frame[::-1])
         self.assertNotEqual(frame, app.render(app.st[a], 2.3))
-        self.assertEqual(len(app.clip(app.themes["Ocean night"])), 36)
+        self.assertTrue(app.clip(app.themes["Ocean night"]))  # a theme gets a preview
         self.ask([dict(type="save_theme", target=a, name="Later"), dict(type="rename_theme", name="Ocean night", new="Ocean")])
         self.assertEqual(list(app.themes), ["Ocean", "Later"])  # a renamed theme keeps its place
         self.ask([dict(type="delete_theme", name="Ocean"), dict(type="delete_theme", name="Later")])

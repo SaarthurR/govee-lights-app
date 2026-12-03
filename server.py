@@ -1528,10 +1528,18 @@ def flash(dev, step=0.35):
         flashing.discard(dev)
 
 
-def clip(p):
-    """Small looping preview, rendered by the same code that drives the lights."""
+def clip(p, most=240, n=72, fade=18):
+    """Small preview that loops with no jump, rendered by the same code that drives the lights (12 fps, 24 bulbs).
+    A repeating effect gets exactly one repeat (up to 20 s); a random one (fire, twinkle) fades its last 1.5 s into its start."""
     p = dict(DEFAULT, **p)
-    return [[[int(v) for v in c] for c in render(p, f / 12, 24)] for f in range(36)]
+    fr = [[[int(v) for v in c] for c in render(p, f / 12, 24)] for f in range(most + 12)]
+    same = lambda a, b: all(abs(x - y) <= 2 for ca, cb in zip(a, b) for x, y in zip(ca, cb))
+    for size in range(1, most + 1):
+        if all(same(fr[size + k], fr[k]) for k in range(len(fr) - size)):  # the whole render repeats, not only its start
+            return fr[:size]
+    # o[i] runs from fr[n+i] into fr[i], so o[n-1] = fr[n-1] leads straight into o[0] ~ fr[n]
+    return [[[round(x + (y - x) * min(i / fade, 1)) for x, y in zip(ca, cb)] for ca, cb in zip(fr[n + i], fr[i])] if i < fade else fr[i]
+            for i in range(n)]
 
 
 def previews():

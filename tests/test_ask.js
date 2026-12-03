@@ -58,7 +58,7 @@ drawContext.draw(); assert.equal(paintButton.disabled, false);
     $: id => elements[id] ||= element(),
     document: {querySelectorAll: () => [], createElement: element},
     setupOpen: true, wsteps: ['hello'], wat: 0, welcomeDone: false,
-    scrollTo() {}, drawTabs() {}, syncControls() {}, draw() {}, feedbackURL: () => '', needLan() {}, drawUpdate() {}, updStep: '',
+    scrollTo() {}, drawTabs() {}, syncControls() {}, draw() {}, feedbackURL: () => '', needLan() {}, drawUpdate() {}, bootStep() {}, bootEnd() {}, booting: () => false, updStep: '',
   });
   vm.runInContext(extract('function showSetup()', 'async function useAsk('), context);
   vm.runInContext(extract('function closeSetup()', 'function step('), context);
