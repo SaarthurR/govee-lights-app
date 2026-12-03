@@ -116,7 +116,7 @@ Try it without lights: `GOVEE_DRY=1 GOVEE_FAKE_LIGHTS=2 PORT=8768 python3 server
 
 After playing a saved theme, brightness, speed and amount auto-save when you release the slider; the popup names the theme that was saved. Other edits have a **Save changes** button. The next playback restores the saved settings. Presets stay unchanged; use **Save as theme** to keep a customized preset.
 
-Color controls use locally bundled dnd kit and vanilla-colorful; no CDN or Node.js is needed to run the app. To rebuild `vendor/color-controls.js`, run `npm ci --prefix ui && npm run --prefix ui build`. Sources and pinned versions are in `ui/`; third-party licenses are in `vendor/LICENSES.txt`.
+Color controls use locally bundled dnd kit and vanilla-colorful; no CDN or Node.js is needed to run the app. To rebuild `vendor/color-controls.js`, run `npm ci --prefix ui && npm run --prefix ui build`. Sources and pinned versions are in `ui/`; third-party licenses are in `licenses/`.
 
 ## License
 
