@@ -86,14 +86,14 @@ final class App: NSObject, NSApplicationDelegate, WKUIDelegate {
     :root { --bg:#f6f5f2; --ink:#1d1d1f; --mute:#66666b; --track:#e4e2dc; --bad:#c0392b; }
     @media (prefers-color-scheme: dark) { :root { --bg:#1b1a18; --ink:#ecebe7; --mute:#a3a19b; --track:#3b3935; --bad:#e2786c; } }
     html, body { height:100%; margin:0; background:var(--bg); cursor:default; -webkit-user-select:none; }
-    body { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px; font:16px/1.4 -apple-system, system-ui, sans-serif; }
+    body { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:16px; font:16px/1.4 -apple-system, system-ui, sans-serif; }
     .bar { width:180px; height:3px; border-radius:99px; background:var(--track); overflow:hidden; }
     .bar i { display:block; height:100%; background:var(--ink); border-radius:inherit; transform-origin:left; transform:scaleX(0); transition:transform 180ms cubic-bezier(.23,1,.32,1); }
-    p { margin:0; min-height:18px; font-size:13px; color:var(--mute); }
+    p { margin:0; min-height:22px; font-size:16px; font-weight:500; color:var(--ink); }
     body.bad p { color:var(--bad); }
     </style></head><body>
-    <div class="bar"><i id="bar"></i></div>
     <p id="say">Starting the app</p>
+    <div class="bar"><i id="bar"></i></div>
     <script>
     let n = 0;
     requestAnimationFrame(() => { bar.style.transform = 'scaleX(.08)'; n = .08; });
