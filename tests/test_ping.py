@@ -1,5 +1,5 @@
 """Daily usage ping: once per day, only the date, never when switched off."""
-import os, unittest, tempfile
+import json, os, unittest, tempfile
 from pathlib import Path
 from unittest.mock import patch
 
@@ -21,7 +21,9 @@ class Ping(unittest.TestCase):
     def test_once_a_day_and_off_means_off(self):
         with patch.object(app, "DRY", False), patch.object(app.request, "urlopen") as u:
             app.ping_tick("2026-12-03"); app.ping_tick("2026-12-03")
-            self.assertEqual([c.args[0] for c in u.call_args_list], [app.PING + "2026-12-03"])
+            self.assertEqual(u.call_count, 1)
+            sent = json.loads(u.call_args.args[0].data)
+            self.assertEqual(set(sent["properties"]), {"$process_person_profile", "$geoip_disable", "version"})
             app.set_ping(False); app.ping_tick("2026-12-04")
             self.assertEqual(u.call_count, 1)
 

@@ -100,7 +100,7 @@ Windows (keeps state; use `-Purge` to delete it too):
 
 ## Privacy
 
-Once a day the app adds 1 to a public daily counter, so we know how many people use it. It sends only the date, with no light names, IDs or settings. Turn it off in Settings → **Count me as a user**.
+Once a day the app sends one anonymous ping with its version number. No light names, IDs, settings or location. Turn it off in Settings → **Share anonymous usage**.
 
 ## Troubleshooting
 

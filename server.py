@@ -1097,16 +1097,19 @@ def launcher_config():
         return {}  # Docker or a plain checkout: GitHub's own release URLs
 
 
-PING = "https://abacus.jasoncameron.dev/hit/govee-lights-app/d-"  # read a day: same URL with /get/ instead of /hit/
+PING = "https://us.i.posthog.com/i/v0/e/"
+PING_KEY = "phc_mGpLLzJtYTToBF8uSkqkUxMMG9ANmQWKDBnpsRDmzy6P"  # a write-only project key: it can send events, never read them
 
 
 def ping_tick(today):
-    """Once a day per install, add 1 to that day's public counter. Sends nothing but the date; Settings can turn it off."""
+    """Once a day per install, one anonymous event: a new random id each time, the app version, nothing else. Settings can turn it off."""
     global pinged
     if not ping_on or pinged == today or DRY:
         return
+    body = json.dumps({"api_key": PING_KEY, "event": "govee lights daily", "distinct_id": os.urandom(8).hex(),
+                       "properties": {"$process_person_profile": False, "$geoip_disable": True, "version": APP_VERSION}}).encode()
     try:
-        request.urlopen(PING + today, timeout=10).close()
+        request.urlopen(request.Request(PING, body, {"Content-Type": "application/json"}), timeout=10).close()
     except OSError:
         return  # offline: try again next hour
     with lock:

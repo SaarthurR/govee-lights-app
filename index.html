@@ -132,14 +132,14 @@
   .timer.off :is(.t, .day, .at) { color:var(--mute); opacity:.6; }
   .power::before { content:""; position:absolute; inset:-6px -4px; }  /* 44px hit area */
   .warn { background:var(--warn-bg); color:var(--warn-ink); border-radius:var(--r); padding:8px 12px; font-size:14px; margin:8px 0 0; text-wrap:pretty; }
-  :is(#timerSheet, #askSheet, #updateSheet) { border:0; padding:0; background:none; width:min(100% - 24px, 460px); max-width:100%; max-height:calc(100dvh - 24px); overscroll-behavior:contain; }
-  :is(#timerSheet, #askSheet, #updateSheet)::backdrop { background:rgba(0,0,0,.35); }
-  [data-theme=dark] :is(#timerSheet, #askSheet, #updateSheet)::backdrop { background:rgba(0,0,0,.55); }
-  :is(#timerSheet, #askSheet, #updateSheet) .card { margin:0; box-shadow:var(--shadow-pop); }
-  :is(#timerSheet, #askSheet, #updateSheet)[open] .card { animation:rise 250ms var(--ease-out) both; }
-  :is(#timerSheet, #askSheet, #updateSheet)[open]::backdrop { animation:fade 200ms var(--ease-out) both; }
-  :is(#timerSheet, #askSheet, #updateSheet), :is(#timerSheet, #askSheet, #updateSheet)::backdrop { transition:opacity 150ms var(--ease-out), display 150ms allow-discrete, overlay 150ms allow-discrete; }
-  :is(#timerSheet, #askSheet, #updateSheet):not([open]), :is(#timerSheet, #askSheet, #updateSheet):not([open])::backdrop { opacity:0; }
+  :is(#timerSheet, #askSheet, #updateSheet, #qrBox) { border:0; padding:0; background:none; width:min(100% - 24px, 460px); max-width:100%; max-height:calc(100dvh - 24px); overscroll-behavior:contain; }
+  :is(#timerSheet, #askSheet, #updateSheet, #qrBox)::backdrop { background:rgba(0,0,0,.35); }
+  [data-theme=dark] :is(#timerSheet, #askSheet, #updateSheet, #qrBox)::backdrop { background:rgba(0,0,0,.55); }
+  :is(#timerSheet, #askSheet, #updateSheet, #qrBox) .card { margin:0; box-shadow:var(--shadow-pop); }
+  :is(#timerSheet, #askSheet, #updateSheet, #qrBox)[open] .card { animation:rise 250ms var(--ease-out) both; }
+  :is(#timerSheet, #askSheet, #updateSheet, #qrBox)[open]::backdrop { animation:fade 200ms var(--ease-out) both; }
+  :is(#timerSheet, #askSheet, #updateSheet, #qrBox), :is(#timerSheet, #askSheet, #updateSheet, #qrBox)::backdrop { transition:opacity 150ms var(--ease-out), display 150ms allow-discrete, overlay 150ms allow-discrete; }
+  :is(#timerSheet, #askSheet, #updateSheet, #qrBox):not([open]), :is(#timerSheet, #askSheet, #updateSheet, #qrBox):not([open])::backdrop { opacity:0; }
   /* update card: one mark on top (icon, progress ring, check or cross), then the words, then full-width buttons */
   /* Launch bar: shows each real start-up step, then fades into the app. Same look as the Mac app's splash (launcher/App.swift). */
   #boot { position:fixed; inset:0; z-index:50; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:16px; background:var(--bg); transition:opacity 350ms var(--ease-out); }
@@ -426,10 +426,9 @@
   .steps code { display:block; width:fit-content; margin-top:6px; padding:6px 10px; }
   .wstep:not([hidden]) { animation:fade 250ms var(--ease-out) both; }
   .scanning { animation:pulse 1.6s ease-in-out infinite; }
-  #qrBox { position:fixed; inset:0; background:var(--scrim); display:none; align-items:center; justify-content:center; padding:16px; z-index:9; opacity:0; transition:opacity 150ms var(--ease-out), display 150ms allow-discrete; }
-  #qrBox.on { opacity:1; }
-  #qrBox.on { display:flex; }
-  #qrBox .card { text-align:center; max-width:320px; width:100%; padding:24px; box-shadow:var(--shadow-pop); }
+  #qrBox { width:min(100% - 24px, 340px); }
+  #qrBox.out, #qrBox.out::backdrop { opacity:0; }  /* fades out before close(): WebKit drops a dialog's exit transition */
+  #qrBox .card { text-align:center; padding:24px; }
   /* phones need the white quiet zone around the code to scan it, in dark mode too */
   #qr { display:flex; justify-content:center; width:fit-content; margin:0 auto 16px; padding:12px; border-radius:var(--r); background:#fff; color:#1d1d1f; }
   #qrLink { font-size:15px; word-break:break-all; color:var(--ink); }
@@ -447,8 +446,6 @@
   @keyframes fade { from { opacity:0; } }
   @keyframes pop { from { opacity:0; scale:.95; } }
   [data-page]:not([hidden]) { animation:fade 200ms var(--ease-out) both; }
-  #qrBox.on { animation:fade 200ms var(--ease-out) both; }
-  #qrBox.on .card { animation:rise 250ms var(--ease-out) both; }
   @media (hover:hover) and (pointer:fine) {
     .btn:not(:disabled):hover, .chip:hover, :is(.tabs, .seg) button:not(.on):hover { border-color:var(--line-strong); }
     .btn.quiet:not(:disabled):hover, .linkbtn:not(:disabled):hover, .days button[aria-pressed=false]:hover { background:var(--hover); border-color:transparent; }
@@ -462,7 +459,7 @@
     .sw:hover, .bulb:hover { scale:1.08; }
   }
   @media (prefers-reduced-motion:reduce) {
-    [data-page], #qrBox .card, :is(#timerSheet, #askSheet, #updateSheet) .card, .msg.new, #askCard.open, #themeMenu { animation-name:fade !important; }
+    [data-page], #qrBox .card, :is(#timerSheet, #askSheet, #updateSheet, #qrBox) .card, .msg.new, #askCard.open, #themeMenu { animation-name:fade !important; }
     .wstep, .scanning { animation:none !important; }
     .msg.busy::after, #updRing.unknown .arc { animation:pulse 1.6s ease-in-out infinite; }
     [data-scene].pal::after { animation:none; scale:1; }
@@ -474,7 +471,10 @@
   }
   #addLights { margin-right:auto; }
   #themeBtn { width:44px; min-height:44px; padding:0; margin-right:-12px; }
-  #themeBtn .i { width:20px; height:20px; margin:0; }
+  :is(#themeBtn, #phoneBtn) .i { width:20px; height:20px; margin:0; }
+  #phoneBtn { width:44px; min-height:44px; padding:0; }
+  #tabs button.dim { color:var(--mute); }  /* a light that is off: its name dims */
+  #tabs button { transition:color 200ms var(--ease-out); }
   [data-theme=dark] #themeBtn .moon, [data-theme=light] #themeBtn .sun { display:none; }
   #askClose { width:36px; padding:0; }
   #askClose::after { inset:-4px; }
@@ -547,8 +547,8 @@
     .strip { grid-template-columns:repeat(12, minmax(0, 1fr)); gap:4px; }
     .fx { flex-direction:column; align-items:stretch; gap:4px !important; }
     .grid { grid-template-columns:repeat(2, 1fr); }
-    :is(#timerSheet, #askSheet, #updateSheet) { width:100%; max-height:calc(100dvh - 12px); margin:auto 0 0; }  /* bottom sheet */
-    :is(#timerSheet, #askSheet, #updateSheet) .card { border-radius:var(--r-card) var(--r-card) 0 0; padding-bottom:calc(16px + env(safe-area-inset-bottom)); }
+    :is(#timerSheet, #askSheet, #updateSheet, #qrBox) { width:100%; max-height:calc(100dvh - 12px); margin:auto 0 0; }  /* bottom sheet */
+    :is(#timerSheet, #askSheet, #updateSheet, #qrBox) .card { border-radius:var(--r-card) var(--r-card) 0 0; padding-bottom:calc(16px + env(safe-area-inset-bottom)); }
   }
 </style>
 </head>
@@ -560,12 +560,12 @@
     <button class="linkbtn" id="addLights" onclick="addLights()" title="Add, rename or forget lights, or reconnect them">Manage lights</button>
     <div class="head-right">
     <div class="tabs" id="tabs" role="tablist" aria-label="Light" hidden></div>
-    <button class="btn" onclick="showQR()">Open on phone</button>
+    <button class="linkbtn" id="phoneBtn" onclick="showQR()" aria-label="Open on phone" title="Open on phone"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="3" width="10" height="18" rx="2.5"/><path d="M11 17.5h2"/></svg></button>
     </div>
     <button class="linkbtn" id="themeBtn" onclick="flipTheme()" aria-label="Dark mode" title="Dark mode"><svg class="i moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 14.5A7.5 7.5 0 0 1 9.5 4.5a7.5 7.5 0 1 0 10 10z"/></svg><svg class="i sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"/></svg></button>
   </header>
   <div id="toast" role="status" aria-live="polite"></div>
-  <div id="qrBox" role="dialog" aria-modal="true" aria-label="Open on phone" onclick="if(event.target===this)hideQR()">
+  <dialog id="qrBox" aria-label="Open on phone" onclick="if(event.target===this)hideQR()">
     <div class="card">
       <h2 tabindex="-1">Scan with your phone camera</h2>
       <div id="qr"></div>
@@ -574,7 +574,7 @@
       <div class="hint">Your phone must be on the same Wi-Fi as this computer.</div>
       <button class="btn" style="margin-top:12px;width:100%" onclick="hideQR()">Done</button>
     </div>
-  </div>
+  </dialog>
 
   <section id="setup" hidden>
   <div class="wtop"><button class="linkbtn" id="wBack" onclick="step(-1)">Back</button><div class="dots" id="dots" role="img"></div></div>
@@ -819,7 +819,7 @@
     <div class="setrow"><span>Version<small id="appVersion"></small></span><button class="btn" id="checkUpdate" onclick="checkUpdates()">Check for updates</button></div>
     <label class="setrow" for="tryUntested"><span>Try untested models<small>Per-bulb effects on lights nobody has confirmed yet</small></span><input type="checkbox" class="switch" role="switch" id="tryUntested" onchange="post('/api/untested', {enabled:this.checked})"></label>
     <label class="setrow" for="extraDim"><span>Extra dim<small>Brightness goes below 1% with darker colors. White and Govee scenes stop at 1%.</small></span><input type="checkbox" class="switch" role="switch" id="extraDim" onchange="post('/api/extra-dim', {enabled:this.checked})"></label>
-    <label class="setrow" for="pingOn"><span>Count me as a user<small>One anonymous ping a day, so we know how many people use the app</small></span><input type="checkbox" class="switch" role="switch" id="pingOn" onchange="post('/api/ping', {enabled:this.checked})"></label>
+    <label class="setrow" for="pingOn"><span>Share anonymous usage<small>One ping a day. Nothing about you or your lights.</small></span><input type="checkbox" class="switch" role="switch" id="pingOn" onchange="post('/api/ping', {enabled:this.checked})"></label>
     <label class="setrow" for="themePick"><span>Appearance</span><select class="field" id="themePick" onchange="setTheme(this.value)"><option value="system">Match system</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
   </div>
   </section>
@@ -1716,7 +1716,8 @@ function drawTabs() {
   $('tabs').hidden = setupOpen || tabs.length < 2;
   markTabs();
 }
-const markTabs = () => $('tabs').querySelectorAll('button').forEach(b => { b.classList.toggle('on', b.dataset.k === light); b.setAttribute('aria-selected', b.dataset.k === light); });
+const lit = k => k === 'all' ? ids().some(lit) : !!state.lights[k]?.on;
+const markTabs = () => $('tabs').querySelectorAll('button').forEach(b => { b.classList.toggle('on', b.dataset.k === light); b.classList.toggle('dim', !lit(b.dataset.k)); b.setAttribute('aria-selected', b.dataset.k === light); b.title = b.textContent + (lit(b.dataset.k) ? '' : ' (off)'); });
 function fixLight() {  // keep the picked light valid when lights are added, renamed or forgotten
   const ok = k => !!state.lights[k] || (k === 'all' && ids().length > 1);
   if (!ids().length) { light = ''; return; }
@@ -2044,9 +2045,13 @@ function showQR() {
   $('qr').innerHTML = ''; $('qrLink').textContent = url; $('qrLink').href = url;
   if (window.QRCode) new QRCode($('qr'), {text:url, width:220, height:220});
   else $('qr').textContent = 'QR needs internet. Type the link instead:';
-  $('qrBox').classList.add('on'); $('qrBox').querySelector('h2').focus();
+  $('qrBox').showModal(); $('qrBox').querySelector('h2').focus();
 }
-function hideQR() { if (!$('qrBox').classList.contains('on')) return; $('qrBox').classList.remove('on'); document.querySelector('[onclick="showQR()"]').focus(); }
+function hideQR() {  // the dialog puts focus back on the phone button
+  const d = $('qrBox'); if (!d.open || d.classList.contains('out')) return;
+  d.classList.add('out'); setTimeout(() => { d.close(); d.classList.remove('out'); }, 150);
+}
+$('qrBox').oncancel = e => { e.preventDefault(); hideQR(); };  // Escape fades out too
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !document.querySelector('dialog[open]')) { hideQR(); askOpen(false); } });
 // Mac-style shortcuts (Ctrl on Windows/Linux): ⌘Z undoes the last look, ⌘1-5 switch pages, ⌘, opens Settings. Text fields keep their own ⌘Z.
 document.addEventListener('keydown', e => {
