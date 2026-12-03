@@ -10,6 +10,7 @@ final class App: NSObject, NSApplicationDelegate, WKUIDelegate {
         let item = NSMenuItem()
         menu.addItem(item)
         let appMenu = NSMenu()
+        appMenu.addItem(withTitle: "Hide Govee Lights", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         appMenu.addItem(withTitle: "Quit Govee Lights", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         item.submenu = appMenu
         let editItem = NSMenuItem()
@@ -24,6 +25,13 @@ final class App: NSObject, NSApplicationDelegate, WKUIDelegate {
         editMenu.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
         editMenu.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
         editItem.submenu = editMenu
+        let windowItem = NSMenuItem()
+        menu.addItem(windowItem)
+        let windowMenu = NSMenu(title: "Window")
+        windowMenu.addItem(withTitle: "Reload", action: #selector(WKWebView.reload(_:)), keyEquivalent: "r")
+        windowMenu.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        windowMenu.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        windowItem.submenu = windowMenu
         NSApp.mainMenu = menu
         web = WKWebView()
         web.uiDelegate = self

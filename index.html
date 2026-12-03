@@ -2042,6 +2042,14 @@ function showQR() {
 }
 function hideQR() { if (!$('qrBox').classList.contains('on')) return; $('qrBox').classList.remove('on'); document.querySelector('[onclick="showQR()"]').focus(); }
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !document.querySelector('dialog[open]')) { hideQR(); askOpen(false); } });
+// Mac-style shortcuts (Ctrl on Windows/Linux): ⌘Z undoes the last look, ⌘1-5 switch pages, ⌘, opens Settings. Text fields keep their own ⌘Z.
+document.addEventListener('keydown', e => {
+  if (!(e.metaKey || e.ctrlKey) || e.altKey || booting() || document.querySelector('dialog[open]')) return;
+  const typing = e.target.closest?.('input:not([type=range]):not([type=checkbox]), textarea, [contenteditable]');
+  const go = e.key === ',' ? 'settings' : /^[1-5]$/.test(e.key) && !e.shiftKey ? $('pages').children[e.key - 1].dataset.p : '';
+  if (go) { e.preventDefault(); $('pages').querySelector(`[data-p=${go}]`).click(); }
+  else if (e.key.toLowerCase() === 'z' && !e.shiftKey && !typing) { e.preventDefault(); if (!$('undo').disabled) undo(); }
+});
 // release notes: headings, bullets, bold, code and http links; anything else stays plain text
 function md(text) {
   const out = document.createDocumentFragment(); let list = null;
@@ -2076,9 +2084,11 @@ function showUpdate(step) {
     for (const [id, steps] of Object.entries(UPD_PARTS)) $(id).toggleAttribute('hidden', !steps.includes(step));  // svg has no .hidden
     $('updTitle').textContent = {available: 'Update available', downloading: 'Downloading update', installing: 'Installing…', error: 'Update failed', done: 'Updated'}[step];
     $('updDismiss').textContent = step === 'done' ? 'Done' : 'Dismiss';
+    for (const id of ['updTitle', 'updVer', 'updLine']) $(id).animate?.([{opacity: 0}, {opacity: 1}], {duration: 200, easing: 'ease-out'});  // steps change softly
   }
   if (step === 'available') {
-    $('updVer').replaceChildren(versionName(u) + ' → ', Object.assign(document.createElement('b'), {textContent: a.version}));
+    // a release re-made under the same name is a new build of it
+    $('updVer').replaceChildren(versionName(u) === a.version ? 'New build of ' : versionName(u) + ' → ', Object.assign(document.createElement('b'), {textContent: a.version}));
     const notes = a.notes.replace(/^\s*#+\s*what[’']?s (new|changed)\s*(\n|$)/i, '');  // the card already says it
     if (updNotes !== notes) { updNotes = notes; $('updNotes').replaceChildren(md(notes)); $('updNotes').scrollTop = 0; }
     $('updNotes').hidden = !notes.trim();
@@ -2137,7 +2147,7 @@ async function refresh(quick) {  // quick = only the bulbs; the rest of the page
   try { state = await (await fetch('/api/state?light=' + encodeURIComponent(light || 'all'))).json(); draw(); bootStep('state'); }
   catch (e) { newSince = 0; downSince ||= Date.now();
     // a restart is back in a few seconds (an update restarts twice on a Mac): keep quiet until it is clearly gone
-    if (updStep === 'installing') { $('updTitle').textContent = 'Restarting…'; $('updLine').textContent = 'Almost done. The app comes back by itself.'; }
+    if (updStep === 'installing' && $('updTitle').textContent !== 'Restarting…') { $('updTitle').animate?.([{opacity: 0}, {opacity: 1}], 200); $('updTitle').textContent = 'Restarting…'; $('updLine').textContent = 'Almost done. The app comes back by itself.'; }
     if (Date.now() - downSince < (updStep === 'installing' || restarting ? 30000 : 5000)) return;
     disconnected = true; bootEnd('Can’t reach the app'); alertUI('Can’t reach the app. Check this computer is awake and on the same Wi-Fi.', false); return; }
   downSince = 0;
@@ -2170,7 +2180,7 @@ async function refresh(quick) {  // quick = only the bulbs; the rest of the page
 let polls = 0, listsAt = 0;
 async function poll() {
   try {  // one bad draw must not stop the page from updating
-    await refresh(++polls % 4 > 0);
+    await refresh(polls++ % 4 > 0);  // the first poll is a full one, so the launch bar never waits
     if (!document.hidden && performance.now() - listsAt > 5000) { listsAt = performance.now(); refreshLists(); }
   } catch (e) { console.error(e); }
   setTimeout(poll, document.hidden ? 2000 : 40);
