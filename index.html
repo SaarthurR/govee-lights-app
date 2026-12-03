@@ -137,7 +137,7 @@
   :is(#timerSheet, #askSheet, #updateSheet, #qrBox)::backdrop { background:rgba(0,0,0,.35); }
   [data-theme=dark] :is(#timerSheet, #askSheet, #updateSheet, #qrBox)::backdrop { background:rgba(0,0,0,.55); }
   :is(#timerSheet, #askSheet, #updateSheet, #qrBox) .card { margin:0; box-shadow:var(--shadow-pop); }
-  :is(#timerSheet, #askSheet, #updateSheet, #qrBox)[open] .card { animation:rise 250ms var(--ease-out) both; }
+  :is(#timerSheet, #askSheet, #updateSheet, #qrBox)[open] { animation:rise 250ms var(--ease-out) both; }  /* move the popup, not the card inside it: a card sliding inside the popup made a scrollbar flash */
   :is(#timerSheet, #askSheet, #updateSheet, #qrBox)[open]::backdrop { animation:fade 200ms var(--ease-out) both; }
   :is(#timerSheet, #askSheet, #updateSheet, #qrBox), :is(#timerSheet, #askSheet, #updateSheet, #qrBox)::backdrop { transition:opacity 150ms var(--ease-out), display 150ms allow-discrete, overlay 150ms allow-discrete; }
   :is(#timerSheet, #askSheet, #updateSheet, #qrBox):not([open]), :is(#timerSheet, #askSheet, #updateSheet, #qrBox):not([open])::backdrop { opacity:0; }
@@ -475,7 +475,6 @@
   #themeBtn { width:44px; min-height:44px; padding:0; margin-right:-12px; margin-left:-4px; }  /* same 8px gap as the light buttons */
   :is(#themeBtn, #phoneBtn) .i { width:20px; height:20px; margin:0; }
   #phoneBtn { width:44px; padding:0; }
-  #qrBox { overflow:hidden; }  /* its rise animation made a scrollbar flash on the right */
   #tabs button.dim { color:color-mix(in srgb, var(--ink) 30%, transparent); }  /* a light that is off: its name fades well back */
   #tabs button { transition:color 200ms var(--ease-out); }
   [data-theme=dark] #themeBtn .moon, [data-theme=light] #themeBtn .sun { display:none; }
