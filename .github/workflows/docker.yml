@@ -2,8 +2,15 @@ name: docker
 on:
   push:
     branches: [main]
+    # release tags only (v0.1.4, v1.0.0), not works-* or -rc tags
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
   pull_request:
   workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to (re)build, e.g. v0.1.4. Empty builds the branch.'
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -13,7 +20,20 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
+      - name: Check tag input
+        if: inputs.tag != ''
+        env:
+          TAG: ${{ inputs.tag }}
+        run: '[[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Not a release tag: $TAG"; exit 1; }'
+
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.tag }}
+
+      - id: rev
+        run: |
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "short=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_OUTPUT"
 
       - uses: docker/setup-qemu-action@v3
       - uses: docker/setup-buildx-action@v3
@@ -29,9 +49,13 @@ jobs:
         uses: docker/metadata-action@v5
         with:
           images: ghcr.io/${{ github.repository }}
+          # v0.1.4 -> 0.1.4, 0.1, 0 (v1.2.3 -> 1.2.3, 1.2, 1); latest stays the tip of main
           tags: |
-            type=raw,value=latest,enable={{is_default_branch}}
-            type=sha,prefix=sha-
+            type=raw,value=latest,enable=${{ github.ref_name == github.event.repository.default_branch && inputs.tag == '' }}
+            type=semver,pattern={{version}},value=${{ inputs.tag }}
+            type=semver,pattern={{major}}.{{minor}},value=${{ inputs.tag }}
+            type=semver,pattern={{major}},value=${{ inputs.tag }}
+            type=raw,value=sha-${{ steps.rev.outputs.short }}
 
       - uses: docker/build-push-action@v6
         with:
@@ -41,6 +65,6 @@ jobs:
           push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          build-args: GOVEE_VERSION=${{ github.sha }}
+          build-args: GOVEE_VERSION=${{ steps.rev.outputs.sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
