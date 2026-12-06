@@ -122,6 +122,10 @@ After playing a saved theme, brightness, speed and amount auto-save when you rel
 
 Color controls use locally bundled dnd kit and vanilla-colorful; no CDN or Node.js is needed to run the app. To rebuild `vendor/color-controls.js`, run `npm ci --prefix ui && npm run --prefix ui build`. Sources and pinned versions are in `ui/`; third-party licenses are in `licenses/`.
 
+## Support
+
+The app is free. If it lights up your home, you can [buy me a coffee](https://ko-fi.com/saarthr).
+
 ## License
 
 MIT, see [LICENSE](LICENSE). Not affiliated with Govee. Govee is a trademark of its owner.

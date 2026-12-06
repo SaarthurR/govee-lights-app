@@ -239,6 +239,9 @@
   .foot { margin:28px 0 0; text-align:center; font-size:13px; color:var(--mute); }
   .foot a { color:var(--ink); font-weight:500; font-size:14px; text-underline-offset:3px; }
   .foot small { display:block; margin-top:4px; text-wrap:pretty; }
+  .foot .tip { margin-top:10px; font-size:15px; }
+  .foot .tip a { color:var(--ink); font-size:inherit; font-weight:500; }
+  .foot .tip a:hover { color:var(--ink); }
   .fav { margin:2px 0 0 -8px; }
   .fav[aria-pressed=true] .i { fill:currentColor; }
   .i { width:20px; height:20px; flex:none; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
@@ -827,7 +830,7 @@
     <label class="setrow" for="themePick"><span>Appearance</span><select class="field" id="themePick" onchange="setTheme(this.value)"><option value="system">Match system</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
   </div>
   </section>
-  <footer class="foot"><a id="feedback" href="https://github.com/SaarthurR/govee-lights-app/issues/new?labels=feedback" target="_blank" rel="noopener noreferrer">Report a problem</a><small>Opens a GitHub issue with your app version and light models. Needs a free GitHub account.</small></footer>
+  <footer class="foot"><a id="feedback" href="https://github.com/SaarthurR/govee-lights-app/issues/new?labels=feedback" target="_blank" rel="noopener noreferrer">Report a problem</a><small class="tip">Free and open source. Like it? <a href="https://ko-fi.com/saarthr" target="_blank" rel="noopener noreferrer">☕ Buy me a coffee</a></small></footer>
   </div>
   <dialog id="askSheet" aria-labelledby="sheetTitle"><div class="card">
     <h2 id="sheetTitle" style="white-space:pre-line"></h2>
