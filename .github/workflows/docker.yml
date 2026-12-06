@@ -49,12 +49,13 @@ jobs:
         uses: docker/metadata-action@v5
         with:
           images: ghcr.io/${{ github.repository }}
-          # v0.1.4 -> 0.1.4, 0.1, 0 (v1.2.3 -> 1.2.3, 1.2, 1); latest stays the tip of main
+          # v0.1.4 -> 0.1.4, 0.1 (v1.2.3 -> 1.2.3, 1.2, 1); latest stays the tip of main
           tags: |
             type=raw,value=latest,enable=${{ github.ref_name == github.event.repository.default_branch && inputs.tag == '' }}
             type=semver,pattern={{version}},value=${{ inputs.tag }}
             type=semver,pattern={{major}}.{{minor}},value=${{ inputs.tag }}
-            type=semver,pattern={{major}},value=${{ inputs.tag }}
+            # no bare major tag while on 0.x (0.x may break anything)
+            type=semver,pattern={{major}},value=${{ inputs.tag }},enable=${{ !startsWith(inputs.tag || github.ref_name, 'v0.') }}
             type=raw,value=sha-${{ steps.rev.outputs.short }}
 
       - uses: docker/build-push-action@v6
