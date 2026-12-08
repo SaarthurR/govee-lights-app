@@ -801,9 +801,7 @@ def push(key, p, remember=True, *, persist=True):
         return play_scene([key], p["scene"], remember=remember, persist=persist)
     if st[key]["effect"] == "scene" and not any(k in p for k in ("effect", "colors", "bulbs", "animation")):
         try:
-            for field, cmd in (("on", "turn"), ("brightness", "brightness")):
-                if field in p:
-                    send(key, cmd, {"value": max(1, int(p[field])) if field == "brightness" else int(p[field])})
+            power(key, p)
         except OSError as e:
             p["error"] = f"send: {e}"
         st[key].update(p)
@@ -824,10 +822,7 @@ def push(key, p, remember=True, *, persist=True):
             k = p.get("kelvin", st[key]["kelvin"]) if white else 0
             c = kelvin_rgb(k) if white else dim([(p.get("colors") or st[key]["colors"])[0]], p.get("brightness", st[key]["brightness"]))[0]
             send(key, "colorwc", {"color": dict(zip(("r", "g", "b"), c)), "colorTemInKelvin": k})
-        if "on" in p:
-            send(key, "turn", {"value": 1 if p["on"] else 0})
-        if "brightness" in p:
-            send(key, "brightness", {"value": max(1, int(p["brightness"]))})  # the light's lowest step; extra dim goes on in the colors
+        power(key, p)
     except OSError as e:
         failed = f"send: {e}"
     with lock:
@@ -847,6 +842,14 @@ def push(key, p, remember=True, *, persist=True):
         else:
             arm(key)
     return added
+
+
+def power(key, p):
+    """Power, then brightness only if the light ends up on: a brightness command turns an off light on (H805D, Dec 8)."""
+    if "on" in p:
+        send(key, "turn", {"value": 1 if p["on"] else 0})
+    if p.get("on", st[key]["on"]) and ("on" in p or "brightness" in p):  # turning on also restores our brightness
+        send(key, "brightness", {"value": max(1, int(p.get("brightness", st[key]["brightness"])))})  # the light's lowest step; extra dim goes on in the colors
 
 
 def arm(key):

@@ -36,6 +36,15 @@ class Rest(unittest.TestCase):
             call("solid", "colorwc", {"color": {"r": 0, "g": 160, "b": 40}, "colorTemInKelvin": 0}),
             call("off", "turn", {"value": 0})])  # white and the one-color bulb already hold their look
 
+    def test_wake_and_reconnect_never_turn_an_off_light_on(self):
+        with patch.object(app, "send") as send:
+            app.reconnect("off")  # wake() and reconnect_tick both do this
+            app.push("off", {"brightness": 30})
+        self.assertEqual(send.call_args_list, [call("off", "turn", {"value": 0})])  # a brightness command turns an off H805D on
+        with patch.object(app, "send") as send:
+            app.push("off", {"on": True})
+        self.assertEqual(send.call_args_list[:2], [call("off", "turn", {"value": 1}), call("off", "brightness", {"value": 30})])
+
     def test_no_status_checks_or_retries_while_resting(self):
         app.rest()
         app.st["on"]["error"] = "no answer"
