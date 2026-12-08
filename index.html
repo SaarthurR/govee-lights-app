@@ -2295,7 +2295,7 @@ async function checkUpdates() {
 }
 function drawUpdate() {
   const u = state.update || {}, stage = u.progress?.stage;
-  $('appVersion').textContent = versionName(u);
+  $('appVersion').textContent = [...new Set([versionName(u), (u.version || '').slice(0, 7)])].filter(Boolean).join(' · ');  // v0.1.5 · 7d75b5f
   const from = kept('updatingFrom');
   if (booting()) return;  // popups wait for the launch bar to finish
   if (from && u.version && from !== u.version) { keep('updatingFrom'); updating = false; return showUpdate('done'); }
