@@ -382,7 +382,9 @@ class FixChecks(unittest.TestCase):
             context = json.loads(app.ask_prompt(["a"], "dim"))
             self.assertEqual(set(context["themes"]), {"One", "Two"})
             with patch.object(app, "save"):
-                app.save_theme("Three", dict(effect="solid"))
+                app.save_theme("Three", dict(effect="twinkle"))
+                with self.assertRaisesRegex(ValueError, "already saved as “One”"):
+                    app.save_theme("Four", dict(effect="solid"))
 
     def test_batch_saves_once_including_undo_and_theme(self):
         with patch.object(app, "save", wraps=app.save) as save:

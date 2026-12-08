@@ -362,6 +362,9 @@
   .tile.on { border-color:var(--ink); box-shadow:inset 0 0 0 1px var(--ink); }
   .tile canvas { width:100%; height:26px; display:block; border-radius:6px; background:#141414; margin-bottom:8px; }
   .tile span { font-size:14px; font-weight:500; }
+  .tile.add { border-style:dashed; color:var(--mute); }
+  .tile.add i { display:grid; place-items:center; height:26px; margin-bottom:8px; }
+  .tile.add:hover { color:var(--ink); }
   .group-title { font-size:15px; font-weight:600; color:var(--ink); margin:0 0 8px; }
   .group + .group { margin-top:24px; }
   #sceneFavs h3, #sceneCategories h3 { font-size:15px; font-weight:600; margin:24px 0 8px; }
@@ -1003,7 +1006,7 @@ function tile(box, name, frames, onclick) {
   const b = document.createElement('button'); b.className = 'tile';
   const cv = document.createElement('canvas'); cv.width = 240; cv.height = 26;
   const s = document.createElement('span'); s.textContent = name;
-  b.append(cv, s); b.onclick = onclick; box.appendChild(b);
+  b.append(cv, s); b.onclick = async e => { pressed = b; markLooks(); try { await onclick(e); } finally { if (pressed === b) pressed = null; markLooks(); } }; box.appendChild(b);
   clips.push({cv, frames}); return b;
 }
 function animate() {
@@ -1030,16 +1033,18 @@ async function loadPreviews() {
       items.forEach(([name, s, frames]) => { const b = tile(g.lastChild, name, frames, () => playLook(name, s)); b.dataset.look = JSON.stringify(s); });
     });
     Object.entries(p.effects).forEach(([e, frames]) => { const b = tile($('effects'), NAMES[e] || e, frames, () => set({effect:e, on:true}, `${NAMES[e] || e} on ${where()}`)); b.dataset.e = e; });
+    const add = Object.assign(document.createElement('button'), {className: 'tile add', id: 'newFx', hidden: $('askCard').hidden, onclick: newEffect});
+    add.innerHTML = '<i aria-hidden="true"><svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></i><span>New effect</span>'; $('effects').appendChild(add);
     await loadThemes(); animate(); syncControls(); drawTimers();
     bootStep('themes');
   } catch (e) { setTimeout(loadPreviews, 2000); }
 }
-let themesKey = '', savedThemes = {}, selectedThemes = {};
+let themesKey = '', savedThemes = {}, selectedThemes = {}, playedLook = {};  // playedLook: the tile name last played per tab
 async function playLook(name, settings, saved = false) {
   if (saved && !savedThemes[name]) return toast('That theme no longer exists. Pick another theme.', true);
   const keys = light === 'all' ? ids() : [light];
   const result = await set({...(saved ? savedThemes[name] : settings), on:true}, `${name} on ${where()}`);
-  if (result?.ok) { keys.forEach(k => selectedThemes[k] = saved ? name : null); themeSaveUI(); }
+  if (result?.ok) { playedLook[light] = name; keys.forEach(k => selectedThemes[k] = saved ? name : null); themeSaveUI(); }
 }
 function themeSaveUI() {
   const keys = light === 'all' ? ids() : [light];
@@ -1681,8 +1686,7 @@ function syncControls() {
   if (lost.length) alertUI(`Can’t reach ${and(lost)}.`, 'Reconnect');
   else if (down.length) alertUI('Reconnecting', '', true);  // the dots say "…"; the server keeps trying for ~11 min
   else alertUI(s.paused && !['scene', 'white'].includes(s.effect) ? 'Changed in another app.' : '', 'Resume');
-  document.querySelectorAll('#effects .tile').forEach(b => b.classList.toggle('on', b.dataset.e === s.effect));
-  document.querySelectorAll('#groups .tile, #mythemes .tile').forEach(b => { const p = JSON.parse(b.dataset.look); b.classList.toggle('on', Object.keys(p).every(k => same(p[k], s[k]))); });
+  markLooks();
   markOnlightScene();
   $('amountLabel').textContent = AMOUNT[s.effect] || 'Amount';
   $('speed').disabled = NO_SPEED.includes(s.effect); $('amount').disabled = !AMOUNT[s.effect];
@@ -1790,6 +1794,20 @@ showPage(['themes', 'scenes', 'schedule', 'settings'].includes(savedPage) ? save
 function chatViewport() {
   $('askCard').style.setProperty('--chat-height', (window.visualViewport?.height || innerHeight) + 'px');
   $('askCard').style.setProperty('--chat-top', (window.visualViewport?.offsetTop || 0) + 'px');
+}
+// the tapped tile shows its ring at once (not after the light answers); two tiles with the same look: only the one picked
+let pressed = null;
+function markLooks() {
+  const s = state?.lights[lead()]; if (!s) return;
+  const fx = document.querySelectorAll('#effects .tile[data-e]'), looks = [...document.querySelectorAll('#groups .tile, #mythemes .tile')];
+  if (pressed && [...fx].includes(pressed)) return fx.forEach(b => b.classList.toggle('on', b === pressed));
+  fx.forEach(b => b.classList.toggle('on', b.dataset.e === s.effect));
+  const match = pressed && looks.includes(pressed) ? [pressed] : looks.filter(b => { const p = JSON.parse(b.dataset.look); return Object.keys(p).every(k => same(p[k], s[k])); });
+  const one = match.find(b => b.textContent === playedLook[light]) || match[0];
+  looks.forEach(b => b.classList.toggle('on', b === one));
+}
+function newEffect() {  // effects are built in; a new one is a look Claude makes, kept with Save as theme
+  $('askText').placeholder = 'Describe an effect: slow purple waves with gold sparkles…'; $('askText').focus();
 }
 function askOpen(on) {
   if (!on) $('askText').blur();
@@ -2093,7 +2111,7 @@ async function ask(text, mine) {  // mine = its bubble, already shown dimmed whi
   const j = await post('/api/ask', {text, id}, null);
   if (asking !== id) return;  // stopped: the bubble already says so and the server applied nothing
   asking = false; b.classList.remove('busy');
-  if (j && j.say) { b.textContent = j.say; if (j.changed) actions(b); goChips(b, j.made); if (j.options?.length) optionCards(j.options); chatKey = JSON.stringify(j.turns); expireIn(j.expires_in); loadThemes(); loadSchedule(); }  // chatKey: the 5 s chat poll must not redraw and drop the cards
+  if (j && j.say) { b.textContent = j.say; if (j.changed) actions(b); goChips(b, j.made); if (j.ring?.length) { $('mythemes').pending = [...($('mythemes').pending || []), ...j.ring]; requestAnimationFrame(ringPending); } if (j.options?.length) optionCards(j.options); chatKey = JSON.stringify(j.turns); expireIn(j.expires_in); loadThemes(); loadSchedule(); }  // chatKey: the 5 s chat poll must not redraw and drop the cards
   else { b.textContent = (j && j.error) || 'Could not reach Claude.'; b.classList.add('err'); if (!queued.length && !$('askText').value) $('askText').value = text; }
   $('log').scrollTop = $('log').scrollHeight;
   const next = queued.shift(); next ? ask(...next) : askMode();
@@ -2330,7 +2348,7 @@ async function refresh(quick) {  // quick = only the bulbs; the rest of the page
   $('tryUntested').checked = $('wUntested').checked = !!state.untested; $('wDim').checked = !!state.extra_dim;
   $('wUntestedRow').hidden = !Object.values(state.lights || {}).some(l => l.untested);
   $('pingOn').checked = state.ping !== false; $('extraDim').checked = !!state.extra_dim; $('bright').min = state.extra_dim ? -10 : 1; $('bright').classList.toggle('extra', !!state.extra_dim);
-  $('askCard').hidden = $('themesAsk').hidden = !(state.claude && state.ask);
+  $('askCard').hidden = $('themesAsk').hidden = !(state.claude && state.ask); if ($('newFx')) $('newFx').hidden = $('askCard').hidden;
   $('askUse').hidden = !state.claude; $('askUse').checked = !!state.ask; $('askGet').hidden = state.claude;
   $('noLights').hidden = ids().length > 0;
   $('liveCard').hidden = $('colorCard').hidden = $('fxCard').hidden = !ids().length;  // no light to send them to

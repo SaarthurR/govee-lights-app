@@ -65,7 +65,10 @@ class AskChecks(unittest.TestCase):
         self.assertEqual(frame, frame[::-1])
         self.assertNotEqual(frame, app.render(app.st[a], 2.3))
         self.assertTrue(app.clip(app.themes["Ocean night"]))  # a theme gets a preview
-        self.ask([dict(type="save_theme", target=a, name="Later"), dict(type="rename_theme", name="Ocean night", new="Ocean")])
+        say, _ = app.apply_answer({"say": "Saved.", "actions": [dict(type="save_theme", target=a, name="Copy")]}, [a])
+        self.assertNotIn("Copy", app.themes)  # same look as Ocean night: no second tile that lights up with it
+        self.assertIn("“Ocean night” already has this look", say)
+        self.ask([dict(type="save_theme", name="Later", settings=dict(effect="fire")), dict(type="rename_theme", name="Ocean night", new="Ocean")])
         self.assertEqual(list(app.themes), ["Ocean", "Later"])  # a renamed theme keeps its place
         self.ask([dict(type="delete_theme", name="Ocean"), dict(type="delete_theme", name="Later")])
         self.assertFalse(app.themes)

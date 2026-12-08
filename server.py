@@ -1750,11 +1750,21 @@ def theme_list():
     return [[n, p, clip(p)] for n, p in items]
 
 
+LOOK = ("effect", "colors", "speed", "amount", "bulbs", "animation", "scene", "kelvin")
+
+
+def twin(name, p, pool):
+    """Another saved theme with the same look (brightness aside): both tiles would light up as playing."""
+    return next((n for n, t in pool.items() if n != name and all(t.get(k) == p.get(k) for k in LOOK)), None)
+
+
 def save_theme(name, p, *, persist=True):
     name = " ".join(str(name).split())[:40]
     if not name:
         raise ValueError("Give the theme a name.")
     with lock:
+        if same := twin(name, clean(dict(p)), themes):
+            raise ValueError(f"This look is already saved as “{same}”.")
         if name not in themes and len(themes) >= MAX_THEMES:
             raise ValueError(f"You can keep up to {MAX_THEMES} themes. Delete one first.")
         previous = themes.get(name)
@@ -1791,7 +1801,7 @@ Actions:
 {"type":"set","settings":{}} optional fields: on bool, brightness 1-100 (0-1 = extra dim, below the light's lowest step; only when context extra_dim is true, else turn it on first with extra_dim), effect, colors 1-6 RGB integer triples 0-255, speed .05-5, amount .05-1, bulbs light's slot count RGBs (a shorter list repeats along the light) or null, animation or null. Effects: wave, smoothwave (slow), shimmer, twinkle, comet, fire, aurora, solid, pattern, chase (color blocks moving along; amount sets bulbs per color: under .17 = 1, .3 = 2, .5 = 4), march (colors in order, one per bulb, stepping along), breathe, rainbow, paint, custom. effect white + kelvin 2000-9000 (2700 warm, 4000 neutral, 6500 cool) = the light's real white LEDs, still, any light; use it for warm/cool/true white. razer=false supports only power, brightness, one solid color, white and timers.
 custom animation={"frames":[{"pattern":[RGB,...],"duration":seconds,"fade":0..1}],"shift":integer,"motion":"forward|center|outward","block":integer}. 1-16 frames, 1..bulbs colors/pattern repeated, duration 1/12..60s, fade at end toward next shifted frame; shift -bulbs..bulbs each frame; block 1..bulbs per color. Loop; speed multiplies playback, so send speed 1 with a new custom animation. Prefer short custom patterns for new effects. Slow police: red/blue pattern, block half bulbs, shift half bulbs, duration 2. center moves inward.
 {"type":"paint","indices":[0,1],"color":[r,g,b]} zero based: user-visible bulb 1 is index 0. Use paint for one bulb; leave all other bulbs/lights unchanged. Use supplied light ids/names and per-light capabilities; never assume two lights or group neighboring bulbs.
-{"type":"save_theme","name":"name","settings":{}} creates from DEFAULT + settings without a light; omit settings to save target's resulting look (one look required). {"type":"apply_theme","name":"theme or preset"} restores saved settings including brightness; presets keep brightness. {"type":"rename_theme","name":"old","new":"new"}, {"type":"delete_theme","name":"name"}.
+{"type":"save_theme","name":"name","settings":{}} creates from DEFAULT + settings without a light; omit settings to save target's resulting look (one look required). Never save a look a theme already has (brightness aside): apply_theme that one. {"type":"apply_theme","name":"theme or preset"} restores saved settings including brightness; presets keep brightness. {"type":"rename_theme","name":"old","new":"new"}, {"type":"delete_theme","name":"name"}.
 {"type":"schedule","schedule":{"add":[{"time":"HH:MM|sunset|sunset-20","action":"on|off","days":[5,6],"theme":"name","enabled":true}],"edit":[{"id":"id","enabled":false}],"delete":["id"],"use":true}} optional keys; edit=id+changes. Mon=0..Sun=6, default daily; sunset offset +/-120min, requires location to run. theme/preset on timers only; omit=last look. fade:true = on rises from 1% over 15 min, off dims over 15 min then turns off (sunrise/sleep). Max 10 timers/light. use=master switch: no timer runs while false; set true whenever the user wants timers on or running, else keep. Never changes lights now. Midnight off ends the preceding on-night; use same days as on.
 {"type":"location","lat":number,"lon":number} only user-provided coordinates; ask if unknown. {"type":"rename_light","name":"name"}, {"type":"undo"}, {"type":"flash"}, {"type":"reconnect"}, {"type":"forget_light"}, {"type":"scan"}, {"type":"save_lights","lights":[{"id":"discovered id","name":"name"}]}. Setup/network/account actions must be alone; scan then let user choose discovered lights.
 {"type":"govee_refresh"}, {"type":"govee_disconnect"}, {"type":"govee_scenes"}, {"type":"ask_use","use":false}, {"type":"extra_dim","use":true} (Settings switch; off puts lights under 1% back at 1%), {"type":"clear_chat"}. Enter account keys in page; browser location/QR/preview/help are page controls. Keep brightness for other edits unless asked. Names max 30 light/40 theme. Chat expires in 5 min.
@@ -2102,7 +2112,11 @@ def _apply_answer(answer, keys):
             if kind == "save_theme":
                 if "settings" not in a and any(looks[k] != looks[targets[0]] for k in targets):
                     raise ValueError("Pick one light to save its look.")
-                saved[name] = {k: v for k, v in (settings if "settings" in a else looks[targets[0]]).items() if k != "on"}
+                new = {k: v for k, v in (settings if "settings" in a else looks[targets[0]]).items() if k != "on"}
+                if same := twin(name, new, saved):  # point to the one we have instead of a second tile with the same look
+                    answer.setdefault("twins", []).append(same)
+                    continue
+                saved[name] = new
                 value = (name, saved[name])
             elif kind in ("rename_theme", "delete_theme"):
                 if name not in saved:
@@ -2151,7 +2165,8 @@ def _apply_answer(answer, keys):
     finally:
         if plan:
             save()
-    return answer["say"][:300], changed and any(st[k]["history"] != h for k, h in before_histories.items())
+    note = "".join(f" “{n}” already has this look, so I didn’t save a copy." for n in dict.fromkeys(answer.get("twins", [])))
+    return answer["say"][:300 - len(note)] + note, changed and any(st[k]["history"] != h for k, h in before_histories.items())
 
 
 PREVIEWS = None
@@ -2385,7 +2400,7 @@ class H(BaseHTTPRequestHandler):
                     chat["turns"] = (chat["turns"] + [[text[:500], say, changed] + ([[[n, o] for n, o, _ in options]] if options else [])])[-CHAT_TURNS:]
                     chat["at"] = time.time()
                 made = sorted({{"save_theme": "themes", "rename_theme": "themes", "schedule": "schedule"}.get(a.get("type")) for a in answer["actions"]} - {None})
-                return self.reply(200, {"say": say, "changed": changed, "options": options, "made": made} | chat_view())
+                return self.reply(200, {"say": say, "changed": changed, "options": options, "made": made, "ring": answer.get("twins", [])} | chat_view())
             keys = list(lights) if body.get("light") == "all" else [body.get("light")]
             if not keys or any(k not in st for k in keys):
                 return self.reply(400, {"error": "That light was removed. Reload the page." if lights else "Set up a light first."})
