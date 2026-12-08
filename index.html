@@ -416,6 +416,7 @@
   .dots span.on { width:18px; background:var(--ink); }
   .wtitle, #setup.welcome .card h2 { font-size:40px; font-weight:700; letter-spacing:-.03em; line-height:1.1; text-transform:none; color:var(--ink); margin:0 0 12px; }
   .wline, #setup.welcome .setup-intro { font-size:18px; color:var(--mute); margin:0; text-wrap:pretty; }
+  .wline + .wline { margin-top:14px; }
   #setup.welcome .setup-intro { margin-bottom:24px; }
   .wgo { width:100%; margin-top:36px; }
   .wextras { margin-top:24px; }
@@ -653,7 +654,8 @@
   </div>
   <div class="wstep" data-step="feedback">
     <h1 class="wtitle">This app is new</h1>
-    <p class="wline">It may have bugs. If something goes wrong, tap <b>Report a problem</b> at the bottom of any page. It opens a GitHub issue with your app version and light models, never your names or addresses.</p>
+    <p class="wline"><b>Found a bug?</b> It may have some. Tap <b>Report a problem</b> at the bottom of any page. It opens a GitHub issue with your app version and light models, never your names or addresses.</p>
+    <p class="wline"><b>Missing a feature?</b> Tap <b>Report a problem</b> too and say what you want. Most likely I can add it.</p>
     <button class="btn dark wgo" onclick="step(1)">Got it</button>
   </div>
   <div class="wstep" data-step="done">
