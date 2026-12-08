@@ -1680,27 +1680,11 @@ custom animation={"frames":[{"pattern":[RGB,...],"duration":seconds,"fade":0..1}
 {"type":"save_theme","name":"name","settings":{}} creates from DEFAULT + settings without a light; omit settings to save target's resulting look (one look required). {"type":"apply_theme","name":"theme or preset"} restores saved settings including brightness; presets keep brightness. {"type":"rename_theme","name":"old","new":"new"}, {"type":"delete_theme","name":"name"}.
 {"type":"schedule","schedule":{"add":[{"time":"HH:MM|sunset|sunset-20","action":"on|off","days":[5,6],"theme":"name","enabled":true}],"edit":[{"id":"id","enabled":false}],"delete":["id"],"use":true}} optional keys; edit=id+changes. Mon=0..Sun=6, default daily; sunset offset +/-120min, requires location to run. theme/preset on timers only; omit=last look. fade:true = on rises from 1% over 15 min, off dims over 15 min then turns off (sunrise/sleep). Max 10 timers/light. use=master switch: no timer runs while false; set true whenever the user wants timers on or running, else keep. Never changes lights now. Midnight off ends the preceding on-night; use same days as on.
 {"type":"location","lat":number,"lon":number} only user-provided coordinates; ask if unknown. {"type":"rename_light","name":"name"}, {"type":"undo"}, {"type":"flash"}, {"type":"reconnect"}, {"type":"forget_light"}, {"type":"scan"}, {"type":"save_lights","lights":[{"id":"discovered id","name":"name"}]}. Setup/network/account actions must be alone; scan then let user choose discovered lights.
-{"type":"govee_refresh"}, {"type":"govee_disconnect"}, {"type":"govee_scenes"}, {"type":"ask_use","use":false}, {"type":"extra_dim","use":true} (Settings switch; off puts lights under 1% back at 1%), {"type":"clear_chat"}. Enter account keys in page; browser location/QR/preview/help are page controls. Keep brightness for other edits unless asked. Names max 30 light/40 theme. Chat expires in 5 min."""
+{"type":"govee_refresh"}, {"type":"govee_disconnect"}, {"type":"govee_scenes"}, {"type":"ask_use","use":false}, {"type":"extra_dim","use":true} (Settings switch; off puts lights under 1% back at 1%), {"type":"clear_chat"}. Enter account keys in page; browser location/QR/preview/help are page controls. Keep brightness for other edits unless asked. Names max 30 light/40 theme. Chat expires in 5 min.
+Options: when the user asks for options, ideas, previews, choices or "a few" looks, reply with 2-4 "options":[{"name":"2-3 words","settings":{}}] and no actions; each a full distinct look (effect, colors, speed, amount; custom animation allowed; no on/brightness); say one short line. They preview and try them on the light themselves."""
 CHAT_TTL, CHAT_TURNS = 1200, 6
 chat = {"at": 0.0, "turns": []}  # short memory for follow-ups; forgotten after 20 quiet minutes so each ask stays cheap
-ASK_SCHEMA = json.dumps({
-    "type": "object", "required": ["say", "actions"], "additionalProperties": False,
-    "$defs": {
-        "rgb": {"type": "array", "minItems": 3, "maxItems": 3,
-                "items": {"type": "integer", "minimum": 0, "maximum": 255}},
-        "pattern": {"type": "array", "minItems": 1, "maxItems": N, "items": {"$ref": "#/$defs/rgb"}},
-    },
-    "properties": {
-        "say": {"type": "string"},
-        "actions": {"type": "array", "maxItems": 16, "items": {"type": "object", "required": ["type"], "properties": {
-            "type": {"type": "string", "enum": ["set", "paint", "save_theme", "apply_theme", "rename_theme",
-                "delete_theme", "schedule", "location", "rename_light", "undo", "flash", "reconnect", "forget_light",
-                "scan", "save_lights", "govee_refresh", "govee_disconnect", "govee_scenes", "ask_use", "extra_dim", "clear_chat"]},
-            "target": {"type": "string"},
-            "color": {"$ref": "#/$defs/rgb"},
-            "indices": {"type": "array", "minItems": 1, "maxItems": N,
-                        "items": {"type": "integer", "minimum": 0, "maximum": N - 1}},
-            "settings": {"type": "object", "additionalProperties": False, "properties": {
+SETTINGS = {"type": "object", "additionalProperties": False, "properties": {
                 "on": {"type": "boolean"},
                 "brightness": {"type": "number", "minimum": 0, "maximum": 100},
                 "speed": {"type": "number", "minimum": .05, "maximum": 5},
@@ -1719,7 +1703,27 @@ ASK_SCHEMA = json.dumps({
                             "duration": {"type": "number", "minimum": 1 / FPS, "maximum": 60},
                             "fade": {"type": "number", "minimum": 0, "maximum": 1}}}},
                 }}]},
-            }},
+            }}
+ASK_SCHEMA = json.dumps({
+    "type": "object", "required": ["say", "actions"], "additionalProperties": False,
+    "$defs": {
+        "rgb": {"type": "array", "minItems": 3, "maxItems": 3,
+                "items": {"type": "integer", "minimum": 0, "maximum": 255}},
+        "pattern": {"type": "array", "minItems": 1, "maxItems": N, "items": {"$ref": "#/$defs/rgb"}},
+    },
+    "properties": {
+        "say": {"type": "string"},
+        "options": {"type": "array", "maxItems": 4, "items": {"type": "object", "required": ["name", "settings"], "additionalProperties": False,
+                    "properties": {"name": {"type": "string", "maxLength": 40}, "settings": SETTINGS}}},
+        "actions": {"type": "array", "maxItems": 16, "items": {"type": "object", "required": ["type"], "properties": {
+            "type": {"type": "string", "enum": ["set", "paint", "save_theme", "apply_theme", "rename_theme",
+                "delete_theme", "schedule", "location", "rename_light", "undo", "flash", "reconnect", "forget_light",
+                "scan", "save_lights", "govee_refresh", "govee_disconnect", "govee_scenes", "ask_use", "extra_dim", "clear_chat"]},
+            "target": {"type": "string"},
+            "color": {"$ref": "#/$defs/rgb"},
+            "indices": {"type": "array", "minItems": 1, "maxItems": N,
+                        "items": {"type": "integer", "minimum": 0, "maximum": N - 1}},
+            "settings": SETTINGS,
         }}},
     },
 }, separators=(",", ":"))
@@ -1809,6 +1813,20 @@ def ask_claude(keys, text, aid=None):
         raise ValueError("Could not run Claude Code. Check it opens on this computer.")
     finally:
         ask_lock.release()
+
+
+def ask_options(raw):
+    """Option cards Claude suggested: [name, settings, preview frames]. A bad option is dropped, not the reply."""
+    out = []
+    for o in raw if isinstance(raw, list) else []:
+        try:
+            p = {k: v for k, v in clean(dict(o["settings"])).items() if k not in ("on", "brightness")}
+            if p.get("effect") in (None, "scene"):
+                continue
+            out.append([" ".join(str(o["name"]).split())[:40] or "Option", p, clip(p)])
+        except (ValueError, TypeError, KeyError):
+            continue
+    return out[:4]
 
 
 def apply_answer(answer, keys):
@@ -2159,6 +2177,8 @@ class H(BaseHTTPRequestHandler):
                 return self.reply(200, {"ok": True})
             if self.path == "/api/govee/scenes":
                 return self.reply(200, imported_scenes(body.get("light")))
+            if self.path == "/api/clip":  # one look's preview, e.g. an option card after its speed changes
+                return self.reply(200, {"frames": clip({k: v for k, v in clean(dict(body.get("settings") or {})).items() if k not in ("on", "brightness")})})
             if self.path == "/api/effect-previews":  # effect clips in the colors the user picked
                 p = clean({k: v for k, v in body.items() if k in ("colors", "speed", "amount")})
                 return self.reply(200, {e: clip(dict(p, effect=e)) for e in EFFECTS if e not in ("paint", "custom")})
@@ -2235,6 +2255,7 @@ class H(BaseHTTPRequestHandler):
                 text, aid = str(body.get("text", "")), str(body.get("id") or "") or None
                 try:
                     answer = ask_claude(keys, text, aid)
+                    options = ask_options(answer.pop("options", None) if isinstance(answer, dict) else None)
                     with ask_guard:  # a Stop that lands now still wins: nothing is applied
                         if aid in ask_stopped:
                             raise AskStopped
@@ -2248,9 +2269,11 @@ class H(BaseHTTPRequestHandler):
                     if k in st:
                         st[k]["said"] = say
                 if not any(a.get("type") == "clear_chat" for a in answer["actions"]):
-                    chat["turns"] = (chat["turns"] + [[text[:500], say, changed]])[-CHAT_TURNS:]
+                    # options ride along so Claude knows "the second one" next turn; the page only reads the first three
+                    chat["turns"] = (chat["turns"] + [[text[:500], say, changed] + ([[[n, o] for n, o, _ in options]] if options else [])])[-CHAT_TURNS:]
                     chat["at"] = time.time()
-                return self.reply(200, {"say": say, "changed": changed} | chat_view())
+                made = sorted({{"save_theme": "themes", "rename_theme": "themes", "schedule": "schedule"}.get(a.get("type")) for a in answer["actions"]} - {None})
+                return self.reply(200, {"say": say, "changed": changed, "options": options, "made": made} | chat_view())
             keys = list(lights) if body.get("light") == "all" else [body.get("light")]
             if not keys or any(k not in st for k in keys):
                 return self.reply(400, {"error": "That light was removed. Reload the page." if lights else "Set up a light first."})

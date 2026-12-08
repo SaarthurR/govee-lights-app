@@ -296,6 +296,40 @@
     66% { background-size:calc(100% / 3) 100%, calc(100% / 3) 100%, calc(100% / 3) 0; }
   }
   .acts { display:flex; gap:8px; margin:8px 0 0; flex-wrap:wrap; }
+  .chip.go { display:inline-flex; align-items:center; gap:4px; } .chip.go .i { width:15px; height:15px; transition:translate 200ms var(--ease-out); }
+  @media (hover:hover) { .chip.go:hover .i { translate:2px 0; } }
+  .opts { align-self:stretch; display:grid; grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); gap:8px; margin:4px 0; }
+  .opt { position:relative; display:grid; gap:10px; padding:8px 8px 12px; border:1px solid var(--line); background:var(--card); border-radius:var(--r-card); text-align:left; font:inherit; color:var(--ink); cursor:pointer;
+    animation:rise 360ms var(--ease-out) backwards; animation-delay:calc(var(--i) * 70ms); transition-property:scale, border-color, box-shadow, opacity; transition-duration:200ms; transition-timing-function:var(--ease-out); }
+  .opt canvas { width:100%; height:48px; display:block; border-radius:10px; background:#111; }
+  .opt-text { display:grid; gap:1px; padding:0 4px; }
+  .opt-text b { font-size:15px; font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .opt-text small { font-size:13px; color:var(--mute); }
+  .opt-live { position:absolute; top:14px; right:14px; display:flex; align-items:center; gap:5px; padding:2px 8px 2px 6px; border-radius:99px; background:rgba(0,0,0,.55); color:#fff; font-size:11px; font-weight:500; line-height:1.4; font-style:normal; opacity:0; scale:.9; transition:opacity 200ms var(--ease-out), scale 200ms var(--ease-out); -webkit-backdrop-filter:blur(6px); backdrop-filter:blur(6px); }
+  .opt-live::before { content:""; width:6px; height:6px; border-radius:50%; background:#4ade80; box-shadow:0 0 6px #4ade80; }
+  .opt.on { border-color:var(--ink); box-shadow:inset 0 0 0 1px var(--ink); }
+  .opt.on .opt-live { opacity:1; scale:1; }
+  .opt:active { scale:.98; }
+  .opts.kept .opt:not(.on) { opacity:.5; filter:saturate(.4); }
+  .optbar { grid-column:1 / -1; display:flex; align-items:center; gap:8px; flex-wrap:wrap; padding:4px 12px 12px; border-radius:var(--r-card); background:var(--soft); animation:rise 260ms var(--ease-out) backwards; }
+  .optbar .ctl { flex:1 0 100%; padding-right:8px; } .optbar .btn { flex:1; }
+  .optbar.kept { padding:4px 4px 4px 12px; } .optbar.kept .btn { flex:none; }
+  .optbar .kept-note { font-size:15px; color:var(--mute); padding:8px 0; } .optbar .kept-note b { color:var(--ink); font-weight:600; }
+  @keyframes rise { from { opacity:0; translate:0 6px; } }
+  /* new theme or timer: fades in, a bright ring runs once around its edge, then the whole ring glows and dims (border-beam idea, plain CSS) */
+  @property --beam { syntax:'<angle>'; inherits:false; initial-value:0deg; }
+  :root { --fresh:#ffa62b; } :root[data-theme=dark] { --fresh:#ffc266; }
+  .fresh { position:relative; animation:freshin 420ms var(--ease-out) backwards; border-radius:var(--r); }
+  .timer.fresh { border-radius:12px; }
+  .fresh::before, .fresh::after { content:""; position:absolute; inset:-3px; border-radius:calc(var(--r) + 3px); padding:2px; pointer-events:none; z-index:2;
+    -webkit-mask:linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite:xor; mask:linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); }
+  .timer.fresh::before, .timer.fresh::after { inset:2px -10px; border-radius:14px; }
+  .fresh::after { background:conic-gradient(from var(--beam), transparent 0deg 250deg, var(--fresh) 320deg, #fff 352deg, transparent 360deg); animation:beam 900ms cubic-bezier(.45, .05, .35, 1) 150ms both, out 300ms ease-out 1000ms forwards; }
+  .fresh::before { background:var(--fresh); opacity:0; box-shadow:0 0 18px var(--fresh); animation:ringglow 1300ms var(--ease-out) 950ms; }
+  @keyframes freshin { from { opacity:0; scale:.96; } }
+  @keyframes beam { from { --beam:0deg; } to { --beam:360deg; } }
+  @keyframes out { to { opacity:0; } }
+  @keyframes ringglow { 15% { opacity:1; } to { opacity:0; } }
   .composer { display:flex; align-items:center; gap:8px; background:var(--soft); border:1px solid var(--line); border-radius:var(--r); padding:4px 4px 4px 16px; transition:background-color 150ms var(--ease-out), border-color 150ms var(--ease-out), box-shadow 150ms var(--ease-out); }
   .composer:focus-within { background:var(--card); border-color:var(--ink); }
   .composer input { flex:1; min-width:0; min-height:38px; border:0; padding:0; background:none; font:inherit; color:var(--ink); }
@@ -468,11 +502,13 @@
     .btn.dark:not(:disabled):hover, .send:not(:disabled):hover { background:var(--ink-hover); }
     summary:hover::after { border-color:var(--ink); }
     .tile:not(.on):hover { border-color:var(--line-strong); box-shadow:var(--shadow-sm); }
+    .opt:not(.on):hover { border-color:var(--line-strong); box-shadow:var(--shadow-sm); }
     .pages button:not(.on):hover { color:var(--ink); }
     .sw:hover, .bulb:hover { scale:1.08; }
   }
   @media (prefers-reduced-motion:reduce) {
-    [data-page], #qrBox .card, :is(#timerSheet, #askSheet, #updateSheet, #qrBox) .card, .msg.new, #askCard.open, #themeMenu { animation-name:fade !important; }
+    [data-page], #qrBox .card, :is(#timerSheet, #askSheet, #updateSheet, #qrBox) .card, .msg.new, .opt, .optbar, #askCard.open, #themeMenu, .fresh { animation-name:fade !important; }
+    .fresh::after { display:none; }
     .wstep, .scanning { animation:none !important; }
     .msg.busy::after, #updRing.unknown .arc { animation:pulse 1.6s ease-in-out infinite; }
     [data-scene].pal::after { animation:none; scale:1; }
@@ -910,7 +946,7 @@ const hex = h => [1,3,5].map(i => parseInt(h.slice(i,i+2),16));
 const toHex = c => '#' + c.map(x => Math.round(x).toString(16).padStart(2,'0')).join('');
 const NAMES = {wave:'Wave', smoothwave:'Smooth wave', shimmer:'Shimmer', twinkle:'Twinkle', comet:'Comet', fire:'Fire', aurora:'Aurora', solid:'Solid', pattern:'Pattern', chase:'Chase', march:'March', breathe:'Breathe', rainbow:'Rainbow'};
 const AMOUNT = {wave:'Delay between bulbs', smoothwave:'Delay between bulbs', shimmer:'Depth', twinkle:'How many sparkle', comet:'How close together', fire:'Flicker', aurora:'Band size', chase:'Block size'};
-const CHIPS = {control: ['Slower', 'Faster', 'More gold', 'More silver', 'Dimmer', 'Surprise me', 'Change it back'],
+const CHIPS = {control: ['Slower', 'Faster', 'More gold', 'More silver', 'Dimmer', 'Surprise me', 'Show me 3 options', 'Change it back'],
   themes: ['Save this as …', 'Make a cozy theme', 'Make a party theme'], schedule: ['On at sunset', 'Off at midnight', 'Off at 11 on weekdays']};
 const ASKS = {control: 'Make it slower and more gold…', themes: 'Save this as movie night…', schedule: 'On at sunset, off at 11…'};
 const ids = () => state ? Object.keys(state.lights) : [];
@@ -969,9 +1005,11 @@ function animate() {
   const f = Math.floor(performance.now() / 83);
   clips = clips.filter(c => c.cv.isConnected);
   for (const {cv, frames} of clips) {
+    if (!frames?.length) continue;
     const ctx = cv.getContext('2d'), fr = frames[f % frames.length], w = cv.width / fr.length;
     ctx.clearRect(0, 0, cv.width, cv.height);
-    fr.forEach((c, i) => { ctx.fillStyle = `rgb(${c})`; ctx.beginPath(); ctx.arc(w * i + w / 2, 13, Math.min(w / 2 - 1.5, 8), 0, 7); ctx.fill(); });
+    const glow = cv.classList.contains('glow'), y = cv.height / 2, r = Math.min(w / 2 - 1.5, cv.height * .31);
+    fr.forEach((c, i) => { ctx.fillStyle = `rgb(${c})`; if (glow) { ctx.shadowColor = `rgba(${c},.9)`; ctx.shadowBlur = r * 1.6; } ctx.beginPath(); ctx.arc(w * i + w / 2, y, r, 0, 7); ctx.fill(); });
   }
   requestAnimationFrame(animate);
 }
@@ -1027,21 +1065,47 @@ async function adjustSetting(settings, label) {
   const result = await post('/api/set', {settings, ...(theme ? {theme} : {})}, theme ? `Saved ${label} to “${theme}”` : `${label[0].toUpperCase() + label.slice(1)} updated`);
   if (result?.ok && result.theme) { savedThemes[result.theme] = result.saved; themeSaveUI(); loadThemes(); }
 }
+// redraw a list smoothly: items that stay slide to their new place, new ones fade in with a ring, the box eases to its new height (FLIP)
+function smooth(box, sel, render, mark = true) {
+  const rect = e => e.getBoundingClientRect(), old = new Map([...box.querySelectorAll(sel)].map(e => [e.dataset.key, rect(e)]));
+  const h0 = box.offsetHeight, seen = box.dataset.drawn; render(); box.dataset.drawn = 1;
+  if (!seen || !mark) return;  // first draw or another light: just show it
+  const items = [...box.querySelectorAll(sel)], fresh = items.filter(e => !old.has(e.dataset.key));
+  if (!box.offsetParent) { box.pending = [...(box.pending || []), ...fresh.map(e => e.dataset.key)]; return; }  // on another page: ring it when the user gets there
+  ring(fresh);
+  const calm = stillMotion.matches, ease = 'cubic-bezier(.23, 1, .32, 1)';
+  for (const e of items) {
+    const was = old.get(e.dataset.key); if (!was) continue;
+    const now = rect(e), dx = was.left - now.left, dy = was.top - now.top;
+    if (!calm && was.width && (dx || dy)) e.animate([{translate: `${dx}px ${dy}px`}, {translate: '0 0'}], {duration: 450, easing: ease});
+  }
+  const h1 = box.offsetHeight;
+  if (!calm && h0 !== h1) box.animate([{height: h0 + 'px'}, {height: h1 + 'px'}], {duration: 450, easing: ease});
+}
+function ring(els) {
+  els.forEach(e => { e.classList.remove('fresh'); void e.offsetWidth; e.classList.add('fresh'); setTimeout(() => e.classList.remove('fresh'), 2400); });
+  els[0]?.scrollIntoView({block: 'nearest', behavior: stillMotion.matches ? 'auto' : 'smooth'});
+}
+function ringPending() {  // new themes or timers Claude made while the user was on another page
+  for (const [box, sel] of [[$('mythemes'), '.wrap'], [$('timers'), '.timer']]) {
+    if (!box.pending?.length || !box.offsetParent) continue;
+    ring([...box.querySelectorAll(sel)].filter(e => box.pending.includes(e.dataset.key))); box.pending = [];
+  }
+}
 async function loadThemes() {
   const list = await (await fetch('/api/themes')).json();
   const key = JSON.stringify(list.map(([name, s]) => [name, s])); if (key === themesKey) return; themesKey = key;  // unchanged: keep the tiles and focus
   lookNames.themes = list.map(([name]) => name);
   savedThemes = Object.fromEntries(list.map(([name, settings]) => [name, settings]));
-  $('mythemes').innerHTML = '';
   $('themesHint').style.display = list.length ? 'none' : '';
-  list.forEach(([name, s, frames]) => {
-    const w = document.createElement('div'); w.className = 'wrap'; $('mythemes').appendChild(w);
+  smooth($('mythemes'), '.wrap', () => { $('mythemes').innerHTML = ''; list.forEach(([name, s, frames]) => {
+    const w = document.createElement('div'); w.className = 'wrap'; w.dataset.key = name; $('mythemes').appendChild(w);
     const b = tile(w, name, frames, () => playLook(name, s, true)); b.dataset.look = JSON.stringify(s);
     const more = document.createElement('button'); more.className = 'more'; more.dataset.theme = name;
     more.setAttribute('aria-label', `More for ${name}`); more.setAttribute('aria-haspopup', 'menu'); more.setAttribute('aria-expanded', 'false');
     more.innerHTML = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="18" cy="12" r="1.2"/></svg>';
     more.onclick = e => themeMenu(more, e.detail > 0); w.appendChild(more);
-  });
+  }); });
   themeSaveUI();
 }
 // one small menu for every theme: opens under its "…", closes on a tap outside or Escape
@@ -1170,7 +1234,7 @@ function shareTimers(keys, sched) {  // -> {shared: [twins], own: {light: [timer
   return {shared, own};
 }
 function timerRow(k, t, ts, twins) {
-  const r = document.createElement('div'); r.className = 'timer' + (t.enabled ? '' : ' off');
+  const r = document.createElement('div'); r.className = 'timer' + (t.enabled ? '' : ' off'); r.dataset.key = k + ':' + t.id;
   const b = document.createElement('button'); b.className = 'open'; b.onclick = () => openTimer(k, t, twins);
   const cell = (cls, text) => { const x = document.createElement('span'); x.className = cls; x.textContent = text; return x; };
   const sun = t.time.startsWith('sunset'), at = sun ? (sunsetToday ? fmt(timeOf(t.time)) : offsetWords(offsetOf(t.time))) : fmt(t.time);
@@ -1185,6 +1249,7 @@ function timerRow(k, t, ts, twins) {
   sw.onclick = () => twins ? saveEach(twins, change, msg) : saveTimers(k, change(t), msg);
   r.append(b, sw); return r;
 }
+let timersFor = '';  // which lights the timer list showed; switching lights redraws without rings
 function drawTimers() {
   const keys = (light === 'all' ? ids() : [light]).filter(k => sched[k]), out = [];
   const el = (tag, cls, text) => { const x = document.createElement(tag); x.className = cls; x.textContent = text; out.push(x); return x; };
@@ -1207,7 +1272,7 @@ function drawTimers() {
     warns[i].filter(w => !common.includes(w)).forEach(w => el('p', 'warn', w));
     if (own[k].length) rows(own[k], t => t, t => timerRow(k, t, sc.timers));
   }
-  $('timers').replaceChildren(...out);
+  const scope = keys.join(); smooth($('timers'), '.timer', () => $('timers').replaceChildren(...out), scope === timersFor); timersFor = scope;
   const full = keys.some(k => (sched[k] || {timers: []}).timers.length >= 10);
   $('addTimer').disabled = full || !ids().length; $('timerCap').hidden = !full;
 }
@@ -1535,13 +1600,13 @@ let held = null, holdUntil = 0;
 const holding = r => r === held && (r.classList.contains('drag') || performance.now() < holdUntil);
 // extra dim: slider -10..0 = 0..1% (darker colors), 1..100 = the light's own brightness
 const toSlider = b => b < 1 ? Math.round(b * 10) - 10 : b, fromSlider = v => v < 0 ? (v + 10) / 10 : Math.max(1, v);
-const SHOW = {kelvin: v => v + 'K ' + (v < 3300 ? 'warm' : v < 4800 ? 'neutral' : 'cool'), bright: v => { const b = fromSlider(+v); return b < 1 ? `${b}% extra dim` : b + '%'; }, speed: v => +(+v).toFixed(2) + '×', amount: v => Math.round(v * 100) + '%',
+const SHOW = {kelvin: v => v + 'K ' + (v < 3300 ? 'warm' : v < 4800 ? 'neutral' : 'cool'), bright: v => { const b = fromSlider(+v); return b < 1 ? `${b}% extra dim` : b + '%'; }, speed: v => +(+v).toFixed(2) + '×', optSpeed: v => +(+v).toFixed(2) + '×', amount: v => Math.round(v * 100) + '%',
   offset: v => offsetWords(+v) + (sunsetToday ? ', at ' + fmt(timeOf(sunsetSpec(+v))) + ' today' : '')};
 function slid(r) {
   const t = SHOW[r.id](r.value);
   r.style.setProperty('--p', (r.value - r.min) / (r.max - r.min)); $(r.id + 'Val').textContent = t; r.setAttribute('aria-valuetext', t);
 }
-document.querySelectorAll('input[type=range]').forEach(r => {
+function wireRange(r) {
   const row = r.parentElement; let start, timer;
   const to = e => {
     const b = r.getBoundingClientRect(), t = parseFloat(getComputedStyle(r).getPropertyValue('--t'));
@@ -1565,7 +1630,8 @@ document.querySelectorAll('input[type=range]').forEach(r => {
   row.addEventListener('pointercancel', () => end(false));
   r.addEventListener('input', () => { held = r; holdUntil = performance.now() + 1500; slid(r); });
   slid(r);
-});
+}
+document.querySelectorAll('input[type=range]').forEach(wireRange);
 const NO_SPEED = ['solid', 'pattern', 'paint', 'white'];
 const compactControls = matchMedia('(max-width:999px)');
 function placeMotionControls() {
@@ -1706,6 +1772,7 @@ function showPage(p) {
   if (p === 'schedule' || p === 'settings') loadSchedule();
   if (p === 'themes') loadGoveeScenes();
   if (p === 'scenes') loadOnlightScenes();
+  requestAnimationFrame(ringPending);
 }
 $('pages').onclick = e => { const b = e.target.closest('button'); if (b) showPage(b.dataset.p); };
 let savedPage; try { savedPage = localStorage.page; } catch (_) {}
@@ -1988,6 +2055,12 @@ function actions(b) {  // only on Claude's latest reply that changed the look
   b.appendChild(a);
 }
 let chatKey = '', asking = false;
+function goChips(b, made) {  // Claude made a theme or timer on a page the user isn't on: one tap takes them there
+  const go = (made || []).filter(p => p !== page); if (!go.length) return;
+  const a = b.querySelector('.acts') || b.appendChild(Object.assign(document.createElement('div'), {className: 'acts'}));
+  go.forEach(p => { const c = document.createElement('button'); c.className = 'chip go'; c.innerHTML = `See in ${p === 'themes' ? 'Themes' : 'Schedule'}<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>`;
+    c.onclick = () => { showPage(p); c.remove(); }; a.appendChild(c); });
+}
 function drawChat(c) {  // never while an ask is out or waiting: its bubbles would be wiped and the answer land nowhere
   if (asking || queued.length) return;
   const key = JSON.stringify(c.turns); if (key === chatKey) return expireIn(c.expires_in); chatKey = key;
@@ -2011,12 +2084,67 @@ async function ask(text, mine) {  // mine = its bubble, already shown dimmed whi
   const j = await post('/api/ask', {text, id}, null);
   if (asking !== id) return;  // stopped: the bubble already says so and the server applied nothing
   asking = false; b.classList.remove('busy');
-  if (j && j.say) { b.textContent = j.say; if (j.changed) actions(b); expireIn(j.expires_in); loadThemes(); loadSchedule(); }
+  if (j && j.say) { b.textContent = j.say; if (j.changed) actions(b); goChips(b, j.made); if (j.options?.length) optionCards(j.options); chatKey = JSON.stringify(j.turns); expireIn(j.expires_in); loadThemes(); loadSchedule(); }  // chatKey: the 5 s chat poll must not redraw and drop the cards
   else { b.textContent = (j && j.error) || 'Could not reach Claude.'; b.classList.add('err'); if (!queued.length && !$('askText').value) $('askText').value = text; }
   $('log').scrollTop = $('log').scrollHeight;
   const next = queued.shift(); next ? ask(...next) : askMode();
 }
 let queued = [];  // [text, bubble] sent one by one after the current answer
+// option cards: Claude suggests 2-4 looks; tap one to try it on the light, tune its speed, then keep it or go back
+let optBefore = null;  // the look before the first try, for "Back to before"
+const LOOK_KEYS = ['on', 'brightness', 'effect', 'colors', 'speed', 'amount', 'bulbs', 'animation', 'kelvin', 'scene'];
+const pace = v => v < .6 ? 'Slow' : v > 1.6 ? 'Fast' : 'Medium';
+const optMeta = s => [NAMES[s.effect] || (s.effect === 'custom' ? 'Custom' : s.effect), NO_SPEED.includes(s.effect) ? '' : pace(s.speed ?? 1)].filter(Boolean).join(' · ');
+function optionCards(list) {
+  optBefore = null;
+  const box = document.createElement('div'); box.className = 'opts';
+  list.forEach(([name, s, frames], i) => {
+    const o = document.createElement('button'); o.className = 'opt'; o.style.setProperty('--i', i);
+    const cv = document.createElement('canvas'); cv.width = 480; cv.height = 72; cv.className = 'glow';
+    const t = document.createElement('span'); t.className = 'opt-text';
+    const n = document.createElement('b'), m = document.createElement('small'); n.textContent = name; m.textContent = optMeta(s);
+    const live = document.createElement('i'); live.className = 'opt-live'; live.textContent = 'On light';
+    t.append(n, m); o.append(cv, live, t); box.appendChild(o);
+    o.look = {...s}; o.clip = {cv, frames}; clips.push(o.clip);
+    o.onclick = () => tryOption(box, o, name);
+  });
+  $('log').appendChild(box); $('log').scrollTop = $('log').scrollHeight;
+}
+async function tryOption(box, o, name) {
+  if (o.classList.contains('on')) return;
+  const before = optBefore || Object.fromEntries(LOOK_KEYS.filter(k => cur()?.[k] !== undefined).map(k => [k, cur()[k]]));
+  const j = await post('/api/set', {settings: {...o.look, on: true}}, null);
+  if (!j?.ok) return;
+  optBefore = before;
+  document.querySelectorAll('.opt').forEach(x => x.classList.toggle('on', x === o));
+  box.classList.remove('kept'); optBar(box, o, name);
+}
+function optBar(box, o, name) {
+  document.querySelectorAll('.optbar').forEach(x => x.remove());
+  const bar = document.createElement('div'); bar.className = 'optbar';
+  const speedy = !NO_SPEED.includes(o.look.effect);
+  bar.innerHTML = (speedy ? `<div class="ctl grow"><label class="small" for="optSpeed">Speed <b id="optSpeedVal" aria-hidden="true"></b></label><input type="range" id="optSpeed" min="0.1" max="4" step="0.05"></div>` : '<span class="grow"></span>')
+    + '<button class="btn" data-a="back">Back to before</button><button class="btn dark" data-a="keep">Keep this</button>';
+  const cards = [...box.querySelectorAll('.opt')], cols = getComputedStyle(box).gridTemplateColumns.split(' ').length, i = cards.indexOf(o);
+  cards[Math.min(cards.length - 1, Math.floor(i / cols) * cols + cols - 1)].after(bar);  // right under the picked card's row
+  if (speedy) {
+    const r = $('optSpeed'); r.value = o.look.speed ?? 1; wireRange(r); let t;
+    r.addEventListener('input', () => { clearTimeout(t); t = setTimeout(async () => {
+      o.look.speed = +r.value; o.querySelector('small').textContent = optMeta(o.look);
+      post('/api/set', {settings: {speed: o.look.speed}}, null);
+      try { o.clip.frames = (await (await fetch('/api/clip', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({settings: o.look})})).json()).frames || o.clip.frames; } catch (_) {}
+    }, 120); });
+  }
+  bar.querySelector('[data-a=back]').onclick = async () => {
+    if (optBefore && (await set(optBefore, 'Back to how it was'))?.ok) { optBefore = null; o.classList.remove('on'); bar.remove(); }
+  };
+  bar.querySelector('[data-a=keep]').onclick = () => {
+    optBefore = null; box.classList.add('kept'); toast(`Kept ${name}`);
+    bar.classList.add('kept'); bar.innerHTML = `<span class="grow kept-note">Using <b></b></span><button class="btn" data-a="save">Save as theme</button>`;
+    bar.querySelector('b').textContent = name; bar.querySelector('[data-a=save]').onclick = saveTheme;
+  };
+  bar.scrollIntoView({block: 'nearest'}); o.scrollIntoView({block: 'nearest'});
+}
 function wait(text) {
   const b = bubble('me', text, true); b.classList.add('queued'); queued.push([text, b]);
   $('askText').value = ''; askMode(); $('log').scrollTop = $('log').scrollHeight;

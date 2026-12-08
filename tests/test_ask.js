@@ -102,7 +102,7 @@ drawContext.draw(); assert.equal(paintButton.disabled, false);
   context.state = {lights: {}}; context.light = '';
   let selected;
   context.refresh = async () => { context.state.lights.a = {name: 'First'}; };
-  Object.assign(context, {asking: false, bubble: element, expireIn() {}, loadThemes() {}, loadSchedule() {},
+  Object.assign(context, {asking: false, bubble: element, expireIn() {}, loadThemes() {}, loadSchedule() {}, goChips() {},
     post: async () => { selected = context.light; return {say: 'Done'}; }});
   vm.runInContext(extract('async function ask(', "fetch('/api/chat')"), context);
   await context.ask('question');
