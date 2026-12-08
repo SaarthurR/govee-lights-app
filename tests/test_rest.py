@@ -15,9 +15,10 @@ class Rest(unittest.TestCase):
         for d in (app.lights, app.st, app.found):
             d.clear()
         app.paused.clear()
-        for k, sku in (("on", "H805D"), ("off", "H805D"), ("white", "H805D"), ("bulb", "H6008")):
+        for k, sku in (("on", "H805D"), ("solid", "H805D"), ("off", "H805D"), ("white", "H805D"), ("bulb", "H6008")):
             app.add_light(k, k, sku)
         app.push("on", {"effect": "wave", "colors": [[255, 0, 0], [0, 0, 255]], "on": True, "brightness": 50})
+        app.push("solid", {"effect": "breathe", "colors": [[0, 160, 40]], "on": True, "brightness": 50})
         app.push("off", {"on": False})
         app.push("white", {"effect": "white", "on": True})
         app.push("bulb", {"colors": [[0, 255, 0]], "on": True})
@@ -27,12 +28,29 @@ class Rest(unittest.TestCase):
         app.SAVE = self.old_save
         self.tmp.cleanup()
 
-    def test_rest_holds_main_color_and_keeps_off_lights_off(self):
+    def test_rest_holds_one_color_looks_and_turns_the_rest_off(self):
         with patch.object(app, "send") as send:
             app.rest()
         self.assertEqual(send.call_args_list, [
-            call("on", "colorwc", {"color": {"r": 255, "g": 0, "b": 0}, "colorTemInKelvin": 0}),
+            call("on", "turn", {"value": 0}),  # a red/blue wave held as plain red looked like a random old color
+            call("solid", "colorwc", {"color": {"r": 0, "g": 160, "b": 40}, "colorTemInKelvin": 0}),
             call("off", "turn", {"value": 0})])  # white and the one-color bulb already hold their look
+
+    def test_no_status_checks_or_retries_while_resting(self):
+        app.rest()
+        app.st["on"]["error"] = "no answer"
+        with patch.object(app, "discover") as discover:
+            app.reconnect_tick(10 ** 6)
+        discover.assert_not_called()  # a retry would turn the light back on while the Mac sleeps
+
+    def test_arm_waits_for_a_power_command(self):
+        with patch.object(app, "DRY", False), patch.object(app, "send"), patch.object(app, "razer") as razer, patch.object(app.time, "sleep") as sleep:
+            app.push("on", {"on": True})
+            sleep.assert_called_once_with(app.ARM_WAIT)
+            razer.assert_called_once_with("on", app.ARM)
+            sleep.reset_mock()
+            app.push("on", {"effect": "chase"})
+            sleep.assert_not_called()  # no power change: per-bulb mode goes on at once
 
     def test_no_stream_while_resting_until_resume(self):
         app.rest()

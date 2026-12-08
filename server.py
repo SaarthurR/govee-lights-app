@@ -414,6 +414,7 @@ def razer_frame(colors):
 
 
 ARM = [0xBB, 0x00, 0x01, 0xB1, 0x01]  # per-bulb mode on; re-sending it while streaming blacks the strip out
+ARM_WAIT = 0.5  # seconds after a power command before per-bulb mode goes on
 ARM_PT = base64.b64encode(bytes(ARM + [0x0A])).decode()  # ARM as it goes out, with its checksum
 
 
@@ -842,6 +843,8 @@ def push(key, p, remember=True, *, persist=True):
             save()
     if s["on"] and not white and not failed:
         try:
+            if "on" in p and not DRY:
+                time.sleep(ARM_WAIT)  # a power command makes the light reload its own last look; an ARM sent before that is undone
             razer(key, ARM)
         except OSError as e:
             s["error"] = f"send: {e}"
@@ -1172,16 +1175,17 @@ resting = False  # the Mac is going to sleep or the app is quitting: no stream u
 
 
 def rest():
-    """Before sleep or quit. A light that loses the stream falls back to whatever Govee Home last set, so streaming
-    lights end per-bulb mode on their main color, and off lights are told off again."""
+    """Before sleep or quit. A light that loses the stream falls back to whatever Govee Home last set, so a one-color look
+    is held as that color; any other look can't run without us, so that light turns off (resume() brings it back)."""
     global resting
     resting = True
     for k, s in list(st.items()):
         if k in paused or s["effect"] == "scene" or s["on"] and not capability(k)["razer"]:
             continue  # white, outside changes, Govee scenes and one-color lights already hold their own look
         try:
-            if s["on"]:
-                send(k, "colorwc", {"color": dict(zip("rgb", dim([s["colors"][0]], s["brightness"])[0])), "colorTemInKelvin": 0})
+            f = render(s, 0, capability(k)["bulbs"])
+            if s["on"] and s["effect"] != "custom" and all(c == f[0] for c in f):
+                send(k, "colorwc", {"color": dict(zip("rgb", dim([[int(v) for v in s["colors"][0]]], s["brightness"])[0])), "colorTemInKelvin": 0})
             else:
                 send(k, "turn", {"value": 0})
         except (OSError, KeyError):
@@ -1614,7 +1618,7 @@ def statuses(addrs):
 def status_loop():
     began = time.monotonic()
     while True:
-        if not DRY:
+        if not DRY and not resting:  # rest() changed the lights on purpose; reading them now would undo it
             try:
                 targets = {d["ip"]: dev for dev, d in list(lights.items())}
                 for addr, power in statuses(targets):
@@ -1629,6 +1633,8 @@ def status_loop():
 
 def reconnect_tick(now):
     """Find lights with an error again and re-send their look: at 5, 15 and 30 s, then every minute."""
+    if resting:
+        return
     for k, s in list(st.items()):
         if not s["error"] or k in paused and s["effect"] not in ("scene", "white"):
             retry.pop(k, None)  # fixed, or an outside change the user resumes by hand
