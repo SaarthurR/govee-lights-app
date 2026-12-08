@@ -417,6 +417,13 @@
   .wtitle, #setup.welcome .card h2 { font-size:40px; font-weight:700; letter-spacing:-.03em; line-height:1.1; text-transform:none; color:var(--ink); margin:0 0 12px; }
   .wline, #setup.welcome .setup-intro { font-size:18px; color:var(--mute); margin:0; text-wrap:pretty; }
   .wline + .wline { margin-top:14px; }
+  .wfb { display:grid; gap:10px; margin-top:20px; }
+  .wfb-row { display:flex; gap:14px; align-items:center; padding:14px 16px; background:var(--card); border:1px solid var(--line); border-radius:var(--r-card); }
+  .wfb-ic { display:grid; place-items:center; width:40px; height:40px; flex:none; border-radius:12px; background:var(--soft); color:var(--ink); }
+  .wfb-ic .i { width:21px; height:21px; stroke-width:1.6; }
+  .wfb-row > div { display:grid; gap:2px; font-size:15px; color:var(--mute); text-wrap:pretty; }
+  .wfb-row > div > b { font-size:16px; font-weight:600; color:var(--ink); }
+  .wfb-row span b { font-weight:500; color:var(--ink); }
   #setup.welcome .setup-intro { margin-bottom:24px; }
   .wgo { width:100%; margin-top:36px; }
   .wextras { margin-top:24px; }
@@ -653,9 +660,13 @@
     <button class="btn dark wgo" onclick="step(1)">Continue</button>
   </div>
   <div class="wstep" data-step="feedback">
-    <h1 class="wtitle">This app is new</h1>
-    <p class="wline"><b>Found a bug?</b> Tap <b>Report a problem</b> at the bottom.</p>
-    <p class="wline"><b>Missing a feature?</b> Same button. I can probably add it.</p>
+    <h1 class="wtitle">Help shape it</h1>
+    <div class="wfb">
+      <div class="wfb-row"><span class="wfb-ic"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m8 2 1.88 1.88"/><path d="M14.12 3.88 16 2"/><path d="M9 7.13v-1a3.003 3.003 0 1 1 6 0v1"/><path d="M12 20c-3.3 0-6-2.7-6-6v-3a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v3c0 3.3-2.7 6-6 6"/><path d="M12 20v-9"/><path d="M6.53 9C4.6 8.8 3 7.1 3 5"/><path d="M6 13H2"/><path d="M3 21c0-2.1 1.7-3.9 3.8-4"/><path d="M20.97 5c0 2.1-1.6 3.8-3.5 4"/><path d="M22 13h-4"/><path d="M17.2 17c2.1.1 3.8 1.9 3.8 4"/></svg></span>
+        <div><b>Found a bug?</b><span>Tap <b>Report a problem</b> at the bottom of any page.</span></div></div>
+      <div class="wfb-row"><span class="wfb-ic"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"/><path d="M9 18h6"/><path d="M10 22h4"/></svg></span>
+        <div><b>Want a feature?</b><span>Most can be added fast. Tell me with <b>Report a problem</b>.</span></div></div>
+    </div>
     <p class="hint">Sends your app version and light models only.</p>
     <button class="btn dark wgo" onclick="step(1)">Got it</button>
   </div>
