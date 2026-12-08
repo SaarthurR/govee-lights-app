@@ -13,13 +13,13 @@ APP_VERSION = update.settings()['version']
 
 HERE = Path(__file__).parent
 SAVE = Path(os.environ.get("GOVEE_STATE", HERE / "state.json"))   # lights, last look + history per light, themes, schedule; survives restarts
-N = 255   # packet limit; each supported model streams its own bulb count, one RGB triple per bulb
-# Streaming slots, not physical LED counts. models.json has every model someone has a count for, one per line.
+N = 255   # one-byte bulb index/count limit for the supported per-bulb protocols
+# Addressable slots, not always physical LED counts. models.json has one model per line.
 BUILTIN = {"H805D": 132, "H619A": 20}  # used when models.json is missing or unreadable
 
 
 def read_models(path):
-    """models.json -> ({model: slots, streamed by default}, {model: slots, untested: only with Try untested models})."""
+    """models.json -> ({model: slots, enabled by default}, {model: slots, untested: only with Try untested models})."""
     try:
         streamed, untested = {}, {}
         for sku, m in json.loads(Path(path).read_text())["models"].items():
@@ -29,6 +29,15 @@ def read_models(path):
         return streamed, untested
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return dict(BUILTIN), {}
+
+
+def read_drawing_models(path):
+    """Models that use static ptReal drawings instead of the razer stream."""
+    try:
+        return {sku for sku, model in json.loads(Path(path).read_text())["models"].items()
+                if model.get("backend") == "drawing"}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return set()
 
 
 def read_gamma(path):
@@ -48,8 +57,10 @@ def read_gamma(path):
 
 
 STREAMED, UNTESTED = read_models(HERE / "models.json")
+DRAWING = read_drawing_models(HERE / "models.json")
 GAMMA = read_gamma(HERE / "models.json")
-MODELS = {sku: {"bulbs": n, "razer": True} for sku, n in STREAMED.items()} | {"H6008": {"bulbs": 1, "razer": False}}  # false = no streaming
+MODELS = {sku: {"bulbs": n, "razer": sku not in DRAWING, **({"drawing": True} if sku in DRAWING else {})}
+          for sku, n in STREAMED.items()} | {"H6008": {"bulbs": 1, "razer": False}}
 BASIC = MODELS["H6008"]
 FPS = 12
 HISTORY = 30
@@ -138,18 +149,30 @@ def short(dev):
     return dev.replace(":", "")[-4:].upper()  # the 4 characters the Govee app shows, e.g. H805D_1A2B
 
 
+def per_bulb(cap):
+    return cap["razer"] or cap.get("drawing", False)
+
+
 def capability(dev):
     sku = (lights.get(dev) or found.get(dev) or {}).get("sku")
     cap = MODELS.get(sku) or ({"bulbs": UNTESTED[sku], "razer": True} if try_untested and sku in UNTESTED else BASIC)
     n = (lights.get(dev) or {}).get("bulbs")  # the user's own count: strings can be unplugged or added
-    return dict(cap, bulbs=n) if n and cap["razer"] else cap
+    return dict(cap, bulbs=n) if n and per_bulb(cap) else cap
 
 
 def light_settings(key, p):
     cap = capability(key)
     if st.get(key, {}).get("effect") == "scene" and set(p) <= {"on", "brightness"}:
         return clean(p, cap["bulbs"])
-    if not cap["razer"] and p.get("effect") not in ("scene", "white"):
+    if cap.get("drawing"):
+        effect = p.get("effect", (st.get(key) or DEFAULT)["effect"])
+        if p.get("animation") is not None:
+            raise ValueError("This light supports static patterns and paint, not animated effects.")
+        if effect not in ("solid", "pattern", "paint", "scene", "white"):
+            if "effect" in p:
+                raise ValueError("This light supports static patterns and paint, not animated effects.")
+            p = dict(p, effect="solid", animation=None)
+    elif not cap["razer"] and p.get("effect") not in ("scene", "white"):
         p = {k: v for k, v in p.items() if k in ("on", "brightness", "colors", "kelvin")}
         p = dict(p, effect="solid", bulbs=None, animation=None)
         p["colors"] = p.get("colors", (st.get(key) or DEFAULT)["colors"])[:1]
@@ -267,6 +290,59 @@ def encode_scene(param, code):
     chunks[-1][1] = 0xff
     return [base64.b64encode(finish(c)).decode() for c in chunks] + [
         base64.b64encode(finish([0x33, 5, 4, code & 255, code >> 8])).decode()]
+
+
+def encode_drawing(groups, bulb_count, background=(0, 0, 0)):
+    """Encode one static A3 03 drawing as ptReal command strings."""
+    if type(bulb_count) is not int or not 1 <= bulb_count <= N:
+        raise ValueError("Invalid drawing bulb count")
+    def rgb(color):
+        if (not isinstance(color, (list, tuple)) or len(color) != 3 or
+                any(type(v) is not int or not 0 <= v <= 255 for v in color)):
+            raise ValueError("Drawing colors must be RGB bytes")
+        return list(color)
+    body = bytearray([2, 0, 100, *rgb(background), 0])
+    groups = list(groups)
+    if len(groups) > 255:
+        raise ValueError("Too many drawing color groups")
+    body[6] = len(groups)
+    assigned = set()
+    for color, indices in groups:
+        indices = list(indices)
+        if not indices or len(indices) > 255 or any(type(i) is not int or not 0 <= i < bulb_count or i in assigned
+                                                   for i in indices) or len(set(indices)) != len(indices):
+            raise ValueError("Invalid drawing bulb indices")
+        assigned.update(indices)
+        body.extend([len(indices), *rgb(color), *indices])
+    remaining = body[14:]
+    chunks = [remaining[i:i + 17] for i in range(0, len(remaining), 17)] or [b""]
+    if 1 + len(chunks) > 255:
+        raise ValueError("Too many drawing transfer frames")
+    frames = [finish([0xa3, 0, 1, 1 + len(chunks), 3, *body[:14]])]
+    frames.extend(finish([0xa3, 0xff if i == len(chunks) - 1 else i + 1, *chunk])
+                  for i, chunk in enumerate(chunks))
+    frames.append(finish([0x33, 5, 0x0a, 0x20, 3, 0, 0]))
+    return [base64.b64encode(frame).decode() for frame in frames]
+
+
+def drawing_from_colors(colors):
+    """Choose the most common color as background and group the other bulb indices."""
+    if not isinstance(colors, list) or not 1 <= len(colors) <= N:
+        raise ValueError("Invalid drawing colors")
+    counts = {}
+    for color in colors:
+        if (not isinstance(color, (list, tuple)) or len(color) != 3 or
+                any(type(v) is not int or not 0 <= v <= 255 for v in color)):
+            raise ValueError("Drawing colors must be RGB bytes")
+        key = tuple(color)
+        counts[key] = counts.get(key, 0) + 1
+    background = max(counts, key=counts.get)
+    groups = {}
+    for i, color in enumerate(colors):
+        key = tuple(color)
+        if key != background:
+            groups.setdefault(key, []).append(i)
+    return encode_drawing(groups.items(), len(colors), background)
 
 
 def filter_scene_catalog(catalog):
@@ -388,6 +464,11 @@ def razer(key, raw):
     for v in raw:
         x ^= v
     send(key, "razer", {"pt": base64.b64encode(bytes(raw + [x])).decode()})
+
+
+def drawing(key, colors):
+    if capability(key).get("drawing"):
+        send(key, "ptReal", {"command": drawing_from_colors(colors)})
 
 
 def chroma_gamma(colors, gamma):
@@ -720,7 +801,9 @@ def load():
             try:
                 if not isinstance(h, dict):
                     raise ValueError("Invalid saved history")
-                valid.append(clean(dict(DEFAULT, **h)) | ({"woke": True} if h.get("woke") is True else {}))
+                item = clean(dict(DEFAULT, **h)) | ({"woke": True} if h.get("woke") is True else {})
+                if not capability(k).get("drawing") or item["effect"] in ("solid", "pattern", "paint", "scene", "white"):
+                    valid.append(item)
             except (ValueError, TypeError, OverflowError):
                 bad = True
         try:
@@ -732,7 +815,8 @@ def load():
                 current = light_settings(k, previous)
             except ValueError:  # older saves may have treated a smaller strip as an 84-slot strip
                 current = light_settings(k, dict(previous, effect="solid", animation=None))
-                valid.append(previous)
+                if not capability(k).get("drawing"):
+                    valid.append(previous)
             st[k].update(current)
         except (ValueError, TypeError, OverflowError):
             bad = True
@@ -823,7 +907,7 @@ def push(key, p, remember=True, *, persist=True):
         paused.discard(key)
     failed = None
     try:
-        if (white or not capability(key)["razer"]) and p.get("on", st[key]["on"]):  # a color command can wake a light that is off; it also ends per-bulb mode
+        if (white or not per_bulb(capability(key))) and p.get("on", st[key]["on"]):  # a color command can wake a light that is off; it also ends per-bulb mode
             k = p.get("kelvin", st[key]["kelvin"]) if white else 0
             c = kelvin_rgb(k) if white else dim([(p.get("colors") or st[key]["colors"])[0]], p.get("brightness", st[key]["brightness"]))[0]
             send(key, "colorwc", {"color": dict(zip(("r", "g", "b"), c)), "colorTemInKelvin": k})
@@ -858,12 +942,16 @@ def power(key, p):
 
 
 def arm(key):
-    """Per-bulb mode on, if the light still wants the stream (it may have been turned off or changed meanwhile)."""
+    """Apply the selected per-bulb backend if this light still wants it."""
     s = st.get(key)
-    if not s or not s["on"] or key in paused:
+    if not s or not s["on"] or key in paused or resting:
         return
     try:
-        razer(key, ARM)
+        if capability(key).get("drawing"):
+            sku = (lights.get(key) or found.get(key) or {}).get("sku")
+            drawing(key, dim(chroma_gamma(s["frame"], GAMMA.get(sku)), s["brightness"]))
+        else:
+            razer(key, ARM)
     except OSError as e:
         s["error"] = f"send: {e}"
 
@@ -1193,12 +1281,13 @@ resting = False  # the Mac is going to sleep or the app is quitting: no stream u
 
 def rest():
     """Before sleep or quit. A light that loses the stream falls back to whatever Govee Home last set, so a one-color look
-    is held as that color; any other look can't run without us, so that light turns off (resume() brings it back)."""
+    is held as that color; any other streamed look can't run without us, so that light turns off (resume() brings it back).
+    Static drawing lights hold their own look and need no shutdown command."""
     global resting
     resting = True
     for k, s in list(st.items()):
         if k in paused or s["effect"] == "scene" or s["on"] and not capability(k)["razer"]:
-            continue  # white, outside changes, Govee scenes and one-color lights already hold their own look
+            continue  # white, outside changes, Govee scenes, basic colors and static drawings already hold
         try:
             f = render(s, 0, capability(k)["bulbs"])
             if s["on"] and s["effect"] != "custom" and all(c == f[0] for c in f):
@@ -1349,24 +1438,28 @@ def save_lights(items):
         if not ok_bulbs(it.get("bulbs")):
             raise ValueError(f"Bulbs must be a whole number from 1 to {N}.")
         named.append((dev, name, it.get("bulbs")))
-    new = []
+    new, resized = [], []
     with lock:
         for dev, name, bulbs in named:
             if dev in lights:
                 lights[dev]["name"] = name
-                if bulbs and bulbs != capability(dev)["bulbs"] and capability(dev)["razer"]:
+                if bulbs and bulbs != capability(dev)["bulbs"] and per_bulb(capability(dev)):
                     lights[dev]["bulbs"] = bulbs
                     try:
                         st[dev].update(light_settings(dev, look(st[dev])))
                     except ValueError:  # an animation block longer than the new strip
                         st[dev].update(light_settings(dev, dict(look(st[dev]), effect="solid", animation=None)))
                     st[dev]["frame"] = [[0, 0, 0]] * bulbs
+                    if capability(dev).get("drawing"):
+                        resized.append(dev)
             else:
                 add_light(dev, name, found[dev]["sku"], found[dev]["ip"], bulbs)
                 new.append(dev)
         save()
     for dev in new:  # turn it on in per-bulb mode, so the strip shows the stream right away
         push(dev, {"on": True, "brightness": st[dev]["brightness"]})
+    for dev in resized:
+        push(dev, {}, remember=False)
 
 
 def set_fav_scene(scene, on):
@@ -1719,7 +1812,7 @@ def flash(dev, step=0.35):
             send(dev, "turn", {"value": int(was_on == (i % 2 == 1))})
             time.sleep(step)
         if was_on and dev in lights and dev not in paused:
-            razer(dev, ARM)  # back into per-bulb mode after power on, so the stream shows again
+            arm(dev)  # restore this model's per-bulb backend after power on
         return True
     finally:
         flashing.discard(dev)
@@ -2077,7 +2170,7 @@ def _apply_answer(answer, keys):
                 raise ValueError("Invalid bulb indices.")
             value = {}
             for k in targets:
-                if not capability(k)["razer"] or any(i >= capability(k)["bulbs"] for i in indices):
+                if not per_bulb(capability(k)) or any(i >= capability(k)["bulbs"] for i in indices):
                     raise ValueError("Per-bulb paint needs a supported light and valid bulb indices.")
                 b = [[int(v) for v in c] for c in render(looks[k], time.time(), capability(k)["bulbs"])]
                 for i in indices:

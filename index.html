@@ -959,7 +959,10 @@ const ASKS = {control: 'Make it slower and more gold…', themes: 'Save this as 
 const ids = () => state ? Object.keys(state.lights) : [];
 const lead = () => light === 'all' ? ids()[0] : light;  // "All" shows and edits from the first light
 const cur = () => state && state.lights[lead()];
-const advanced = () => (light === 'all' ? ids() : [lead()]).every(k => state?.lights[k]?.capabilities.razer);
+const perBulb = cap => cap?.razer || cap?.drawing;
+const selected = () => light === 'all' ? ids() : [lead()];
+const advanced = () => selected().every(k => perBulb(state?.lights[k]?.capabilities));
+const staticOnly = () => selected().some(k => state?.lights[k]?.capabilities.drawing);
 const nameOf = k => (state && state.lights[k] || {}).name || '';
 const and = a => new Intl.ListFormat('en', {type:'conjunction'}).format(a);
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -1189,9 +1192,14 @@ const offsetOf = spec => +(spec.slice(6) || 0);
 const sunsetSpec = m => m ? `sunset${m > 0 ? '+' : ''}${m}` : 'sunset';
 const offsetWords = m => m ? `Sunset ${m < 0 ? '−' : '+'}${Math.abs(m)} min` : 'Sunset';
 const timeOf = spec => !spec.startsWith('sunset') ? spec : sunsetToday ? hhmm((mins(sunsetToday) + offsetOf(spec) + 1440) % 1440) : null;
-const availableLook = n => advanced() || [...document.querySelectorAll('[data-look]')].some(b => {
-  const p = JSON.parse(b.dataset.look); return b.textContent === n && p.effect === 'solid' && p.colors?.length === 1;
-});
+const availableLook = n => {
+  if (staticOnly()) return [...document.querySelectorAll('[data-look]')].some(b => {
+    const p = JSON.parse(b.dataset.look); return b.textContent === n && ['solid', 'pattern', 'paint', 'white'].includes(p.effect);
+  });
+  return advanced() || [...document.querySelectorAll('[data-look]')].some(b => {
+    const p = JSON.parse(b.dataset.look); return b.textContent === n && p.effect === 'solid' && p.colors?.length === 1;
+  });
+};
 const hasLook = n => lookNames.themes.includes(n) || lookNames.presets.includes(n);
 // as on the server: an off timer before every on timer of its light ends the evening before ("Sat, Sun nights")
 const isNight = (t, ts) => { const ons = ts.filter(o => o.action === 'on' && timeOf(o.time)).map(o => mins(timeOf(o.time))); return t.action === 'off' && ons.length > 0 && mins(timeOf(t.time) || '00:00') < Math.min(...ons); };
@@ -1655,13 +1663,15 @@ function syncControls() {
   $('colorsNote').textContent = own || ''; $('colorsNote').hidden = !own;
   const full = advanced();
   document.body.classList.toggle('basic', !full);
-  const here = (light === 'all' ? ids() : [lead()]).map(k => state.lights[k]);
-  const m = here.find(l => !l.capabilities.razer) || here.find(l => l.untested);
-  const note = !m ? '' : m.capabilities.razer ? 'Untested model. Colors stretched, flat or dark? Change its bulbs in Manage lights.'
+  const here = selected().map(k => state.lights[k]);
+  const drawingOnly = staticOnly();
+  const m = here.find(l => !perBulb(l.capabilities)) || here.find(l => l.untested);
+  const note = drawingOnly ? 'Static patterns and bulb-by-bulb paint work on this light. Animated effects are not supported yet.'
+    : !m ? '' : m.capabilities.razer ? 'Untested model. Colors stretched, flat or dark? Change its bulbs in Manage lights.'
     : m.untested ? 'This light shows one color at a time. For bulb-by-bulb effects, turn on Try untested models in Settings.'
     : m.known ? 'This light shows one color at a time.' : 'This light shows one color at a time. Its model isn’t tested here yet.';
   if ($('basicText').textContent !== note) $('basicText').textContent = note;
-  $('basicNote').hidden = !note; $('modelReport').hidden = !m || m.known && !m.capabilities.razer;
+  $('basicNote').hidden = !note; $('modelReport').hidden = drawingOnly || !m || m.known && !m.capabilities.razer;
   if (m) $('modelReport').href = 'https://github.com/SaarthurR/govee-lights-app/issues/new?template=model-report.yml&model=' + encodeURIComponent(m.sku);
   $('chips').hidden = !full && page === 'control';
   $('liveCard').classList.toggle('off', !s.on); $('powerLabel').textContent = s.on ? 'On' : 'Off';
@@ -1670,8 +1680,14 @@ function syncControls() {
   $('allNote').hidden = !all;
   document.querySelectorAll('#groups .tile, #mythemes .wrap').forEach(b => {
     const p = JSON.parse((b.dataset.look ? b : b.querySelector('.tile')).dataset.look);
-    b.hidden = !full && p.effect !== 'white' && (p.effect !== 'solid' || p.colors?.length !== 1);
+    b.hidden = drawingOnly && !['solid', 'pattern', 'paint', 'white'].includes(p.effect)
+      || !full && p.effect !== 'white' && (p.effect !== 'solid' || p.colors?.length !== 1);
   });
+  document.querySelectorAll('#effects .tile').forEach(b => {
+    b.hidden = drawingOnly && !['solid', 'pattern'].includes(b.dataset.e);
+  });
+  $('newFx').hidden = drawingOnly;
+  $('motionControls').style.display = drawingOnly ? 'none' : '';
   if (N !== (full ? s.capabilities.bulbs : 0)) {
     N = full ? s.capabilities.bulbs : 0; sel.clear(); last = null; $('strip').replaceChildren();
     buildStrip();
@@ -2009,7 +2025,7 @@ function drawSetup() {
   const rows = saved.map(k => {
     const s = state.lights[k], label = `${s.sku} (${s.short})`, b = document.createElement('button');
     b.className = 'btn'; b.textContent = 'Forget'; b.setAttribute('aria-label', `Forget ${s.name}`); b.onclick = () => forget(k);
-    return lightRow(k, label, typed[k] ?? s.name, wsteps ? '' : b, false, s.capabilities.razer && s.capabilities.bulbs);
+    return lightRow(k, label, typed[k] ?? s.name, wsteps ? '' : b, false, perBulb(s.capabilities) && s.capabilities.bulbs);
   }).concat(found.map(f => {
     const label = `${f.sku} (${f.short})`, c = document.createElement('label'); c.className = 'chk';
     c.innerHTML = '<input type="checkbox" checked>Add'; c.firstChild.setAttribute('aria-label', `Add ${label}`);

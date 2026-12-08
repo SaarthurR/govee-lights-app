@@ -12,7 +12,8 @@ This is what the app uses. LAN Control must be on for each light in the Govee Ho
 | Power | `{"msg":{"cmd":"turn","data":{"value":1}}}` to `<light ip>:4003` (0 = off) | none |
 | Brightness | `{"msg":{"cmd":"brightness","data":{"value":100}}}` (1 to 100) | none |
 | Status | `{"msg":{"cmd":"devStatus","data":{}}}` | To port 4002: `onOff`, `brightness`, `color`, `colorTemInKelvin` |
-| Per-bulb colors | `{"msg":{"cmd":"razer","data":{"pt":"<base64 frame>"}}}` | none |
+| Per-bulb colors (Razer models) | `{"msg":{"cmd":"razer","data":{"pt":"<base64 frame>"}}}` | none |
+| Static per-bulb drawing (H705B) | `{"msg":{"cmd":"ptReal","data":{"command":["<base64 frame>","..."]}}}` | none |
 
 A razer frame is `BB 00 <length> <payload>`, then one byte that XORs all the bytes before it. The whole thing is base64-encoded into `pt`.
 
@@ -40,15 +41,23 @@ Tested Nov 11, 2026 on an H608B (Wi-Fi firmware 1.01.17), H612B (1.06.24), H16C0
 - An H6056 answers the scan without an `ip` field. The address the reply came from is the light.
 - A plain color command takes a light out of per-bulb mode: an H6056 streaming a pattern showed one solid color within 1.5 s of a `colorwc`, with no per-bulb-mode-off packet.
 - `devStatus` never shows per-bulb colors or whether per-bulb mode is on. Check by eye or camera.
-- Slot counts for 103 models, most of them unconfirmed, are in [models.json](../models.json).
+- Slot counts for 104 models, most of them unconfirmed, are in [models.json](../models.json).
 
 On Nov 29, 2026, a user verified per-bulb Paint and moving effects on the H7038 across both 15-bulb strands. Govee Home showed **FW Version 1.02.03**.
 
 Sources: [Govee LAN guide](https://app-h5.govee.com/user-manual/wlan-guide), [LAN protocol notes, razer section](https://github.com/damient/govee-toolkit/blob/main/docs/protocol/lan.md#23-per-segment-color--the-razer-raw-channel).
 
+### H705B static drawings
+
+The H705B uses a separate `ptReal` drawing backend. A body starts with effect `02`, speed `00`, background brightness `64` (100), background RGB and a color-group count. Each group is its bulb count, RGB and zero-based bulb indices. The app uses the most common requested color as the background and groups the remaining indices by color.
+
+The body goes in 20-byte frames: `A3 00 01 <transfer count> 03` plus the first 14 body bytes, then `A3 <sequence>` plus up to 17 bytes per frame. The last transfer has sequence `FF`. An activation frame starts `33 05 0A 20 03 00 00`. Each frame is padded to 19 bytes and ends with their XOR checksum. All frames are Base64 encoded separately in one LAN `ptReal` message. A short body still gets a final `A3 FF` transfer frame.
+
+On one H705B installation with Wi-Fi firmware 2.06.02, 72 bulbs across six 12-bulb strands were addressed individually. The same count is not assumed for every installation; change it in Manage lights. Static drawings remain on the controller without continuous streaming. The app sends a new drawing when a static look changes or is restored after reconnect. `devStatus` does not report individual bulb colors, so the displayed pattern is the last commanded pattern, not physical confirmation. Animated rendering on this backend has not been validated.
+
 ## Bluetooth
 
-Bluetooth works through the `govee-ble-local` library, which handles the encryption (plain frames are ignored). On the H805D it reaches only 33 groups of 4 bulbs, and each command waits for an acknowledgement, so it is too coarse and slow for these effects. No supported way was found to upload a custom effect that runs on the light by itself: effects have to be streamed.
+Bluetooth works through the `govee-ble-local` library, which handles the encryption (plain frames are ignored). On the H805D it reaches only 33 groups of 4 bulbs, and each command waits for an acknowledgement, so it is too coarse and slow for these effects. H805D moving effects have to be streamed; the H705B LAN drawing path is a separate static protocol.
 
 The app does not use Bluetooth.
 
