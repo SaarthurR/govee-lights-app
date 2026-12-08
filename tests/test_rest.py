@@ -44,13 +44,19 @@ class Rest(unittest.TestCase):
         discover.assert_not_called()  # a retry would turn the light back on while the Mac sleeps
 
     def test_arm_waits_for_a_power_command(self):
-        with patch.object(app, "DRY", False), patch.object(app, "send"), patch.object(app, "razer") as razer, patch.object(app.time, "sleep") as sleep:
+        with patch.object(app, "DRY", False), patch.object(app, "send"), patch.object(app, "razer") as razer, patch.object(app.threading, "Timer") as timer:
             app.push("on", {"on": True})
-            sleep.assert_called_once_with(app.ARM_WAIT)
+            timer.assert_called_once_with(app.ARM_WAIT, app.arm, ("on",))
+            razer.assert_not_called()  # not before the light has finished powering on
+            app.arm("on")
             razer.assert_called_once_with("on", app.ARM)
-            sleep.reset_mock()
+            razer.reset_mock(); timer.reset_mock()
             app.push("on", {"effect": "chase"})
-            sleep.assert_not_called()  # no power change: per-bulb mode goes on at once
+            timer.assert_not_called()
+            razer.assert_called_once_with("on", app.ARM)  # no power change: per-bulb mode goes on at once
+            razer.reset_mock()
+            app.push("on", {"on": False}); app.arm("on")
+            razer.assert_not_called()  # turned off before the wait ended
 
     def test_no_stream_while_resting_until_resume(self):
         app.rest()

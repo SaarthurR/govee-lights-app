@@ -414,7 +414,7 @@ def razer_frame(colors):
 
 
 ARM = [0xBB, 0x00, 0x01, 0xB1, 0x01]  # per-bulb mode on; re-sending it while streaming blacks the strip out
-ARM_WAIT = 0.5  # seconds after a power command before per-bulb mode goes on
+ARM_WAIT = 1.5  # seconds (0.5 was too short for one H805D) after a power command before per-bulb mode goes on
 ARM_PT = base64.b64encode(bytes(ARM + [0x0A])).decode()  # ARM as it goes out, with its checksum
 
 
@@ -842,13 +842,22 @@ def push(key, p, remember=True, *, persist=True):
         if persist:
             save()
     if s["on"] and not white and not failed:
-        try:
-            if "on" in p and not DRY:
-                time.sleep(ARM_WAIT)  # a power command makes the light reload its own last look; an ARM sent before that is undone
-            razer(key, ARM)
-        except OSError as e:
-            s["error"] = f"send: {e}"
+        if "on" in p and not DRY:  # a power command makes the light reload its own last look; an ARM sent before that is undone
+            threading.Timer(ARM_WAIT, arm, (key,)).start()
+        else:
+            arm(key)
     return added
+
+
+def arm(key):
+    """Per-bulb mode on, if the light still wants the stream (it may have been turned off or changed meanwhile)."""
+    s = st.get(key)
+    if not s or not s["on"] or key in paused:
+        return
+    try:
+        razer(key, ARM)
+    except OSError as e:
+        s["error"] = f"send: {e}"
 
 
 def undo(key, *, persist=True):
