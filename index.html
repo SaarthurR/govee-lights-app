@@ -640,27 +640,28 @@
   </div>
   <div class="wstep" data-step="claude">
     <h1 class="wtitle">Ask Claude</h1>
-    <p class="wline">Claude is on this computer. Use it to make looks and schedules by just typing? It uses your Claude account.</p>
+    <p class="wline">Make looks and schedules by typing. Uses your Claude account.</p>
     <div class="row wgo"><button class="btn grow" onclick="useAsk(false)">Not now</button><button class="btn dark grow" onclick="useAsk(true)">Turn on</button></div>
   </div>
   <div class="wstep" data-step="extras">
     <h1 class="wtitle">A few extras</h1>
-    <p class="wline">Optional. You can change these any time in Settings.</p>
+    <p class="wline">Optional. Change them anytime in Settings.</p>
     <div class="wextras">
-      <label class="setrow" for="wDim"><span>Extra dim<small>Brightness goes below 1% with darker colors.</small></span><input type="checkbox" class="switch" role="switch" id="wDim" onchange="post('/api/extra-dim', {enabled:this.checked})"></label>
-      <label class="setrow" for="wUntested" id="wUntestedRow" hidden><span>Try untested models<small>Per-bulb effects on lights nobody has confirmed yet.</small></span><input type="checkbox" class="switch" role="switch" id="wUntested" onchange="post('/api/untested', {enabled:this.checked})"></label>
+      <label class="setrow" for="wDim"><span>Extra dim<small>Go below 1% brightness.</small></span><input type="checkbox" class="switch" role="switch" id="wDim" onchange="post('/api/extra-dim', {enabled:this.checked})"></label>
+      <label class="setrow" for="wUntested" id="wUntestedRow" hidden><span>Try untested models<small>Per-bulb effects on unconfirmed lights.</small></span><input type="checkbox" class="switch" role="switch" id="wUntested" onchange="post('/api/untested', {enabled:this.checked})"></label>
     </div>
     <button class="btn dark wgo" onclick="step(1)">Continue</button>
   </div>
   <div class="wstep" data-step="feedback">
     <h1 class="wtitle">This app is new</h1>
-    <p class="wline"><b>Found a bug?</b> It may have some. Tap <b>Report a problem</b> at the bottom of any page. It opens a GitHub issue with your app version and light models, never your names or addresses.</p>
-    <p class="wline"><b>Missing a feature?</b> Tap <b>Report a problem</b> too and say what you want. Most likely I can add it.</p>
+    <p class="wline"><b>Found a bug?</b> Tap <b>Report a problem</b> at the bottom.</p>
+    <p class="wline"><b>Missing a feature?</b> Same button. I can probably add it.</p>
+    <p class="hint">Sends your app version and light models only.</p>
     <button class="btn dark wgo" onclick="step(1)">Got it</button>
   </div>
   <div class="wstep" data-step="done">
     <h1 class="wtitle">You’re set.</h1>
-    <p class="wline">Close this window anytime. Your lights and timers keep going.</p>
+    <p class="wline">Your lights and timers keep going when you close this.</p>
     <button class="btn dark wgo" onclick="closeSetup()">Open my lights</button>
   </div>
   <button class="btn" id="setupDone" style="width:100%" onclick="closeSetup()" hidden>Done</button>
@@ -1851,7 +1852,7 @@ function drawLan() {
   const {asked, fallback} = state.lan, wait = asked && !fallback && Date.now() - netAt < 15000;  // the macOS alert may still be up
   const off = asked && !wait;
   $('netTitle').textContent = !off ? 'Local network access' : fallback ? 'One more install step' : 'Access is off';
-  $('netLine').textContent = !off ? 'Your lights are on your Wi\u2011Fi. macOS asks before any app talks to devices on your Wi\u2011Fi. Govee Lights only talks to your lights.'
+  $('netLine').textContent = !off ? 'macOS asks before an app talks to devices on your Wi\u2011Fi. Govee Lights only talks to your lights.'
     : fallback ? 'This Mac needs Apple’s free developer tools, so macOS can let Govee Lights reach your lights.' : 'Govee Lights can’t reach your lights until Local Network is on for it.';
   $('netAsk').hidden = off; $('netGo').hidden = asked; $('netWait').hidden = !wait;
   $('netOff').hidden = !off || fallback; $('netFix').hidden = !off || !fallback;
@@ -1914,7 +1915,7 @@ function drawSetup() {
   $('setupList').replaceChildren(...rows);
   const first = !saved.length;
   $('setupTitle').textContent = wsteps ? 'Find your lights' : first ? 'Set up your lights' : 'Manage lights';
-  $('setupIntro').textContent = scanning ? 'Looking for lights on your Wi-Fi…' : wsteps ? (rows.length ? 'Tap Flash to blink a light and see which one it is, then give it a name.' : '')
+  $('setupIntro').textContent = scanning ? 'Looking for lights on your Wi-Fi…' : wsteps ? (rows.length ? 'Tap Flash to find each light, then name it.' : '')
     : found.length ? (first ? 'Found on your Wi-Fi. Tap Flash to blink a light and see which one it is, then give it a name you’ll recognize.' : 'New lights found on your Wi-Fi. Tap Flash to see which one is which, then tick the ones to add.')
     : first ? 'The app looks for Govee lights on your Wi-Fi.' : 'Rename a light, or forget one you no longer use. Flash blinks a light so you can see which one it is. To add a light, turn on LAN Control for it, then tap Scan again.';
   $('setupIntro').classList.toggle('scanning', scanning); $('setupIntro').hidden = !$('setupIntro').textContent;
