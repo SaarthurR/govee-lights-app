@@ -2124,7 +2124,7 @@ function optBar(box, o, name) {
   const bar = document.createElement('div'); bar.className = 'optbar';
   const speedy = !NO_SPEED.includes(o.look.effect);
   bar.innerHTML = (speedy ? `<div class="ctl grow"><label class="small" for="optSpeed">Speed <b id="optSpeedVal" aria-hidden="true"></b></label><input type="range" id="optSpeed" min="0.1" max="4" step="0.05"></div>` : '<span class="grow"></span>')
-    + '<button class="btn" data-a="back">Back to before</button><button class="btn dark" data-a="keep">Keep this</button>';
+    + '<button class="btn" data-a="back">Undo</button><button class="btn dark" data-a="keep">Keep this</button>';
   const cards = [...box.querySelectorAll('.opt')], cols = getComputedStyle(box).gridTemplateColumns.split(' ').length, i = cards.indexOf(o);
   cards[Math.min(cards.length - 1, Math.floor(i / cols) * cols + cols - 1)].after(bar);  // right under the picked card's row
   if (speedy) {
@@ -2136,7 +2136,7 @@ function optBar(box, o, name) {
     }, 120); });
   }
   bar.querySelector('[data-a=back]').onclick = async () => {
-    if (optBefore && (await set(optBefore, 'Back to how it was'))?.ok) { optBefore = null; o.classList.remove('on'); bar.remove(); }
+    if (optBefore && (await set(optBefore, 'Put your old look back'))?.ok) { optBefore = null; o.classList.remove('on'); bar.remove(); }
   };
   bar.querySelector('[data-a=keep]').onclick = () => {
     optBefore = null; box.classList.add('kept'); toast(`Kept ${name}`);
