@@ -194,7 +194,7 @@ class FixChecks(unittest.TestCase):
         self.assertNotIn("a", app.paused)
         stamp = 125
         with patch.object(app, "discover", return_value={"a": {}}):
-            for _ in app.BACKOFF:  # each try re-sends the look; the light keeps saying off
+            for _ in range(app.LOST_TRIES):  # each try re-sends the look; the light keeps saying off
                 app.reconnect_tick(stamp); app.reconnect_tick(stamp + 5)  # first sight, then the 5 s try
                 self.assertFalse(app.st["a"]["error"])
                 app.command_at["a"] = stamp
@@ -222,19 +222,27 @@ class FixChecks(unittest.TestCase):
         with patch.object(app, "discover", return_value={}), patch.object(app, "reconnect") as again:
             app.reconnect_tick(0)
             self.assertEqual(app.retry["a"][0], 0)
-            for now, tries in ((5, 1), (20, 2), (50, 3), (109, 3), (110, 4)):
+            app.reconnect_tick(4.9)
+            self.assertEqual(app.retry["a"][0], 0)
+            now = 0
+            for tries, wait in enumerate(app.BACKOFF, 1):
+                now += wait
+                self.assertTrue(self.state("a")["reconnecting"])
                 app.reconnect_tick(now)
                 self.assertEqual(app.retry["a"][0], tries)
             again.assert_not_called()
+        self.assertGreater(now, 600)  # keeps trying for minutes before it asks the user
         self.assertFalse(self.state("a")["reconnecting"])  # gave up the quick tries: the page offers Reconnect
+        app.reconnect_tick(now + 119)
+        self.assertEqual(app.retry["a"][0], len(app.BACKOFF))  # still trying, every 2 min
         with patch.object(app, "discover", return_value={"a": {}}):
-            app.reconnect_tick(170)
+            app.reconnect_tick(now + 120)
         self.assertFalse(app.st["a"]["error"])
         self.assertNotIn("a", app.retry)
         app.st["b"]["error"] = "stream: Host is down"
         self.assertTrue(self.state("b")["reconnecting"])
         app.paused.add("b")
-        app.reconnect_tick(200)
+        app.reconnect_tick(now + 999)
         self.assertNotIn("b", app.retry)  # an outside change waits for Resume
 
     def test_settings_reject_bad_bulbs_and_non_boolean_power(self):
@@ -260,13 +268,14 @@ class FixChecks(unittest.TestCase):
             self.answer([dict(type="undo", target="all")])
         self.assertEqual(app.st, incompatible)
         with patch.object(app, "send", side_effect=OSError("test failure")):
-            with self.assertRaises(OSError):
-                app.undo("a")
-        self.assertEqual(app.st["a"]["history"], before["a"]["history"])
-        app.undo("a")
+            app.undo("a")  # unreachable: the undo still counts and the light gets it on reconnect
+        self.assertTrue(app.st["a"]["error"])
         self.assertEqual(app.st["a"]["effect"], app.DEFAULT["effect"])
         self.assertEqual(app.st["a"]["history"], [])
         self.assertEqual(json.loads(app.SAVE.read_text())["a"]["history"], [])
+        with patch.object(app, "discover", return_value={"a": {}}):
+            app.reconnect_tick(0); app.reconnect_tick(5)
+        self.assertFalse(app.st["a"]["error"])
 
     def test_all_theme_save_requires_one_look(self):
         app.push("a", dict(colors=[[255, 0, 0]]))
@@ -366,13 +375,13 @@ class FixChecks(unittest.TestCase):
             if key == "b":
                 raise OSError("second light failed")
             return original(key, *args)
-        with patch.object(app, "send", side_effect=fail_second), patch.object(app, "save", wraps=app.save) as save:
-            with self.assertRaises(OSError):
-                self.answer([dict(type="set", target="all", settings=dict(on=False))])
-            save.assert_called_once()
+        with patch.object(app, "send", side_effect=fail_second):
+            self.answer([dict(type="set", target="all", settings=dict(on=False))])  # no connection error in the chat
         saved = json.loads(app.SAVE.read_text())
         self.assertFalse(saved["a"]["look"]["on"])
-        self.assertTrue(saved["b"]["look"]["on"])
+        self.assertFalse(saved["b"]["look"]["on"])  # saved anyway; reconnect_tick sends it when b answers
+        self.assertFalse(app.st["a"]["error"])
+        self.assertTrue(app.st["b"]["error"])
 
     def test_reconnect_only_pushes_to_lights_seen_in_scan(self):
         app.st["b"]["error"] = "not found"

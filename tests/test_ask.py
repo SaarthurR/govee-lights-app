@@ -285,9 +285,11 @@ class AskChecks(unittest.TestCase):
         with patch.object(app, "flash") as flash:
             self.ask([dict(type="flash", target="all")])
             self.assertEqual(flash.call_count, 2)
-        with patch.object(app, "discover", return_value=dict.fromkeys(self.keys)), patch.object(app, "reconnect") as reconnect:
+        with patch.object(app, "reconnect") as reconnect:
             self.ask([dict(type="reconnect", target="all")])
-            self.assertEqual(reconnect.call_count, 2)
+            reconnect.assert_not_called()  # handed to reconnect_tick; the page shows Reconnecting…
+        self.assertEqual({k: app.retry[k][1] for k in self.keys}, dict.fromkeys(self.keys, 0))
+        with patch.object(app, "discover", return_value=dict.fromkeys(self.keys)):
             self.ask([dict(type="scan")], [])
         with patch.object(app, "import_devices") as refresh, patch.object(app, "disconnect_govee") as disconnect:
             self.ask([dict(type="govee_refresh")], [])

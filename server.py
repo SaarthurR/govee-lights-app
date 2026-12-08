@@ -113,7 +113,8 @@ command_at = {}
 heard = {}  # light -> when a status sample last matched what we think its power is
 unheard = {}  # light -> (the lost command's time, lost commands in a row): re-sent a few times before we believe the light
 retry = {}  # light -> (tries, next try, monotonic): lights with an error get found and re-sent on their own
-BACKOFF = (5, 15, 30)  # seconds before each try; the page says "Reconnecting" for these, then every 60 s quietly
+BACKOFF = (5, 10, 15, 30, 30) + (60,) * 9  # seconds before each try (~11 min): the page says "Reconnecting…", then shows Reconnect
+LOST_TRIES = 3  # a light that ignores our power command this many times in a row is believed (someone else changed it)
 # Lights drop commands sent back to back. With no gap, per-bulb mode came on for 5 of 12 lights across three runs
 # (H608B, H612B, H16C0, H61D3); with a gap it came on for 12 of 12 (tested Nov 11, 2026). See docs/protocol.md.
 GAP = 0.12  # seconds between commands to one light; stream frames are not held back
@@ -338,17 +339,15 @@ def play_scene(keys, name, *, remember=True, persist=True):
         commands[key] = encode_scene(scene["param"], scene["code"])
     with lock:
         for key, packets in commands.items():
-            was_paused = key in paused
             paused.add(key)
             try:
                 send(key, "ptReal", {"command": packets})
-            except OSError:
-                if not was_paused:
-                    paused.discard(key)
-                raise
+                error = None
+            except OSError as e:  # unreachable: keep the new look; reconnect_tick plays it when the light is back
+                error = f"send: {e}"
             if remember:
                 st[key]["history"] = (st[key]["history"] + [look(st[key])])[-HISTORY:]
-            st[key].update(effect="scene", scene=name, error=None)
+            st[key].update(effect="scene", scene=name, error=error)
             if persist:
                 save()
     return True
@@ -793,14 +792,18 @@ def clean(p, n=N):
 
 
 def push(key, p, remember=True, *, persist=True):
-    """Send settings to the light. Hardware first, so the saved look only changes if the send works."""
+    """Send settings to the light, then save them. If the light can't be reached the look is still saved with an error,
+    and reconnect_tick sends it when the light is back (the user never has to ask twice)."""
     p = light_settings(key, p)
     if p.get("effect") == "scene":
         return play_scene([key], p["scene"], remember=remember, persist=persist)
     if st[key]["effect"] == "scene" and not any(k in p for k in ("effect", "colors", "bulbs", "animation")):
-        for field, cmd in (("on", "turn"), ("brightness", "brightness")):
-            if field in p:
-                send(key, cmd, {"value": max(1, int(p[field])) if field == "brightness" else int(p[field])})
+        try:
+            for field, cmd in (("on", "turn"), ("brightness", "brightness")):
+                if field in p:
+                    send(key, cmd, {"value": max(1, int(p[field])) if field == "brightness" else int(p[field])})
+        except OSError as e:
+            p["error"] = f"send: {e}"
         st[key].update(p)
         if persist:
             save()
@@ -813,14 +816,18 @@ def push(key, p, remember=True, *, persist=True):
         paused.add(key)
     else:
         paused.discard(key)
-    if (white or not capability(key)["razer"]) and p.get("on", st[key]["on"]):  # a color command can wake a light that is off; it also ends per-bulb mode
-        k = p.get("kelvin", st[key]["kelvin"]) if white else 0
-        c = kelvin_rgb(k) if white else dim([(p.get("colors") or st[key]["colors"])[0]], p.get("brightness", st[key]["brightness"]))[0]
-        send(key, "colorwc", {"color": dict(zip(("r", "g", "b"), c)), "colorTemInKelvin": k})
-    if "on" in p:
-        send(key, "turn", {"value": 1 if p["on"] else 0})
-    if "brightness" in p:
-        send(key, "brightness", {"value": max(1, int(p["brightness"]))})  # the light's lowest step; extra dim goes on in the colors
+    failed = None
+    try:
+        if (white or not capability(key)["razer"]) and p.get("on", st[key]["on"]):  # a color command can wake a light that is off; it also ends per-bulb mode
+            k = p.get("kelvin", st[key]["kelvin"]) if white else 0
+            c = kelvin_rgb(k) if white else dim([(p.get("colors") or st[key]["colors"])[0]], p.get("brightness", st[key]["brightness"]))[0]
+            send(key, "colorwc", {"color": dict(zip(("r", "g", "b"), c)), "colorTemInKelvin": k})
+        if "on" in p:
+            send(key, "turn", {"value": 1 if p["on"] else 0})
+        if "brightness" in p:
+            send(key, "brightness", {"value": max(1, int(p["brightness"]))})  # the light's lowest step; extra dim goes on in the colors
+    except OSError as e:
+        failed = f"send: {e}"
     with lock:
         s = st[key]
         before = look(s)
@@ -829,11 +836,14 @@ def push(key, p, remember=True, *, persist=True):
         added = remember and any(s[k] != before[k] for k in KEYS if k not in ("on", "brightness"))
         if added:
             s["history"] = (s["history"] + [before])[-HISTORY:]  # only looks go in undo, not on/off taps
-        s["error"] = None
+        s["error"] = failed
         if persist:
             save()
-    if s["on"] and not white:
-        razer(key, ARM)
+    if s["on"] and not white and not failed:
+        try:
+            razer(key, ARM)
+        except OSError as e:
+            s["error"] = f"send: {e}"
     return added
 
 
@@ -1152,6 +1162,8 @@ def update_loop():
 def reconnect(key):
     """Re-send power, brightness and per-bulb mode (after a power cut or a router change). Run discover() first."""
     push(key, look(st[key]), remember=False)
+    if st[key]["error"]:
+        raise OSError(st[key]["error"])
 
 
 resting = False  # the Mac is going to sleep or the app is quitting: no stream until resume()
@@ -1539,7 +1551,7 @@ def observe_power(dev, power, now, stamp):
             last, n = unheard.get(dev, (None, 0))
             if last != sent:
                 unheard[dev] = (sent, n := n + 1)
-            if n <= len(BACKOFF):
+            if n <= LOST_TRIES:
                 st[dev]["error"] = "missed a command"  # reconnect_tick re-sends the look
                 return
             unheard.pop(dev)  # it keeps refusing: believe the light
@@ -1616,7 +1628,7 @@ def status_loop():
 def reconnect_tick(now):
     """Find lights with an error again and re-send their look: at 5, 15 and 30 s, then every minute."""
     for k, s in list(st.items()):
-        if not s["error"] or k in paused:
+        if not s["error"] or k in paused and s["effect"] not in ("scene", "white"):
             retry.pop(k, None)  # fixed, or an outside change the user resumes by hand
         elif k not in retry:
             retry[k] = (0, now + BACKOFF[0])
@@ -1635,7 +1647,7 @@ def reconnect_tick(now):
             retry.pop(k, None)
         except (OSError, KeyError):  # KeyError: forgotten mid-try
             n = retry.get(k, (0,))[0] + 1
-            retry[k] = (n, now + (BACKOFF[n] if n < len(BACKOFF) else 60))
+            retry[k] = (n, now + (BACKOFF[n] if n < len(BACKOFF) else 120))
 
 
 def reconnect_loop():
@@ -1946,12 +1958,10 @@ def _apply_answer(answer, keys):
                     raise ValueError("Pick a saved or discovered light to flash. Scan if needed.")
                 for k in targets:
                     flash(k)
-            elif kind == "reconnect":
-                seen = discover()
-                if any(k not in seen for k in targets):
-                    raise ValueError("Could not find the light. Check power and LAN Control, then scan again.")
+            elif kind == "reconnect":  # handed to reconnect_tick: connection news shows in the page's alert, never in the chat
                 for k in targets:
-                    reconnect(k)
+                    st[k]["error"] = st[k]["error"] or "asked to reconnect"
+                    retry[k] = (0, 0)
             elif kind == "forget_light":
                 for k in targets:
                     forget_light(k)

@@ -249,7 +249,8 @@
   .alert span { flex:1; min-width:160px; }
   .alert .btn { border-color:var(--bad-line); background:var(--card); color:var(--bad); }
   .alert.wait { background:var(--soft); color:var(--ink); min-height:60px; }
-  .alert.wait::after { content:""; width:32px; aspect-ratio:4; margin-right:8px; --g:no-repeat radial-gradient(circle closest-side, var(--mute) 90%, #0000);
+  .alert.wait span { flex:0 0 auto; min-width:0; }
+  .alert.wait::after { content:""; width:24px; aspect-ratio:4; margin-top:6px; --g:no-repeat radial-gradient(circle closest-side, var(--mute) 90%, #0000);
     background:var(--g) 0 50%, var(--g) 50% 50%, var(--g) 100% 50%; background-size:calc(100% / 3) 100%; animation:dots 1s linear infinite; }
   .list:empty { display:none; }
   .list { margin:8px 0 0; padding-left:20px; font-size:14px; line-height:1.5; }
@@ -321,18 +322,19 @@
   @keyframes rise { from { opacity:0; translate:0 6px; } }
   /* new theme or timer: fades in, a bright ring runs once around its edge, then the whole ring glows and dims (border-beam idea, plain CSS) */
   @property --beam { syntax:'<angle>'; inherits:false; initial-value:0deg; }
-  :root { --fresh:#ffa62b; } :root[data-theme=dark] { --fresh:#ffc266; }
+  :root { --fresh:#ffa62b; --wash:rgb(255 166 43 / .12); } :root[data-theme=dark] { --fresh:#ffc266; --wash:rgb(255 255 255 / .1); }
   .fresh { position:relative; animation:freshin 420ms var(--ease-out) backwards; border-radius:var(--r); }
   .timer.fresh { border-radius:12px; }
   .fresh::before, .fresh::after { content:""; position:absolute; inset:-3px; border-radius:calc(var(--r) + 3px); padding:2px; pointer-events:none; z-index:2;
     -webkit-mask:linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite:xor; mask:linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); }
   .timer.fresh::before, .timer.fresh::after { inset:2px -10px; border-radius:14px; }
-  .fresh::after { background:conic-gradient(from var(--beam), transparent 0deg 250deg, var(--fresh) 320deg, #fff 352deg, transparent 360deg); animation:beam 900ms cubic-bezier(.45, .05, .35, 1) 150ms both, out 300ms ease-out 1000ms forwards; }
-  .fresh::before { background:var(--fresh); opacity:0; box-shadow:0 0 18px var(--fresh); animation:ringglow 1300ms var(--ease-out) 950ms; }
+  /* the beam is still moving while it fades, and the glow + wash cross-fade in under it, so there is no stop-then-fade seam */
+  .fresh::after { background:conic-gradient(from var(--beam), transparent 0deg 250deg, var(--fresh) 320deg, #fff 352deg, transparent 360deg); animation:beam 1200ms cubic-bezier(.35, 0, .25, 1) 150ms both, out 500ms ease-in-out 1000ms forwards; }
+  .fresh::before { padding:0; -webkit-mask:none; mask:none; border:2px solid var(--fresh); background:var(--wash); box-shadow:0 0 16px -2px var(--fresh); opacity:0; animation:ringglow 1700ms linear 850ms; }
   @keyframes freshin { from { opacity:0; scale:.96; } }
   @keyframes beam { from { --beam:0deg; } to { --beam:360deg; } }
   @keyframes out { to { opacity:0; } }
-  @keyframes ringglow { 15% { opacity:1; } to { opacity:0; } }
+  @keyframes ringglow { from { opacity:0; animation-timing-function:ease-in-out; } 25% { opacity:1; animation-timing-function:cubic-bezier(.3, 0, .2, 1); } to { opacity:0; } }
   .composer { display:flex; align-items:center; gap:8px; background:var(--soft); border:1px solid var(--line); border-radius:var(--r); padding:4px 4px 4px 16px; transition:background-color 150ms var(--ease-out), border-color 150ms var(--ease-out), box-shadow 150ms var(--ease-out); }
   .composer:focus-within { background:var(--card); border-color:var(--ink); }
   .composer input { flex:1; min-width:0; min-height:38px; border:0; padding:0; background:none; font:inherit; color:var(--ink); }
@@ -1086,7 +1088,7 @@ function smooth(box, sel, render, mark = true) {
   if (!calm && h0 !== h1) box.animate([{height: h0 + 'px'}, {height: h1 + 'px'}], {duration: 450, easing: ease});
 }
 function ring(els) {
-  els.forEach(e => { e.classList.remove('fresh'); void e.offsetWidth; e.classList.add('fresh'); setTimeout(() => e.classList.remove('fresh'), 2400); });
+  els.forEach(e => { e.classList.remove('fresh'); void e.offsetWidth; e.classList.add('fresh'); setTimeout(() => e.classList.remove('fresh'), 2700); });
   els[0]?.scrollIntoView({block: 'nearest', behavior: stillMotion.matches ? 'auto' : 'smooth'});
 }
 function ringPending() {  // new themes or timers Claude made while the user was on another page
@@ -1675,9 +1677,9 @@ function syncControls() {
   $('power').classList.toggle('on', !!s.on); $('power').setAttribute('aria-pressed', !!s.on);
   $('undo').disabled = !s.undo;
   const down = (light === 'all' ? ids() : [light]).filter(k => state.lights[k] && state.lights[k].error);
-  const lost = down.filter(k => !state.lights[k].reconnecting).map(nameOf), trying = down.filter(k => state.lights[k].reconnecting).map(nameOf);
+  const lost = down.filter(k => !state.lights[k].reconnecting).map(nameOf);
   if (lost.length) alertUI(`Can’t reach ${and(lost)}.`, 'Reconnect');
-  else if (trying.length) alertUI(`Reconnecting to ${and(trying)}`, '', true);
+  else if (down.length) alertUI('Reconnecting', '', true);  // the dots say "…"; the server keeps trying for ~11 min
   else alertUI(s.paused && !['scene', 'white'].includes(s.effect) ? 'Changed in another app.' : '', 'Resume');
   document.querySelectorAll('#effects .tile').forEach(b => b.classList.toggle('on', b.dataset.e === s.effect));
   document.querySelectorAll('#groups .tile, #mythemes .tile').forEach(b => { const p = JSON.parse(b.dataset.look); b.classList.toggle('on', Object.keys(p).every(k => same(p[k], s[k]))); });

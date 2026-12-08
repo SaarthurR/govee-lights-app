@@ -134,10 +134,11 @@ class SceneChecks(unittest.TestCase):
             self.assertEqual(json.loads(sock.sendto.call_args.args[0])['msg']['cmd'], 'ptReal')
         app.push('H805D', {'effect': 'wave'})
         with patch.object(app, 'send', side_effect=OSError):
-            with self.assertRaises(OSError):
-                app.play_scene(['H805D'], 'Forest')
-        self.assertNotIn('H805D', app.paused)
-        self.assertEqual(app.st['H805D']['effect'], 'wave')
+            app.play_scene(['H805D'], 'Forest')  # unreachable: the scene is kept and played on reconnect
+        self.assertEqual(app.st['H805D']['effect'], 'scene')
+        self.assertTrue(app.st['H805D']['error'])
+        app.reconnect_tick(0)
+        self.assertIn('H805D', app.retry)  # scenes are paused, but still our own look to re-send
 
     def test_disk_cache_offline_and_missing(self):
         app.scene_cache.clear()
