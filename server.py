@@ -210,12 +210,17 @@ def wake():
         print("found:", {short(k): d["ip"] for k, d in discover().items()} or "no lights yet (turn on LAN Control in the Govee Home app)")
     except OSError as e:
         print("scan failed:", e)
-    for k, s in list(st.items()):
-        if k not in paused or s["effect"] in ("scene", "white"):  # outside changes stay until the user resumes
-            try:
-                reconnect(k)
-            except OSError as e:
-                s["error"] = f"reconnect: {e}"
+    for k in list(st):
+        restore(k)
+
+
+def restore(k):
+    s = st[k]
+    if k not in paused or s["effect"] in ("scene", "white"):  # outside changes stay until the user resumes
+        try:
+            reconnect(k)
+        except OSError as e:
+            s["error"] = f"reconnect: {e}"
 
 
 def send(key, cmd, data):
@@ -1204,10 +1209,25 @@ def rest():
             pass
 
 
-def resume():
+def resume(wait=20):
+    """After wake: each light gets its look back the moment it answers at its saved address (Wi-Fi takes a few seconds
+    to return; a fixed wait plus a 3 s scan made this ~10 s). One that never answers is retried by reconnect_tick."""
     global resting
+    left = {d["ip"]: k for k, d in list(lights.items()) if k in st}
+    answered = []
+    end = time.monotonic() + wait
+    while left and time.monotonic() < end:
+        try:
+            answered += [left.pop(addr) for addr, _ in statuses(list(left))]
+        except OSError:  # no network yet
+            pass
+        if left:
+            time.sleep(0.5)
     resting = False
-    wake()
+    for k in answered:
+        restore(k)
+    for k in left.values():
+        st[k]["error"] = "no answer"
 
 
 def watch_sleep():
@@ -1232,8 +1252,8 @@ def watch_sleep():
                 iokit.IOAllowPowerChange(root[0], arg)
         elif msg == 0xE0000270:  # kIOMessageCanSystemSleep
             iokit.IOAllowPowerChange(root[0], arg)
-        elif msg == 0xE0000300:  # kIOMessageSystemHasPoweredOn: give Wi-Fi a moment to come back
-            threading.Timer(5, resume).start()
+        elif msg == 0xE0000300:  # kIOMessageSystemHasPoweredOn
+            threading.Thread(target=resume, daemon=True).start()
 
     callback, port, notifier = CB(on_power), ctypes.c_void_p(), ctypes.c_uint()
     root.append(iokit.IORegisterForSystemPower(None, ctypes.byref(port), callback, ctypes.byref(notifier)))

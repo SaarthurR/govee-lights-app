@@ -76,10 +76,20 @@ class Rest(unittest.TestCase):
             app.send("on", "razer", {"pt": "AAAA"})
             sock.sendto.assert_called_once()  # the same frame goes out once resting ends
             app.resting = True
-        with patch.object(app, "wake") as wake:
-            app.resume()
+        ip = {k: f"10.0.0.{i}" for i, k in enumerate(app.lights)}
+        for k, a in ip.items():
+            app.lights[k]["ip"] = a
+        replies = iter([OSError("no network yet"), [(ip["on"], False)], [(ip[k], False) for k in ("solid", "off", "white")]])
+        def statuses(addrs):
+            r = next(replies, [])
+            if isinstance(r, Exception):
+                raise r
+            return r
+        with patch.object(app, "statuses", statuses), patch.object(app, "restore") as restore, patch.object(app.time, "sleep"):
+            app.resume(wait=0.5)
         self.assertFalse(app.resting)
-        wake.assert_called_once()
+        self.assertEqual([c.args[0] for c in restore.call_args_list], ["on", "solid", "off", "white"])  # each as it answers
+        self.assertEqual(app.st["bulb"]["error"], "no answer")  # never answered: reconnect_tick scans for it
 
     @unittest.skipUnless(sys.platform == "darwin", "macOS power notifications")
     def test_sleep_watch_registers(self):
