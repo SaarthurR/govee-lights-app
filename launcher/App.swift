@@ -1,7 +1,7 @@
 import Cocoa
 import WebKit
 
-final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate {
+final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate, WKScriptMessageHandler {
     var window: NSWindow!
     var web: WKWebView!
     var loading = false
@@ -33,7 +33,9 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate
         windowMenu.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         windowItem.submenu = windowMenu
         NSApp.mainMenu = menu
-        web = WKWebView()
+        let config = WKWebViewConfiguration()
+        config.userContentController.add(self, name: "theme")
+        web = WKWebView(frame: .zero, configuration: config)
         web.uiDelegate = self
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1280, height: 860),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
@@ -51,6 +53,11 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         load()
+    }
+    // The page's light/dark toggle can differ from the Mac's; the title bar and window color follow the page.
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard let mode = message.body as? String else { return }
+        window.appearance = NSAppearance(named: mode == "dark" ? .darkAqua : .aqua)
     }
     func load() {
         guard !loading else { return }

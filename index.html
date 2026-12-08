@@ -148,7 +148,7 @@
   #boot .bar i { display:block; height:100%; background:var(--ink); border-radius:inherit; transform-origin:left; transform:scaleX(.2); transition:transform 180ms var(--ease-out); }
   #boot p { margin:0; min-height:22px; font-size:16px; font-weight:500; color:var(--ink); font-variant-numeric:tabular-nums; }
   html.booted #boot { opacity:0; pointer-events:none; }
-  html { scrollbar-gutter:stable both-edges; }  /* a scrollbar on one page and not the next no longer shifts the layout */
+  html { scrollbar-gutter:stable both-edges; background:var(--bg); }  /* bg: the gutters show the page color, not the window's */  /* a scrollbar on one page and not the next no longer shifts the layout */
   html:has(#boot), html:has(dialog[open]) { overflow:hidden; }  /* the page behind a popup or the launch bar never scrolls */
   .upd { display:flex; flex-direction:column; align-items:center; gap:8px; padding:24px; text-align:center; }
   .card.upd h2 { margin:8px 0 0; }
@@ -362,9 +362,8 @@
   .tile.on { border-color:var(--ink); box-shadow:inset 0 0 0 1px var(--ink); }
   .tile canvas { width:100%; height:26px; display:block; border-radius:6px; background:#141414; margin-bottom:8px; }
   .tile span { font-size:14px; font-weight:500; }
-  .tile.add { border-style:dashed; color:var(--mute); }
-  .tile.add i { display:grid; place-items:center; height:26px; margin-bottom:8px; }
-  .tile.add:hover { color:var(--ink); }
+  #askCard.nudge { animation:nudge 1400ms var(--ease-out); }  /* + New effect: "type it here" */
+  @keyframes nudge { 0%, 55% { box-shadow:0 0 0 2px var(--fresh), 0 0 18px -2px var(--fresh); } }
   .group-title { font-size:15px; font-weight:600; color:var(--ink); margin:0 0 8px; }
   .group + .group { margin-top:24px; }
   #sceneFavs h3, #sceneCategories h3 { font-size:15px; font-weight:600; margin:24px 0 8px; }
@@ -792,7 +791,7 @@
   </div>
 
   <div class="card" id="fxCard" data-advanced>
-    <h2>Effects</h2>
+    <div class="head"><h2>Effects</h2><button class="linkbtn" id="newFx" aria-label="New effect" title="New effect" onclick="newEffect()"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button></div>
     <div class="row fx" id="motionControls" data-advanced style="gap:16px;margin:0 0 16px">
       <div class="ctl grow"><label class="small" for="speed">Speed <b id="speedVal" aria-hidden="true"></b></label><input type="range" id="speed" min="0.1" max="4" step="0.05" value="1"></div>
       <div class="ctl grow"><label class="small" for="amount"><span id="amountLabel">Amount</span> <b id="amountVal" aria-hidden="true"></b></label><input type="range" id="amount" min="0.05" max="1" step="0.01" value="0.5"></div>
@@ -1033,8 +1032,6 @@ async function loadPreviews() {
       items.forEach(([name, s, frames]) => { const b = tile(g.lastChild, name, frames, () => playLook(name, s)); b.dataset.look = JSON.stringify(s); });
     });
     Object.entries(p.effects).forEach(([e, frames]) => { const b = tile($('effects'), NAMES[e] || e, frames, () => set({effect:e, on:true}, `${NAMES[e] || e} on ${where()}`)); b.dataset.e = e; });
-    const add = Object.assign(document.createElement('button'), {className: 'tile add', id: 'newFx', hidden: $('askCard').hidden, onclick: newEffect});
-    add.innerHTML = '<i aria-hidden="true"><svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></i><span>New effect</span>'; $('effects').appendChild(add);
     await loadThemes(); animate(); syncControls(); drawTimers();
     bootStep('themes');
   } catch (e) { setTimeout(loadPreviews, 2000); }
@@ -1808,6 +1805,7 @@ function markLooks() {
 }
 function newEffect() {  // effects are built in; a new one is a look Claude makes, kept with Save as theme
   $('askText').placeholder = 'Describe an effect: slow purple waves with gold sparkles…'; $('askText').focus();
+  const c = $('askCard'); c.classList.remove('nudge'); void c.offsetWidth; c.classList.add('nudge'); setTimeout(() => c.classList.remove('nudge'), 1400);
 }
 function askOpen(on) {
   if (!on) $('askText').blur();
@@ -2198,6 +2196,7 @@ function applyTheme(fade) {
   if (fade && root.dataset.theme !== mode) { root.classList.add('theming'); clearTimeout(themeTimer); themeTimer = setTimeout(() => root.classList.remove('theming'), 300); }
   root.dataset.theme = mode;
   document.querySelector('meta[name=theme-color]').content = mode === 'dark' ? '#1b1a18' : '#f6f5f2';
+  window.webkit?.messageHandlers?.theme?.postMessage(mode);  // Mac app: title bar and window color follow the page
   const next = mode === 'dark' ? 'Light mode' : 'Dark mode';
   $('themeBtn').setAttribute('aria-label', next); $('themeBtn').title = next; $('themePick').value = pref;
 }
@@ -2348,7 +2347,7 @@ async function refresh(quick) {  // quick = only the bulbs; the rest of the page
   $('tryUntested').checked = $('wUntested').checked = !!state.untested; $('wDim').checked = !!state.extra_dim;
   $('wUntestedRow').hidden = !Object.values(state.lights || {}).some(l => l.untested);
   $('pingOn').checked = state.ping !== false; $('extraDim').checked = !!state.extra_dim; $('bright').min = state.extra_dim ? -10 : 1; $('bright').classList.toggle('extra', !!state.extra_dim);
-  $('askCard').hidden = $('themesAsk').hidden = !(state.claude && state.ask); if ($('newFx')) $('newFx').hidden = $('askCard').hidden;
+  $('askCard').hidden = $('themesAsk').hidden = !(state.claude && state.ask); $('newFx').hidden = $('askCard').hidden;
   $('askUse').hidden = !state.claude; $('askUse').checked = !!state.ask; $('askGet').hidden = state.claude;
   $('noLights').hidden = ids().length > 0;
   $('liveCard').hidden = $('colorCard').hidden = $('fxCard').hidden = !ids().length;  // no light to send them to
