@@ -489,7 +489,7 @@
   button, .btn, .chip, .tile, .sw, .slot, .bulb { touch-action:manipulation; }
   button:not(:disabled):active { scale:.97; }
   .bulb { transition:background-color 150ms linear, scale 150ms ease-out; }
-  #strip.sweeping .bulb { transition:scale 150ms ease-out; }  /* each bulb switches hard as the sweep reaches it, no fade */
+  #strip.sweeping .bulb { transition:background-color 320ms var(--ease-out), scale 150ms ease-out; }  /* each bulb fades into the new look as the sweep reaches it */
   .btn.dark:disabled { opacity:1; background:var(--soft); color:var(--mute); border-color:var(--soft); }
   button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible, a:focus-visible { outline:2px solid var(--ink); outline-offset:2px; }
   [tabindex="-1"]:focus { outline:none; }  /* sheet titles take the first focus so no control opens ringed */
@@ -1705,7 +1705,7 @@ function draw() {
   paintStrip();
 }
 // a new look runs down the preview one bulb at a time, like a painter; the light itself already changed at once
-const SWEEP_MS = 450;
+const SWEEP_MS = 600;
 let lookKey = '', lookLight = '', onStrip = [], swept = null, sweepRaf = 0;
 const lookOf = s => s ? JSON.stringify(['on', 'effect', 'colors', 'scene', 'animation', 'kelvin', 'bulbs'].map(k => s[k])) : '';
 const sweepFront = (ms, n) => Math.floor(ms / SWEEP_MS * n);  // bulbs before this index show the new look
@@ -2100,8 +2100,7 @@ async function ask(text, mine) {  // mine = its bubble, already shown dimmed whi
 }
 let queued = [];  // [text, bubble] sent one by one after the current answer
 // option cards: Claude suggests 2-4 looks; tap one to try it on the light, tune its speed, then keep it or go back
-let optBefore = null;  // the look before the first try, for "Back to before"
-const LOOK_KEYS = ['on', 'brightness', 'effect', 'colors', 'speed', 'amount', 'bulbs', 'animation', 'kelvin', 'scene'];
+let optBefore = null;  // tried an option since the cards came: later tries share one undo step
 const pace = v => v < .6 ? 'Slow' : v > 1.6 ? 'Fast' : 'Medium';
 const optMeta = s => [NAMES[s.effect] || (s.effect === 'custom' ? 'Custom' : s.effect), NO_SPEED.includes(s.effect) ? '' : pace(s.speed ?? 1)].filter(Boolean).join(' · ');
 function optionCards(list) {
@@ -2121,10 +2120,9 @@ function optionCards(list) {
 }
 async function tryOption(box, o, name) {
   if (o.classList.contains('on')) return;
-  const before = optBefore || Object.fromEntries(LOOK_KEYS.filter(k => cur()?.[k] !== undefined).map(k => [k, cur()[k]]));
-  const j = await post('/api/set', {settings: {...o.look, on: true}}, null);
+  const j = await post('/api/set', {settings: {...o.look, on: true}, again: !!optBefore}, null);
   if (!j?.ok) return;
-  optBefore = before;
+  optBefore = true;
   document.querySelectorAll('.opt').forEach(x => x.classList.toggle('on', x === o));
   box.classList.remove('kept'); optBar(box, o, name);
 }
@@ -2140,12 +2138,12 @@ function optBar(box, o, name) {
     const r = $('optSpeed'); r.value = o.look.speed ?? 1; wireRange(r); let t;
     r.addEventListener('input', () => { clearTimeout(t); t = setTimeout(async () => {
       o.look.speed = +r.value; o.querySelector('small').textContent = optMeta(o.look);
-      post('/api/set', {settings: {speed: o.look.speed}}, null);
+      post('/api/set', {settings: {speed: o.look.speed}, again: true}, null);
       try { o.clip.frames = (await (await fetch('/api/clip', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({settings: o.look})})).json()).frames || o.clip.frames; } catch (_) {}
     }, 120); });
   }
   bar.querySelector('[data-a=back]').onclick = async () => {
-    if (optBefore && (await set(optBefore, 'Put your old look back'))?.ok) { optBefore = null; o.classList.remove('on'); bar.remove(); }
+    if (optBefore && (await post('/api/undo', {}, 'Put your old look back'))?.ok) { optBefore = null; o.classList.remove('on'); bar.remove(); }
   };
   bar.querySelector('[data-a=keep]').onclick = () => {
     optBefore = null; box.classList.add('kept'); toast(`Kept ${name}`);

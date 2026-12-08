@@ -205,6 +205,34 @@ class FixChecks(unittest.TestCase):
         self.assertFalse(app.st["a"]["error"])
         self.assertFalse(app.outside.get("a"))  # ambiguous timing is not a warning event
 
+    def test_undo_after_trying_options_goes_back_to_off(self):
+        app.push("a", dict(effect="solid", on=False))
+        app.st["a"]["history"] = []
+        self.assertEqual(self.post("/api/set", dict(light="a", settings=dict(effect="wave", on=True)))[0], 200)
+        self.assertEqual(self.post("/api/set", dict(light="a", settings=dict(effect="fire", on=True), again=True))[0], 200)
+        self.assertEqual(self.post("/api/set", dict(light="a", settings=dict(speed=2), again=True))[0], 200)
+        self.assertEqual(len(app.st["a"]["history"]), 1)  # every try is one step
+        app.st["a"]["history"] = []
+        app.load()  # the step survives a restart
+        self.assertEqual(len(app.st["a"]["history"]), 1)
+        app.undo("a")
+        self.assertFalse(app.st["a"]["on"])
+        self.assertEqual(app.st["a"]["effect"], "solid")
+        app.push("a", dict(on=True))  # a plain on tap is not an undo step
+        app.push("a", dict(effect="wave"))
+        app.undo("a")
+        self.assertTrue(app.st["a"]["on"])  # the look step did not change power, so undo keeps it on
+
+    def test_wake_puts_off_lights_back_off(self):
+        app.st["a"]["on"] = False
+        with patch.object(app, "discover", return_value={}), patch.object(app, "send") as sent:
+            app.wake()
+        self.assertIn(("a", "turn", {"value": 0}), [c.args for c in sent.call_args_list])
+        app.paused.add("b")  # an outside change waits for Resume
+        with patch.object(app, "discover", return_value={}), patch.object(app, "send") as sent:
+            app.wake()
+        self.assertNotIn("b", [c.args[0] for c in sent.call_args_list])
+
     def test_seen_command_clears_lost_count(self):
         app.command_at["a"] = 100
         app.observe_power("a", False, dt.datetime(2026, 11, 7, 12), 125)

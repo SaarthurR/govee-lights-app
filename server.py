@@ -204,13 +204,14 @@ def fallback_app():  # the no-swiftc build is a script, which macOS can't list u
 
 
 def wake():
-    """Startup scan, then each saved look again."""
+    """Startup scan, then every saved look again, off lights too: a light that lost the stream (quit, update, sleep)
+    may be playing an old Govee look, and the app must never say off while it is on. status_loop then checks."""
     try:
         print("found:", {short(k): d["ip"] for k, d in discover().items()} or "no lights yet (turn on LAN Control in the Govee Home app)")
     except OSError as e:
         print("scan failed:", e)
     for k, s in list(st.items()):
-        if s["on"] and k not in paused:
+        if k not in paused or s["effect"] in ("scene", "white"):  # outside changes stay until the user resumes
             try:
                 reconnect(k)
             except OSError as e:
@@ -713,7 +714,7 @@ def load():
             try:
                 if not isinstance(h, dict):
                     raise ValueError("Invalid saved history")
-                valid.append(clean(dict(DEFAULT, **h)))
+                valid.append(clean(dict(DEFAULT, **h)) | ({"woke": True} if h.get("woke") is True else {}))
             except (ValueError, TypeError, OverflowError):
                 bad = True
         try:
@@ -834,8 +835,8 @@ def push(key, p, remember=True, *, persist=True):
         s.update(p)
         s["frame"] = [[int(v) for v in c] for c in render(s, time.time(), capability(key)["bulbs"])]
         added = remember and any(s[k] != before[k] for k in KEYS if k not in ("on", "brightness"))
-        if added:
-            s["history"] = (s["history"] + [before])[-HISTORY:]  # only looks go in undo, not on/off taps
+        if added:  # only looks go in undo, not on/off taps; a look that also turned the light on (or off) undoes that too
+            s["history"] = (s["history"] + [before | ({"woke": True} if before["on"] != s["on"] else {})])[-HISTORY:]
         s["error"] = failed
         if persist:
             save()
@@ -851,7 +852,8 @@ def undo(key, *, persist=True):
     with lock:
         if not st[key]["history"]:
             raise ValueError("Nothing to undo.")
-        prev = {k: v for k, v in st[key]["history"][-1].items() if k not in ("on", "brightness")}
+        last = st[key]["history"][-1]
+        prev = {k: v for k, v in last.items() if k not in ("on", "brightness", "woke")} | ({"on": last["on"]} if last.get("woke") else {})
         push(key, prev, remember=False, persist=persist)
         st[key]["history"].pop()
         if persist:
@@ -2364,8 +2366,8 @@ class H(BaseHTTPRequestHandler):
                         if not fields or fields - {"speed", "amount", "brightness"}:
                             raise ValueError("Only speed, amount and brightness can be auto-saved.")
                         updated = clean(dict(themes[theme], **{f: settings[f] for f in fields}))
-                    for k, p in changes.items():
-                        push(k, p, persist=theme is None)
+                    for k, p in changes.items():  # again: another option card tried, so one Undo goes back to before the first
+                        push(k, p, body.get("again") is not True, persist=theme is None)
                     if theme is not None:
                         save_theme(theme, updated)
                     return self.reply(200, {"ok": True} | ({"theme": theme, "saved": themes[theme]} if theme is not None else {}))
