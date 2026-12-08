@@ -20,7 +20,7 @@ class FixChecks(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.old_save = app.SAVE
         app.SAVE = Path(self.tmp.name) / "state.json"
-        for d in (app.lights, app.st, app.schedule, app.themes, app.found, app.outside, app.observed, app.command_at):
+        for d in (app.lights, app.st, app.schedule, app.themes, app.found, app.outside, app.observed, app.command_at, app.heard, app.unheard, app.retry):
             d.clear()
         app.paused.clear(); app.fired.clear()
         app.location = None
@@ -40,6 +40,14 @@ class FixChecks(unittest.TestCase):
         handler.reply = lambda code, body: result.append((code, body))
         handler.do_POST()
         return result[0]
+
+    def state(self, k):
+        h = object.__new__(app.H)
+        h.path, h.client_address, h.headers = "/api/state", ("127.0.0.1", 0), {"Host": "localhost"}
+        out = []
+        h.reply = lambda code, body, *a: out.append(body)
+        h.do_GET()
+        return out[0]["lights"][k]
 
     def test_two_color_effects_use_every_color(self):
         cs = [[255, 0, 0], [0, 0, 255], [0, 255, 0], [255, 255, 0]]
@@ -181,9 +189,53 @@ class FixChecks(unittest.TestCase):
             app.observe_power("a", False, dt.datetime(2026, 11, 7, 12), stamp)
             self.assertTrue(app.st["a"]["on"])
         app.observe_power("a", False, dt.datetime(2026, 11, 7, 12), 125)
-        self.assertFalse(app.st["a"]["on"])
+        self.assertTrue(app.st["a"]["on"])  # never seen on: the command was lost, so it gets re-sent, not paused
+        self.assertTrue(app.st["a"]["error"])
+        self.assertNotIn("a", app.paused)
+        stamp = 125
+        with patch.object(app, "discover", return_value={"a": {}}):
+            for _ in app.BACKOFF:  # each try re-sends the look; the light keeps saying off
+                app.reconnect_tick(stamp); app.reconnect_tick(stamp + 5)  # first sight, then the 5 s try
+                self.assertFalse(app.st["a"]["error"])
+                app.command_at["a"] = stamp
+                stamp += 25
+                app.observe_power("a", False, dt.datetime(2026, 11, 7, 12), stamp)
+        self.assertFalse(app.st["a"]["on"])  # it keeps refusing: believe the light
         self.assertIn("a", app.paused)
+        self.assertFalse(app.st["a"]["error"])
         self.assertFalse(app.outside.get("a"))  # ambiguous timing is not a warning event
+
+    def test_seen_command_clears_lost_count(self):
+        app.command_at["a"] = 100
+        app.observe_power("a", False, dt.datetime(2026, 11, 7, 12), 125)
+        self.assertIn("a", app.unheard)
+        app.observe_power("a", True, dt.datetime(2026, 11, 7, 12), 130)
+        self.assertNotIn("a", app.unheard)
+        app.st["a"]["error"] = None
+        app.observe_power("a", True, dt.datetime(2026, 11, 7, 12), 135)
+        app.observe_power("a", False, dt.datetime(2026, 11, 7, 12), 140)  # a later change on the light is a real outside change
+        self.assertIn("a", app.paused)
+        self.assertFalse(app.st["a"]["error"])
+
+    def test_unreachable_light_reconnects_on_its_own(self):
+        app.st["a"]["error"] = "stream: Host is down"
+        with patch.object(app, "discover", return_value={}), patch.object(app, "reconnect") as again:
+            app.reconnect_tick(0)
+            self.assertEqual(app.retry["a"][0], 0)
+            for now, tries in ((5, 1), (20, 2), (50, 3), (109, 3), (110, 4)):
+                app.reconnect_tick(now)
+                self.assertEqual(app.retry["a"][0], tries)
+            again.assert_not_called()
+        self.assertFalse(self.state("a")["reconnecting"])  # gave up the quick tries: the page offers Reconnect
+        with patch.object(app, "discover", return_value={"a": {}}):
+            app.reconnect_tick(170)
+        self.assertFalse(app.st["a"]["error"])
+        self.assertNotIn("a", app.retry)
+        app.st["b"]["error"] = "stream: Host is down"
+        self.assertTrue(self.state("b")["reconnecting"])
+        app.paused.add("b")
+        app.reconnect_tick(200)
+        self.assertNotIn("b", app.retry)  # an outside change waits for Resume
 
     def test_settings_reject_bad_bulbs_and_non_boolean_power(self):
         before = copy.deepcopy(app.st)

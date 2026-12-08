@@ -248,6 +248,9 @@
   .alert { display:flex; align-items:center; gap:8px; flex-wrap:wrap; background:var(--bad-soft); color:var(--bad); border-radius:var(--r); padding:8px 8px 8px 16px; margin-bottom:16px; font-size:15px; font-weight:500; }
   .alert span { flex:1; min-width:160px; }
   .alert .btn { border-color:var(--bad-line); background:var(--card); color:var(--bad); }
+  .alert.wait { background:var(--soft); color:var(--ink); min-height:60px; }
+  .alert.wait::after { content:""; width:32px; aspect-ratio:4; margin-right:8px; --g:no-repeat radial-gradient(circle closest-side, var(--mute) 90%, #0000);
+    background:var(--g) 0 50%, var(--g) 50% 50%, var(--g) 100% 50%; background-size:calc(100% / 3) 100%; animation:dots 1s linear infinite; }
   .list:empty { display:none; }
   .list { margin:8px 0 0; padding-left:20px; font-size:14px; line-height:1.5; }
   /* settings rows: label left, one control right, hairlines between */
@@ -1414,13 +1417,14 @@ async function adaptEffects() {  // re-render effect previews in the current col
   } catch (e) { fxKey = ''; }
 }
 async function reconnect(b) {  // takes ~3 s while the server looks for the lights
-  const t = b.textContent; b.disabled = true; b.textContent = 'Reconnecting…';
-  await post('/api/reconnect', {}, `Reconnected ${where()}`);
+  const t = b.textContent, resume = t === 'Resume'; b.disabled = true; b.textContent = resume ? 'Resuming…' : 'Reconnecting…';
+  await post('/api/reconnect', {}, `${resume ? 'Resumed' : 'Reconnected'} ${where()}`);
   b.disabled = false; b.textContent = t;
 }
-function alertUI(msg, fix) {  // only touch the text when it changes, so screen readers announce it once
+function alertUI(msg, fix, wait) {  // fix = the button's label, if any; only touch the text when it changes, so screen readers announce it once
   if ($('alertText').textContent !== msg) $('alertText').textContent = msg;
-  $('alert').hidden = !msg; $('alertFix').hidden = !fix;
+  $('alert').hidden = !msg; $('alert').classList.toggle('wait', !!wait);
+  $('alertFix').hidden = !fix; if (fix && !$('alertFix').disabled) $('alertFix').textContent = fix;
 }
 let picked = 0;
 const SWATCHES = [['Gold',[255,200,80]],['Silver',[255,255,255]],['Candle',[255,150,60]],['Warm white',[255,190,110]],['Daylight',[225,235,255]],['Orange',[255,110,0]],['Amber',[255,150,0]],['Ember',[255,70,0]],['Ruby',[255,0,40]],['Deep red',[200,0,10]],['Rose',[255,60,120]],['Magenta',[255,0,140]],['Purple',[120,0,255]],['Royal blue',[40,40,255]],['Ice',[150,200,255]],['Teal',[0,200,200]],['Emerald',[0,200,80]],['Lime',[150,255,0]]];
@@ -1670,8 +1674,11 @@ function syncControls() {
   }
   $('power').classList.toggle('on', !!s.on); $('power').setAttribute('aria-pressed', !!s.on);
   $('undo').disabled = !s.undo;
-  const down = (light === 'all' ? ids() : [light]).filter(k => state.lights[k] && state.lights[k].error).map(nameOf);
-  alertUI(down.length ? `${and(down)} stopped responding.` : s.paused && !['scene', 'white'].includes(s.effect) ? 'Something else changed this light. Streaming is paused. Tap a look or Reconnect to resume.' : '', true);
+  const down = (light === 'all' ? ids() : [light]).filter(k => state.lights[k] && state.lights[k].error);
+  const lost = down.filter(k => !state.lights[k].reconnecting).map(nameOf), trying = down.filter(k => state.lights[k].reconnecting).map(nameOf);
+  if (lost.length) alertUI(`Can’t reach ${and(lost)}.`, 'Reconnect');
+  else if (trying.length) alertUI(`Reconnecting to ${and(trying)}`, '', true);
+  else alertUI(s.paused && !['scene', 'white'].includes(s.effect) ? 'Changed in another app.' : '', 'Resume');
   document.querySelectorAll('#effects .tile').forEach(b => b.classList.toggle('on', b.dataset.e === s.effect));
   document.querySelectorAll('#groups .tile, #mythemes .tile').forEach(b => { const p = JSON.parse(b.dataset.look); b.classList.toggle('on', Object.keys(p).every(k => same(p[k], s[k]))); });
   markOnlightScene();
@@ -2309,9 +2316,9 @@ async function refresh(quick) {  // quick = only the bulbs; the rest of the page
     // a restart is back in a few seconds (an update restarts twice on a Mac): keep quiet until it is clearly gone
     if (updStep === 'installing' && $('updTitle').textContent !== 'Almost done…') { $('updTitle').animate?.([{opacity: 0}, {opacity: 1}], 200); $('updTitle').textContent = 'Almost done…'; }
     if (Date.now() - downSince < (updStep === 'installing' || restarting ? 30000 : 5000)) return;
-    disconnected = true; bootEnd('Can’t reach the app'); alertUI('Can’t reach the app. Check this computer is awake and on the same Wi-Fi.', false); return; }
+    disconnected = true; bootEnd('Can’t reach the app'); alertUI('Can’t reach the app. Check this computer is awake and on the same Wi-Fi.', ''); return; }
   downSince = 0;
-  if (disconnected) { alertUI('', false); disconnected = false; }
+  if (disconnected) { alertUI('', ''); disconnected = false; }
   if (quick) return;
   if (serverVersion && state.update?.version !== serverVersion) {  // new version: reload once its server has stayed up a moment
     restarting = true; newSince ||= Date.now();

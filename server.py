@@ -110,6 +110,10 @@ govee_lock = threading.Lock()
 govee_read_at = 0.0
 observed = {}  # last successful LAN sample, never persisted as a fresh baseline
 command_at = {}
+heard = {}  # light -> when a status sample last matched what we think its power is
+unheard = {}  # light -> (the lost command's time, lost commands in a row): re-sent a few times before we believe the light
+retry = {}  # light -> (tries, next try, monotonic): lights with an error get found and re-sent on their own
+BACKOFF = (5, 15, 30)  # seconds before each try; the page says "Reconnecting" for these, then every 60 s quietly
 # Lights drop commands sent back to back. With no gap, per-bulb mode came on for 5 of 12 lights across three runs
 # (H608B, H612B, H16C0, H61D3); with a gap it came on for 12 of 12 (tested Nov 11, 2026). See docs/protocol.md.
 GAP = 0.12  # seconds between commands to one light; stream frames are not held back
@@ -1370,7 +1374,7 @@ def forget_light(dev):
     with lock:
         if dev not in lights:
             raise ValueError("That light was removed. Reload the page.")
-        for d in (lights, st, schedule, outside, observed, command_at, sent_at):
+        for d in (lights, st, schedule, outside, observed, command_at, sent_at, heard, unheard, retry):
             d.pop(dev, None)
         paused.discard(dev)
         save()
@@ -1525,6 +1529,26 @@ def observe_power(dev, power, now, stamp):
             return
         previous = observed.get(dev)
         observed[dev] = (power, stamp)
+        sent = command_at.get(dev, -1000)
+        if st[dev]["on"] == power:
+            heard[dev] = stamp
+            unheard.pop(dev, None)
+        elif sent > heard.get(dev, -1000):  # our last power command was never seen on the light: it was lost, not overruled
+            if stamp - sent < 20:
+                return
+            last, n = unheard.get(dev, (None, 0))
+            if last != sent:
+                unheard[dev] = (sent, n := n + 1)
+            if n <= len(BACKOFF):
+                st[dev]["error"] = "missed a command"  # reconnect_tick re-sends the look
+                return
+            unheard.pop(dev)  # it keeps refusing: believe the light
+            st[dev]["error"] = None
+            retry.pop(dev, None)
+            paused.add(dev)
+            st[dev]["on"] = power
+            save()
+            return
         if previous is None or stamp - previous[1] > 30:
             if st[dev]["on"] != power:
                 paused.add(dev)
@@ -1574,6 +1598,7 @@ def statuses(addrs):
 
 
 def status_loop():
+    began = time.monotonic()
     while True:
         if not DRY:
             try:
@@ -1582,7 +1607,44 @@ def status_loop():
                     observe_power(targets[addr], power, dt.datetime.now(), time.monotonic())
             except OSError:
                 pass  # missing samples cannot establish a timed power change
+            for dev in list(lights):  # a light that stops answering (Wi-Fi drop, power cut) gets found again by reconnect_tick
+                if dev in st and not st[dev]["error"] and time.monotonic() - observed.get(dev, (None, began))[1] > 30:
+                    st[dev]["error"] = "no answer"
         time.sleep(5)
+
+
+def reconnect_tick(now):
+    """Find lights with an error again and re-send their look: at 5, 15 and 30 s, then every minute."""
+    for k, s in list(st.items()):
+        if not s["error"] or k in paused:
+            retry.pop(k, None)  # fixed, or an outside change the user resumes by hand
+        elif k not in retry:
+            retry[k] = (0, now + BACKOFF[0])
+    due = [k for k, (_, at) in list(retry.items()) if at <= now]
+    if not due:
+        return
+    try:
+        seen = discover()
+    except OSError:
+        seen = {}
+    for k in due:
+        try:
+            if k not in seen:
+                raise OSError("not found")
+            reconnect(k)  # clears the error
+            retry.pop(k, None)
+        except (OSError, KeyError):  # KeyError: forgotten mid-try
+            n = retry.get(k, (0,))[0] + 1
+            retry[k] = (n, now + (BACKOFF[n] if n < len(BACKOFF) else 60))
+
+
+def reconnect_loop():
+    while True:
+        time.sleep(1)
+        try:
+            reconnect_tick(time.monotonic())
+        except Exception as e:  # never let one bad try stop the loop
+            print("reconnect:", e)
 
 
 def flash(dev, step=0.35):
@@ -2110,7 +2172,7 @@ class H(BaseHTTPRequestHandler):
             show = parse_qs(urlparse(self.path).query).get("light", ["all"])[0]  # the page polls 25x/s: send only the shown light's bulbs
             saved = list(lights.items())
             allowed = lan_allowed()
-            return self.reply(200, {"lights": {k: {x: v for x, v in st[k].items() if x != "history" and (x != "frame" or show in ("all", k))} | {"undo": len(st[k]["history"]), "short": short(k), "paused": k in paused} | ({"frame": scene_frame(k)} if st[k]["effect"] == "scene" and show in ("all", k) else {}) | ({"frame": render(st[k], 0, capability(k)["bulbs"]), "before_white": next((h["effect"] for h in reversed(st[k]["history"]) if h.get("effect") not in ("white", "scene")), "solid")} if st[k]["effect"] == "white" and show in ("all", k) else {}) | d | {"capabilities": capability(k), "untested": d.get("sku") in UNTESTED, "known": d.get("sku") in MODELS}
+            return self.reply(200, {"lights": {k: {x: v for x, v in st[k].items() if x != "history" and (x != "frame" or show in ("all", k))} | {"undo": len(st[k]["history"]), "short": short(k), "paused": k in paused, "reconnecting": bool(st[k]["error"]) and retry.get(k, (0,))[0] < len(BACKOFF)} | ({"frame": scene_frame(k)} if st[k]["effect"] == "scene" and show in ("all", k) else {}) | ({"frame": render(st[k], 0, capability(k)["bulbs"]), "before_white": next((h["effect"] for h in reversed(st[k]["history"]) if h.get("effect") not in ("white", "scene")), "solid")} if st[k]["effect"] == "white" and show in ("all", k) else {}) | d | {"capabilities": capability(k), "untested": d.get("sku") in UNTESTED, "known": d.get("sku") in MODELS}
                                                for k, d in saved if k in st},
                                     "found": [{"id": k, "sku": d["sku"], "short": short(k)} for k, d in found.items() if k not in lights],
                                     "n": N, "phone": PHONE, "phone_ip": PHONE_IP, "version": VERSION, "claude": CLAUDE, "ask": ask_on, "untested": try_untested, "extra_dim": extra_dim, "ping": ping_on, "fav_scenes": fav_scenes, "update": update.settings(APP_VERSION),
@@ -2362,6 +2424,7 @@ if __name__ == "__main__":
         ctypes.windll.kernel32.SetPriorityClass(ctypes.windll.kernel32.GetCurrentProcess(), 0x8000)  # ABOVE_NORMAL
     threading.Thread(target=streamer, daemon=True).start()
     threading.Thread(target=rediscover_loop, daemon=True).start()
+    threading.Thread(target=reconnect_loop, daemon=True).start()
     threading.Thread(target=schedule_loop, daemon=True).start()
     threading.Thread(target=fade_loop, daemon=True).start()
     threading.Thread(target=ping_loop, daemon=True).start()
