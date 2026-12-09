@@ -130,7 +130,7 @@ CLAUDE = shutil.which("claude") is not None
 ask_on = True  # the user's Ask Claude choice; saves from before the choice count as on
 fav_scenes = []  # Govee scene names the user starred on the Scenes page
 extra_dim = False  # Settings: brightness under 1% darkens the streamed colors (the light's own brightness stops at 1)
-ping_on, pinged = True, ""  # Settings: one anonymous daily count (ping_tick); last day sent
+ping_on, pinged, install_id = True, "", os.urandom(8).hex()  # install_id: random, made once, so the daily count is installs, not pings; Settings: one anonymous daily count (ping_tick); last day sent
 try_untested = False  # Settings: also stream per-bulb to models whose count nobody has confirmed (UNTESTED)
 
 
@@ -619,6 +619,7 @@ def save():
     data["_extra_dim"] = extra_dim
     data["_ping"] = ping_on
     data["_pinged"] = pinged
+    data["_install_id"] = install_id
     data["_fav_scenes"] = fav_scenes
     data["_lan_asked"] = lan_asked
     tmp = SAVE.with_suffix(".tmp")
@@ -659,7 +660,7 @@ def load():
             bad = True
             return {}
         return value
-    global location, govee_key, ask_on, lan_asked, try_untested, fav_scenes, extra_dim, ping_on, pinged
+    global location, govee_key, ask_on, lan_asked, try_untested, fav_scenes, extra_dim, ping_on, pinged, install_id
     govee_key = data.get("_govee_key", "")
     if not isinstance(govee_key, str):
         bad, govee_key = True, ""
@@ -671,6 +672,8 @@ def load():
     lan_asked = data.get("_lan_asked") is True
     ping_on = data.get("_ping") is not False
     pinged = data.get("_pinged") if isinstance(data.get("_pinged"), str) else ""
+    if isinstance(data.get("_install_id"), str):
+        install_id = data["_install_id"]
     extra_dim = data.get("_extra_dim") is True  # before the looks load: it decides if a saved brightness under 1 stays
     favs = data.get("_fav_scenes", [])
     if isinstance(favs, list) and all(isinstance(f, str) and 0 < len(f) <= 80 for f in favs):
@@ -1141,11 +1144,11 @@ PING_KEY = "phc_mGpLLzJtYTToBF8uSkqkUxMMG9ANmQWKDBnpsRDmzy6P"  # a write-only pr
 
 
 def ping_tick(today):
-    """Once a day per install, one anonymous event: a new random id each time, the app version, nothing else. Settings can turn it off."""
+    """Once a day per install, one anonymous event: a random id made once for this install (not tied to you or your lights), the app version, nothing else. Settings can turn it off."""
     global pinged
     if not ping_on or pinged == today or DRY:
         return
-    body = json.dumps({"api_key": PING_KEY, "event": "govee lights daily", "distinct_id": os.urandom(8).hex(),
+    body = json.dumps({"api_key": PING_KEY, "event": "govee lights daily", "distinct_id": install_id,
                        "properties": {"$process_person_profile": False, "$geoip_disable": True, "version": APP_VERSION}}).encode()
     try:
         request.urlopen(request.Request(PING, body, {"Content-Type": "application/json"}), timeout=10).close()
