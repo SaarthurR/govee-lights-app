@@ -953,8 +953,8 @@ def clean_time(spec, location_set=None):
 
 def clean_timer(t, old=None, strict=True, saved=None, location_set=None):
     """A timer from the page or Claude, patched onto old (keeps old's id). strict: its theme must exist now."""
-    if not isinstance(t, dict) or set(t) - {"id", "time", "action", "days", "enabled", "theme", "fade"}:
-        raise ValueError("Send a timer as {time, action, days, enabled, theme, fade}.")
+    if not isinstance(t, dict) or set(t) - {"id", "time", "action", "days", "enabled", "theme", "fade", "once"}:
+        raise ValueError("Send a timer as {time, action, days, enabled, theme, fade, once}.")
     t = dict(old or {}, **t)
     if t.get("action") not in ("on", "off"):
         raise ValueError('A timer\'s action is "on" or "off".')
@@ -962,14 +962,14 @@ def clean_timer(t, old=None, strict=True, saved=None, location_set=None):
         raise ValueError("Pick a time.")
     if type(t.get("enabled", True)) is not bool:
         raise ValueError("enabled must be true or false.")
-    if type(t.get("fade", False)) is not bool:
-        raise ValueError("fade must be true or false.")
+    if type(t.get("fade", False)) is not bool or type(t.get("once", False)) is not bool:
+        raise ValueError("fade and once must be true or false.")
     theme = t.get("theme") if t["action"] == "on" else None  # an off timer has no look
     if theme is not None and (not isinstance(theme, str) or strict and theme not in (themes if saved is None else saved) and theme not in BUILTIN):
         raise ValueError("Pick one of your themes or presets, or keep the last look.")
     out = {"id": str((old or {}).get("id") or os.urandom(4).hex()), "time": clean_time(t["time"], location_set), "action": t["action"],
            "days": clean_days(t.get("days")), "enabled": t.get("enabled", True)}
-    return out | ({"theme": theme} if theme else {}) | ({"fade": True} if t.get("fade") else {})
+    return out | ({"theme": theme} if theme else {}) | ({"fade": True} if t.get("fade") else {}) | ({"once": True} if t.get("once") else {})
 
 
 def change_timers(scheds, keys, add=(), edit=(), delete=(), saved=None, location_set=None):
@@ -1089,6 +1089,9 @@ def schedule_tick(last, now):
             day += dt.timedelta(days=1)
         for at, k, t, occurrence in sorted(runs, key=lambda r: r[0]):
             fired.add(occurrence)
+            if t.get("once"):  # a one-time timer deletes itself when it runs
+                schedule[k]["timers"] = [x for x in schedule[k]["timers"] if x["id"] != t["id"]]
+                save()
             fades.pop(k, None)
             p = {"on": t["action"] == "on"}
             if t.get("theme"):
@@ -1802,7 +1805,7 @@ Actions:
 custom animation={"frames":[{"pattern":[RGB,...],"duration":seconds,"fade":0..1}],"shift":integer,"motion":"forward|center|outward","block":integer}. 1-16 frames, 1..bulbs colors/pattern repeated, duration 1/12..60s, fade at end toward next shifted frame; shift -bulbs..bulbs each frame; block 1..bulbs per color. Loop; speed multiplies playback, so send speed 1 with a new custom animation. Prefer short custom patterns for new effects. Slow police: red/blue pattern, block half bulbs, shift half bulbs, duration 2. center moves inward.
 {"type":"paint","indices":[0,1],"color":[r,g,b]} zero based: user-visible bulb 1 is index 0. Use paint for one bulb; leave all other bulbs/lights unchanged. Use supplied light ids/names and per-light capabilities; never assume two lights or group neighboring bulbs.
 {"type":"save_theme","name":"name","settings":{}} creates from DEFAULT + settings without a light; omit settings to save target's resulting look (one look required). Never save a look a theme already has (brightness aside): apply_theme that one. {"type":"apply_theme","name":"theme or preset"} restores saved settings including brightness; presets keep brightness. {"type":"rename_theme","name":"old","new":"new"}, {"type":"delete_theme","name":"name"}.
-{"type":"schedule","schedule":{"add":[{"time":"HH:MM|sunset|sunset-20","action":"on|off","days":[5,6],"theme":"name","enabled":true}],"edit":[{"id":"id","enabled":false}],"delete":["id"],"use":true}} optional keys; edit=id+changes. Mon=0..Sun=6, default daily; sunset offset +/-120min, requires location to run. theme/preset on timers only; omit=last look. fade:true = on rises from 1% over 15 min, off dims over 15 min then turns off (sunrise/sleep). Max 10 timers/light. use=master switch: no timer runs while false; set true whenever the user wants timers on or running, else keep. Never changes lights now. Midnight off ends the preceding on-night; use same days as on.
+{"type":"schedule","schedule":{"add":[{"time":"HH:MM|sunset|sunset-20","action":"on|off","days":[5,6],"theme":"name","enabled":true}],"edit":[{"id":"id","enabled":false}],"delete":["id"],"use":true}} optional keys; edit=id+changes. Mon=0..Sun=6, default daily; sunset offset +/-120min, requires location to run. theme/preset on timers only; omit=last look. fade:true = on rises from 1% over 15 min, off dims over 15 min then turns off (sunrise/sleep). once:true = runs one time at its next matching time, then deletes itself; for "in 30 min" or "tonight at 11" add a once timer using context now (local weekday HH:MM). Max 10 timers/light. use=master switch: no timer runs while false; set true whenever the user wants timers on or running, else keep. Never changes lights now. Midnight off ends the preceding on-night; use same days as on.
 {"type":"location","lat":number,"lon":number} only user-provided coordinates; ask if unknown. {"type":"rename_light","name":"name"}, {"type":"undo"}, {"type":"flash"}, {"type":"reconnect"}, {"type":"forget_light"}, {"type":"scan"}, {"type":"save_lights","lights":[{"id":"discovered id","name":"name"}]}. Setup/network/account actions must be alone; scan then let user choose discovered lights.
 {"type":"govee_refresh"}, {"type":"govee_disconnect"}, {"type":"govee_scenes"}, {"type":"ask_use","use":false}, {"type":"extra_dim","use":true} (Settings switch; off puts lights under 1% back at 1%), {"type":"clear_chat"}. Enter account keys in page; browser location/QR/preview/help are page controls. Keep brightness for other edits unless asked. Names max 30 light/40 theme. Chat expires in 5 min.
 Options: when the user asks for options, ideas, previews, choices or "a few" looks, reply with 2-4 "options":[{"name":"2-3 words","settings":{}}] and no actions; each a full distinct look (effect, colors, speed, amount; custom animation allowed; no on/brightness); say one short line. They preview and try them on the light themselves."""
@@ -1868,7 +1871,7 @@ def ask_prompt(keys, text):
                 "capabilities": capability(k), "schedule": schedule[k]} for k, v in st.items()}, "presets": BUILTIN, "extra_dim": extra_dim,
                 "themes": {k: small(v) for k, v in themes.items()},
                 "history": {k: [small(h) for h in st[k]["history"][-3:]] for k in keys},
-                "location_set": location is not None, "found": [{"id": k, "sku": d["sku"]} for k, d in found.items() if k not in lights],
+                "location_set": location is not None, "now": dt.datetime.now().strftime("%a %H:%M"), "found": [{"id": k, "sku": d["sku"]} for k, d in found.items() if k not in lights],
                 "chat": chat_view()["turns"], "request": text[:500]}
         return json.dumps(data, separators=(",", ":"))
 

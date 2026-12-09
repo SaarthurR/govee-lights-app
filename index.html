@@ -903,7 +903,8 @@
     <p class="hint" id="noSun">Sunset needs your location. <button type="button" class="linkbtn" onclick="$('timerSheet').close(); showPage('settings')">Set it in Settings</button></p>
     <div class="sheetrow" id="lookRow"><label for="timerLook">Look</label><select class="field" id="timerLook"></select></div>
     <label class="sheetrow" for="timerFade"><span>Fade slowly<small id="fadeNote"></small></span><input type="checkbox" class="switch" role="switch" id="timerFade"></label>
-    <div>
+    <label class="sheetrow" for="timerOnce"><span>Just once<small>Runs at the next time, then goes away</small></span><input type="checkbox" class="switch" role="switch" id="timerOnce"></label>
+    <div id="repeatBox">
       <div class="sheetrow"><span class="group-title" id="tDaysTitle">Repeat</span><div class="chips" id="dayQuick"></div></div>
       <div class="days" id="days" role="group" aria-labelledby="tDaysTitle"></div>
     </div>
@@ -1229,7 +1230,7 @@ function dayWords(days) {  // [4,5,6] -> "Fri–Sun", [0,2] -> "Mon, Wed"
   return runs.map(r => r.length > 2 ? `${SHORT[r[0]]}–${SHORT[r.at(-1)]}` : r.map(d => SHORT[d]).join(', ')).join(', ');
 }
 // "All": a timer every light has with the same settings shows once; twins = {light: its copy}, each copy keeps its own id
-const timerKey = t => JSON.stringify([[...t.days].sort(), t.action, t.time, t.theme || null, !!t.enabled, !!t.fade]);
+const timerKey = t => JSON.stringify([[...t.days].sort(), t.action, t.time, t.theme || null, !!t.enabled, !!t.fade, !!t.once]);
 function shareTimers(keys, sched) {  // -> {shared: [twins], own: {light: [timers no other light has]}}
   const own = Object.fromEntries(keys.map(k => [k, [...sched[k].timers]])), shared = [];
   if (keys.length > 1) for (const t of [...own[keys[0]]]) {
@@ -1248,8 +1249,8 @@ function timerRow(k, t, ts, twins) {
   const look = t.action === 'on' && t.theme && hasLook(t.theme) && t.theme;
   const what = t.fade ? (look ? look + ' · fade' : t.action === 'off' ? 'Fade off' : 'Fade on') : look || (t.action === 'off' ? 'Off' : 'On');
   const when = cell('at', at); if (sun) { when.insertAdjacentHTML('afterbegin', SUN); when.title = offsetWords(offsetOf(t.time)); }
-  b.append(cell('day', dayWords(t.days)), cell('t', what), when);
-  b.setAttribute('aria-label', `Edit timer: ${repeat(t.days, isNight(t, ts))}, ${what} at ${at}${sun ? ', ' + offsetWords(offsetOf(t.time)) : ''}`);
+  b.append(cell('day', t.once ? 'Once' : dayWords(t.days)), cell('t', what), when);
+  b.setAttribute('aria-label', `Edit timer: ${t.once ? 'Once' : repeat(t.days, isNight(t, ts))}, ${what} at ${at}${sun ? ', ' + offsetWords(offsetOf(t.time)) : ''}`);
   const sw = document.createElement('button'); sw.className = 'power' + (t.enabled ? ' on' : ''); sw.setAttribute('aria-pressed', t.enabled);
   sw.setAttribute('aria-label', `Use timer ${what} ${dayWords(t.days)}`);
   const change = x => ({edit: [{id: x.id, enabled: !t.enabled}]}), msg = `Timer ${t.enabled ? 'off' : 'on'}`;
@@ -1335,6 +1336,7 @@ function drawSheet() {
   $('lookRow').hidden = draft.action !== 'on'; $('timerLook').value = draft.theme;
   $('timerFade').checked = !!draft.fade; $('fadeNote').textContent = draft.action === 'on' ? 'Rises from 1% over 15 minutes' : 'Dims over 15 minutes, then turns off';
   $('days').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', draft.days.includes(+b.dataset.d)));
+  $('timerOnce').checked = !!draft.once; $('repeatBox').hidden = !!draft.once;
   const d = {...draft, id: draft.id || 'new'}, keys = draft.k === 'all' ? ids() : [draft.k];
   const lines = keys.flatMap(k => clashes(((sched[k] || {}).timers || []).filter(t => t.id !== (draft.twins?.[k] || draft).id).concat(d)).filter(c => c.includes(d)).map(clashWords));
   $('sheetClash').textContent = lines.join(' '); $('sheetClash').hidden = !lines.length;
@@ -1351,7 +1353,7 @@ async function saveEach(twins, change, msg) {  // a shared timer: the same call 
 }
 async function saveTimer() {
   if (!draft.days.length) return toast('Pick at least one day.', true);
-  const t = {time: draft.time, action: draft.action, days: draft.days, enabled: draft.enabled, theme: draft.action === 'on' && draft.theme || null, fade: !!draft.fade};
+  const t = {time: draft.time, action: draft.action, days: draft.days, enabled: draft.enabled, theme: draft.action === 'on' && draft.theme || null, fade: !!draft.fade, once: !!draft.once};
   const j = draft.twins ? await saveEach(draft.twins, x => ({edit: [{id: x.id, ...t}]}), 'Timer saved')
     : await saveTimers(draft.k, draft.id ? {edit: [{id: draft.id, ...t}]} : {add: [t]}, draft.id ? 'Timer saved' : `Timer added for ${draft.k === 'all' ? 'all lights' : nameOf(draft.k)}`);
   if (j && j.ok) $('timerSheet').close();
@@ -1369,6 +1371,7 @@ $('whenSeg').onclick = e => {
 $('offset').addEventListener('input', () => { draft.time = sunsetSpec(+$('offset').value); drawSheet(); });
 $('timerLook').onchange = () => { draft.theme = $('timerLook').value; };
 $('timerFade').onchange = () => { draft.fade = $('timerFade').checked; };
+$('timerOnce').onchange = () => { draft.once = $('timerOnce').checked; if (draft.once) draft.days = [...EVERY]; drawSheet(); };
 // scroll-wheel time picker: hour, minute, AM/PM; each column is a spin button for the keyboard and screen readers
 function makeWheel(box, onChange) {
   const cols = [['Hour', [...Array(12)].map((_, i) => String(i + 1))], ['Minute', [...Array(60)].map((_, i) => String(i).padStart(2, '0'))], ['AM or PM', ['AM', 'PM']]];
