@@ -13,7 +13,7 @@ This is what the app uses. LAN Control must be on for each light in the Govee Ho
 | Brightness | `{"msg":{"cmd":"brightness","data":{"value":100}}}` (1 to 100) | none |
 | Status | `{"msg":{"cmd":"devStatus","data":{}}}` | To port 4002: `onOff`, `brightness`, `color`, `colorTemInKelvin` |
 | Per-bulb colors (Razer models) | `{"msg":{"cmd":"razer","data":{"pt":"<base64 frame>"}}}` | none |
-| Static per-bulb drawing (H705B) | `{"msg":{"cmd":"ptReal","data":{"command":["<base64 frame>","..."]}}}` | none |
+| Per-bulb drawing backend | `{"msg":{"cmd":"ptReal","data":{"command":["<base64 frame>","..."]}}}` | none |
 
 A razer frame is `BB 00 <length> <payload>`, then one byte that XORs all the bytes before it. The whole thing is base64-encoded into `pt`.
 
@@ -47,17 +47,17 @@ On Nov 29, 2026, a user verified per-bulb Paint and moving effects on the H7038 
 
 Sources: [Govee LAN guide](https://app-h5.govee.com/user-manual/wlan-guide), [LAN protocol notes, razer section](https://github.com/damient/govee-toolkit/blob/main/docs/protocol/lan.md#23-per-segment-color--the-razer-raw-channel).
 
-### H705B static drawings
+### LAN per-bulb drawings
 
-The H705B uses a separate `ptReal` drawing backend. A body starts with effect `02`, speed `00`, background brightness `64` (100), background RGB and a color-group count. Each group is its bulb count, RGB and zero-based bulb indices. The app uses the most common requested color as the background and groups the remaining indices by color.
+Drawing-capable models use the `ptReal` LAN command with A3 03 drawings. A body starts with effect `02`, speed `00`, background brightness `64` (100), background RGB and a color-group count. Each group is its bulb count, RGB and zero-based bulb indices. The app uses the most common requested color as the background and groups the remaining indices by color.
 
 The body goes in 20-byte frames: `A3 00 01 <transfer count> 03` plus the first 14 body bytes, then `A3 <sequence>` plus up to 17 bytes per frame. The last transfer has sequence `FF`. An activation frame starts `33 05 0A 20 03 00 00`. Each frame is padded to 19 bytes and ends with their XOR checksum. All frames are Base64 encoded separately in one LAN `ptReal` message. A short body still gets a final `A3 FF` transfer frame.
 
-On H705B installations with Wi-Fi firmware 2.06.02, 72 bulbs across six 12-bulb segments (Lower Deck) and 48 bulbs across four segments (Upper Deck) were addressed individually. Do not assume either count for another installation; enter that light's segment count in Manage lights. Each segment is treated as 12 bulbs, and the app converts the setting to a bulb count for drawing. The controller status response does not provide a connected-bulb count, so the user must enter it. The UI currently permits 1–21 segments (12–252 bulbs), the largest whole-segment count within the drawing protocol's 255-bulb limit; the hardware's actual maximum has not been confirmed. Static drawings remain on the controller and are sent only when a static look changes or is restored after reconnect. Animated effects render at 12 frames per second, while the current shared per-light pacing limits H705B drawing sends to about 8.3 per second. Breathe and Rainbow were physically observed on Lower Deck; other effects and installation lengths remain unverified. `devStatus` does not report individual bulb colors, so the displayed pattern is the last commanded pattern, not physical confirmation.
+On H705B with Wi-Fi firmware 2.06.02, individual bulbs were addressed on two separate devices: one with six strands and one with four. Each strand has 12 bulbs. Models can declare their strand size in `models.json`; Manage lights asks for the connected strand count and converts it to a bulb count. The controller status response does not provide a connected-bulb count, so users enter the count. For the current 255-bulb protocol limit, the UI permits up to 21 segments of 12 bulbs; the hardware maximum has not been confirmed. Static drawings remain on the controller and are sent only when a static look changes or is restored after reconnect. Animated effects render at 12 frames per second, while shared per-light pacing limits drawing sends to about 8.3 per second. Breathe and Rainbow were physically observed on one device; other effects and installation lengths remain unverified. `devStatus` does not report individual bulb colors, so the displayed pattern is the last commanded pattern, not physical confirmation.
 
 ## Bluetooth
 
-Bluetooth works through the `govee-ble-local` library, which handles the encryption (plain frames are ignored). On the H805D it reaches only 33 groups of 4 bulbs, and each command waits for an acknowledgement, so it is too coarse and slow for these effects. H805D moving effects have to be streamed; the H705B LAN drawing path is a separate static protocol.
+Bluetooth works through the `govee-ble-local` library, which handles the encryption (plain frames are ignored). On the H805D it reaches only 33 groups of 4 bulbs, and each command waits for an acknowledgement, so it is too coarse and slow for these effects. H805D moving effects have to be streamed; drawing-capable lights use the separate LAN `ptReal` drawing protocol.
 
 The app does not use Bluetooth.
 

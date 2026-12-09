@@ -18,7 +18,7 @@ class DrawingChecks(unittest.TestCase):
         self.saved = {name: getattr(app, name) for name in ("lights", "st", "schedule", "found", "paused")}
         for name in self.saved:
             setattr(app, name, set() if name == "paused" else {})
-        app.add_light("lower", "Lower Deck", "H705B", "192.0.2.1")
+        app.add_light("device", "Test light", "H705B", "192.0.2.1")
 
     def tearDown(self):
         for name, value in self.saved.items():
@@ -63,50 +63,50 @@ class DrawingChecks(unittest.TestCase):
             app.drawing_from_colors([])
 
     def test_h705b_static_drawings_are_one_shot_and_animations_are_allowed(self):
-        self.assertEqual(app.capability("lower"), {"bulbs": 72, "razer": False, "drawing": True})
-        self.assertEqual(app.st["lower"]["effect"], "wave")
+        self.assertEqual(app.capability("device"), {"bulbs": 72, "razer": False, "drawing": True, "segment_size": 12})
+        self.assertEqual(app.st["device"]["effect"], "wave")
         with patch.object(app, "send") as send:
-            app.push("lower", {"effect": "pattern", "colors": [[255, 0, 0], [255, 255, 255], [0, 0, 255]]})
+            app.push("device", {"effect": "pattern", "colors": [[255, 0, 0], [255, 255, 255], [0, 0, 255]]})
             send.assert_called_once()
-            self.assertEqual(send.call_args.args[:2], ("lower", "ptReal"))
-            self.assertEqual(len(app.st["lower"]["frame"]), 72)
+            self.assertEqual(send.call_args.args[:2], ("device", "ptReal"))
+            self.assertEqual(len(app.st["device"]["frame"]), 72)
             with patch.object(app.time, "sleep", side_effect=InterruptedError):
                 with self.assertRaises(InterruptedError):
                     app.streamer()
             send.assert_called_once()
-            app.push("lower", {"effect": "paint", "bulbs": [[1, 2, 3]] * 72})
+            app.push("device", {"effect": "paint", "bulbs": [[1, 2, 3]] * 72})
             self.assertEqual(send.call_count, 2)
             self.assertEqual(send.call_args.args[1], "ptReal")
-            app.flash("lower", step=0)
+            app.flash("device", step=0)
             self.assertEqual(send.call_args.args[1], "ptReal")
-            app.push("lower", {"effect": "white", "kelvin": 2700})
+            app.push("device", {"effect": "white", "kelvin": 2700})
             self.assertEqual(send.call_args.args[1], "colorwc")
         with patch.object(app, "send") as send:
-            app.push("lower", {"effect": "wave"})
-            self.assertEqual(send.call_args.args[:2], ("lower", "ptReal"))
-            self.assertEqual(len(app.st["lower"]["frame"]), 72)
+            app.push("device", {"effect": "wave"})
+            self.assertEqual(send.call_args.args[:2], ("device", "ptReal"))
+            self.assertEqual(len(app.st["device"]["frame"]), 72)
 
     def test_variable_count_and_reconnect(self):
         with patch.object(app, "send") as send:
-            app.save_lights([{"id": "lower", "name": "Lower Deck", "bulbs": 24}])
+            app.save_lights([{"id": "device", "name": "Test light", "bulbs": 24}])
             send.assert_called_once()
             self.assertEqual(send.call_args.args[1], "ptReal")
-        self.assertEqual(app.capability("lower")["bulbs"], 24)
+        self.assertEqual(app.capability("device")["bulbs"], 24)
         with patch.object(app, "send") as send:
-            app.push("lower", {"effect": "pattern", "colors": [[255, 0, 0], [0, 0, 255]]})
-            self.assertEqual(len(app.st["lower"]["frame"]), 24)
-            app.reconnect("lower")
+            app.push("device", {"effect": "pattern", "colors": [[255, 0, 0], [0, 0, 255]]})
+            self.assertEqual(len(app.st["device"]["frame"]), 24)
+            app.reconnect("device")
             self.assertEqual([call.args[1] for call in send.call_args_list],
                              ["ptReal", "turn", "brightness", "ptReal"])
 
     def test_h705b_animation_look_and_history_survive_restart(self):
-        app.st["lower"]["effect"] = "wave"
-        app.st["lower"]["history"] = [dict(app.DEFAULT, effect="wave")]
+        app.st["device"]["effect"] = "wave"
+        app.st["device"]["history"] = [dict(app.DEFAULT, effect="wave")]
         app.save()
         app.lights.clear(); app.st.clear(); app.schedule.clear()
         app.load()
-        self.assertEqual(app.st["lower"]["effect"], "wave")
-        self.assertEqual([h["effect"] for h in app.st["lower"]["history"]], ["wave"])
+        self.assertEqual(app.st["device"]["effect"], "wave")
+        self.assertEqual([h["effect"] for h in app.st["device"]["history"]], ["wave"])
 
 
 if __name__ == "__main__":

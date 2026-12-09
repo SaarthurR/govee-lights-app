@@ -40,6 +40,19 @@ def read_drawing_models(path):
         return set()
 
 
+def read_segment_sizes(path):
+    """models.json -> {model: bulbs per user-configured segment}."""
+    try:
+        out = {}
+        for sku, model in json.loads(Path(path).read_text())["models"].items():
+            size = model.get("segment_size")
+            if type(size) is int and 0 < size <= N:
+                out[sku] = size
+        return out
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return {}
+
+
 def read_gamma(path):
     """models.json -> {model: [gr, gg, gb]} for linear-drive fixtures measured with chroma gamma."""
     try:
@@ -58,12 +71,17 @@ def read_gamma(path):
 
 STREAMED, UNTESTED = read_models(HERE / "models.json")
 DRAWING = read_drawing_models(HERE / "models.json")
+SEGMENT_SIZES = read_segment_sizes(HERE / "models.json")
 GAMMA = read_gamma(HERE / "models.json")
-MODELS = {sku: {"bulbs": n, "razer": sku not in DRAWING, **({"drawing": True} if sku in DRAWING else {})}
-          for sku, n in STREAMED.items()} | {"H6008": {"bulbs": 1, "razer": False}}
+MODELS = {
+    sku: ({"bulbs": n, "razer": sku not in DRAWING}
+          | ({"drawing": True} if sku in DRAWING else {})
+          | ({"segment_size": SEGMENT_SIZES[sku]} if sku in SEGMENT_SIZES else {}))
+    for sku, n in STREAMED.items()
+} | {"H6008": {"bulbs": 1, "razer": False}}
 BASIC = MODELS["H6008"]
 FPS = 12
-DRAWING_FPS = FPS  # H705B renders a complete ptReal drawing per 12 Hz tick; shared pacing limits sends to ~8.3/s.
+DRAWING_FPS = FPS  # Drawing-capable models render at 12 Hz; shared pacing limits sends to about 8.3/s.
 HISTORY = 30
 EFFECTS = ("wave", "smoothwave", "shimmer", "twinkle", "comet", "fire", "aurora",
            "solid", "pattern", "chase", "march", "breathe", "rainbow", "paint", "custom")
@@ -157,6 +175,8 @@ def per_bulb(cap):
 def capability(dev):
     sku = (lights.get(dev) or found.get(dev) or {}).get("sku")
     cap = MODELS.get(sku) or ({"bulbs": UNTESTED[sku], "razer": True} if try_untested and sku in UNTESTED else BASIC)
+    if sku in SEGMENT_SIZES and "segment_size" not in cap:
+        cap = dict(cap, segment_size=SEGMENT_SIZES[sku])
     n = (lights.get(dev) or {}).get("bulbs")  # the user's own count: strings can be unplugged or added
     return dict(cap, bulbs=n) if n and per_bulb(cap) else cap
 
@@ -2333,7 +2353,9 @@ class H(BaseHTTPRequestHandler):
             allowed = lan_allowed()
             return self.reply(200, {"lights": {k: {x: v for x, v in st[k].items() if x != "history" and (x != "frame" or show in ("all", k))} | {"undo": len(st[k]["history"]), "short": short(k), "paused": k in paused, "reconnecting": bool(st[k]["error"]) and retry.get(k, (0,))[0] < len(BACKOFF)} | ({"frame": scene_frame(k)} if st[k]["effect"] == "scene" and show in ("all", k) else {}) | ({"frame": render(st[k], 0, capability(k)["bulbs"]), "before_white": next((h["effect"] for h in reversed(st[k]["history"]) if h.get("effect") not in ("white", "scene")), "solid")} if st[k]["effect"] == "white" and show in ("all", k) else {}) | d | {"capabilities": capability(k), "untested": d.get("sku") in UNTESTED, "known": d.get("sku") in MODELS}
                                                for k, d in saved if k in st},
-                                    "found": [{"id": k, "sku": d["sku"], "short": short(k)} for k, d in found.items() if k not in lights],
+                                    "found": [{"id": k, "sku": d["sku"], "short": short(k),
+                                               "segment_size": SEGMENT_SIZES.get(d["sku"])}
+                                              for k, d in found.items() if k not in lights],
                                     "n": N, "phone": PHONE, "phone_ip": PHONE_IP, "version": VERSION, "claude": CLAUDE, "ask": ask_on, "untested": try_untested, "extra_dim": extra_dim, "ping": ping_on, "fav_scenes": fav_scenes, "update": update.settings(APP_VERSION),
                                     "lan": {"asked": lan_open(), "allowed": allowed, "fallback": allowed is False and fallback_app()}})
         if self.path == "/api/previews":
