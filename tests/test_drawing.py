@@ -1,4 +1,4 @@
-"""H705B static drawing protocol and backend routing, without light traffic."""
+"""H705B drawing protocol and backend routing, without light traffic."""
 import base64
 import os
 from pathlib import Path
@@ -62,9 +62,9 @@ class DrawingChecks(unittest.TestCase):
         with self.assertRaises(ValueError):
             app.drawing_from_colors([])
 
-    def test_h705b_uses_one_drawing_and_never_enters_streamer(self):
+    def test_h705b_static_drawings_are_one_shot_and_animations_are_allowed(self):
         self.assertEqual(app.capability("lower"), {"bulbs": 72, "razer": False, "drawing": True})
-        self.assertEqual(app.st["lower"]["effect"], "solid")
+        self.assertEqual(app.st["lower"]["effect"], "wave")
         with patch.object(app, "send") as send:
             app.push("lower", {"effect": "pattern", "colors": [[255, 0, 0], [255, 255, 255], [0, 0, 255]]})
             send.assert_called_once()
@@ -81,8 +81,10 @@ class DrawingChecks(unittest.TestCase):
             self.assertEqual(send.call_args.args[1], "ptReal")
             app.push("lower", {"effect": "white", "kelvin": 2700})
             self.assertEqual(send.call_args.args[1], "colorwc")
-        with self.assertRaisesRegex(ValueError, "static patterns"):
+        with patch.object(app, "send") as send:
             app.push("lower", {"effect": "wave"})
+            self.assertEqual(send.call_args.args[:2], ("lower", "ptReal"))
+            self.assertEqual(len(app.st["lower"]["frame"]), 72)
 
     def test_variable_count_and_reconnect(self):
         with patch.object(app, "send") as send:
@@ -97,14 +99,14 @@ class DrawingChecks(unittest.TestCase):
             self.assertEqual([call.args[1] for call in send.call_args_list],
                              ["ptReal", "turn", "brightness", "ptReal"])
 
-    def test_previous_experimental_animation_loads_as_static(self):
+    def test_h705b_animation_look_and_history_survive_restart(self):
         app.st["lower"]["effect"] = "wave"
         app.st["lower"]["history"] = [dict(app.DEFAULT, effect="wave")]
         app.save()
         app.lights.clear(); app.st.clear(); app.schedule.clear()
         app.load()
-        self.assertEqual(app.st["lower"]["effect"], "solid")
-        self.assertEqual(app.st["lower"]["history"], [])
+        self.assertEqual(app.st["lower"]["effect"], "wave")
+        self.assertEqual([h["effect"] for h in app.st["lower"]["history"]], ["wave"])
 
 
 if __name__ == "__main__":

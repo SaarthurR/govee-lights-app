@@ -63,6 +63,7 @@ MODELS = {sku: {"bulbs": n, "razer": sku not in DRAWING, **({"drawing": True} if
           for sku, n in STREAMED.items()} | {"H6008": {"bulbs": 1, "razer": False}}
 BASIC = MODELS["H6008"]
 FPS = 12
+DRAWING_FPS = FPS  # H705B renders a complete ptReal drawing per 12 Hz tick; shared pacing limits sends to ~8.3/s.
 HISTORY = 30
 EFFECTS = ("wave", "smoothwave", "shimmer", "twinkle", "comet", "fire", "aurora",
            "solid", "pattern", "chase", "march", "breathe", "rainbow", "paint", "custom")
@@ -164,15 +165,7 @@ def light_settings(key, p):
     cap = capability(key)
     if st.get(key, {}).get("effect") == "scene" and set(p) <= {"on", "brightness"}:
         return clean(p, cap["bulbs"])
-    if cap.get("drawing"):
-        effect = p.get("effect", (st.get(key) or DEFAULT)["effect"])
-        if p.get("animation") is not None:
-            raise ValueError("This light supports static patterns and paint, not animated effects.")
-        if effect not in ("solid", "pattern", "paint", "scene", "white"):
-            if "effect" in p:
-                raise ValueError("This light supports static patterns and paint, not animated effects.")
-            p = dict(p, effect="solid", animation=None)
-    elif not cap["razer"] and p.get("effect") not in ("scene", "white"):
+    if not cap.get("drawing") and not cap["razer"] and p.get("effect") not in ("scene", "white"):
         p = {k: v for k, v in p.items() if k in ("on", "brightness", "colors", "kelvin")}
         p = dict(p, effect="solid", bulbs=None, animation=None)
         p["colors"] = p.get("colors", (st.get(key) or DEFAULT)["colors"])[:1]
@@ -802,8 +795,7 @@ def load():
                 if not isinstance(h, dict):
                     raise ValueError("Invalid saved history")
                 item = clean(dict(DEFAULT, **h)) | ({"woke": True} if h.get("woke") is True else {})
-                if not capability(k).get("drawing") or item["effect"] in ("solid", "pattern", "paint", "scene", "white"):
-                    valid.append(item)
+                valid.append(item)
             except (ValueError, TypeError, OverflowError):
                 bad = True
         try:
@@ -970,15 +962,24 @@ def undo(key, *, persist=True):
 
 def streamer():
     t = time.time()
+    tick = 0
     while True:
         t = max(t + 1 / FPS, time.time() - 1)  # fixed 1/12 s ticks, so frames do not drift late; resync after a stall
+        tick += 1
         for key, s in list(st.items()):  # setup can add or forget a light mid-loop
-            if not capability(key)["razer"] or not s["on"] or key in paused:
+            cap = capability(key)
+            if (not cap["razer"] and not cap.get("drawing")) or not s["on"] or key in paused:
                 continue
+            if cap.get("drawing") and (s["effect"] in ("solid", "pattern", "paint", "scene", "white") or tick % (FPS // DRAWING_FPS)):
+                continue  # Static looks persist; animated drawings use the 12 Hz render cadence (~8.3 sends/s).
             try:
                 sku = (lights.get(key) or found.get(key) or {}).get("sku")
-                s["frame"] = [[int(v) for v in c] for c in render(s, t, capability(key)["bulbs"])]
-                razer(key, razer_frame(dim(chroma_gamma(s["frame"], GAMMA.get(sku)), s["brightness"])))  # the page shows the uncorrected frame
+                s["frame"] = [[int(v) for v in c] for c in render(s, t, cap["bulbs"])]
+                colors = dim(chroma_gamma(s["frame"], GAMMA.get(sku)), s["brightness"])
+                if cap.get("drawing"):
+                    drawing(key, colors)
+                else:
+                    razer(key, razer_frame(colors))  # the page shows the uncorrected frame
             except Exception as e:  # one bad frame or network blip must not kill the stream
                 s["error"] = f"stream: {e}"
         time.sleep(max(0, t + 1 / FPS - time.time()))

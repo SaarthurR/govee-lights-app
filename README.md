@@ -63,7 +63,7 @@ Then open `http://<this computer's IP>:8765`. `--network host` is needed so the 
 | Should work | H619A | Per-bulb effects (20 color slots) from [OpenRGB's model table](https://github.com/CalcProgrammer1/OpenRGB/blob/master/Controllers/GoveeController/RGBController_Govee.cpp#L38-L58); not tested on real hardware. |
 | Tested | H7038 (Outdoor String Lights 2, 96 ft) | Per-bulb Paint and moving effects across all 30 bulbs. |
 | Tested | H805A | Per-bulb effects (72 bulbs, 6 strands of 12). Seen working with 4 strands connected. |
-| Should work | H705B | Static per-bulb pattern and Paint over LAN `ptReal`; the protocol and 72-bulb count were verified on one six-strand installation. This app integration still needs an on-light test. Set each light's actual bulb count in Manage lights. Animated effects have not been validated. |
+| Tested | H705B | Static per-bulb pattern and Paint over LAN `ptReal`; physically validated on Lower Deck (72 bulbs, 6 segments) and Upper Deck (48 bulbs, 4 segments). Set each light's segment count in Manage lights; each segment has 12 bulbs. Breathe and Rainbow were physically observed on Lower Deck; animation renders at 12 frames per second and current per-light pacing sends about 8.3 drawings per second. Other effects and installation lengths still need validation. |
 | Tested | H616D | Per-bulb effects (15 segments). |
 | Untested | 93 more models in [models.json](models.json) | Basic, until you turn on **Try untested models** in **Settings**. Then per-bulb effects with a bulb count taken from another project, which may be wrong. |
 | Basic | Other models with LAN Control | On/off, brightness, one solid color and timers. |

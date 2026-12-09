@@ -86,7 +86,7 @@
     "H7038": {"slots": 30, "status": "tested", "name": "Outdoor String Lights 2 (96 ft)", "source": "hardware", "tested": "2026-11-29, Govee Home FW Version 1.02.03", "note": "Per-bulb Paint and moving effects worked across both 15-bulb strands over LAN razer."},
     "H7039": {"slots": 45, "status": "untested", "name": "LED Bulb String Lights", "source": "signalrgb"},
     "H7052": {"slots": 15, "status": "untested", "name": "15m Outdoor Ground Lights", "source": "govee-local-api"},
-    "H705B": {"slots": 72, "status": "tested", "name": "Permanent Outdoor Lights", "source": "hardware", "backend": "drawing", "variable": true, "tested": "2026-12, Wi-Fi firmware 2.06.02 (72-bulb Lower Deck installation)", "note": "Static ptReal A3 03 drawings address each bulb; six strands of 12 verified. Set the actual bulb count for each installation."},
+    "H705B": {"slots": 72, "status": "tested", "name": "Permanent Outdoor Lights", "source": "hardware", "backend": "drawing", "variable": true, "tested": "2026-12, Wi-Fi firmware 2.06.02 (72-bulb Lower and 48-bulb Upper Deck installations)", "note": "Static ptReal A3 03 drawings address each bulb; six segments on Lower Deck and four on Upper Deck were verified. Enter each installation's segment count in Manage lights; hardware maximum is not yet confirmed."},
     "H705D": {"slots": 9, "status": "untested", "name": "15m Permanent Outdoor Lights 2", "source": "govee-local-api"},
     "H705E": {"slots": 18, "status": "untested", "name": "30m Permanent Outdoor Lights 2", "source": "govee-local-api"},
     "H705F": {"slots": 27, "status": "untested", "name": "45m Permanent Outdoor Lights 2", "source": "govee-local-api"},
