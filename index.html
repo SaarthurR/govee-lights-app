@@ -1996,7 +1996,7 @@ async function useAsk(use) {
   const j = await post('/api/ask/use', {use}, wsteps ? null : `Ask Claude turned ${use ? 'on' : 'off'}`);
   if (j && j.ok && wsteps) step(1);
 }
-function lightRow(id, label, name, extra, isNew, bulbs, segmentSize = 0) {
+function lightRow(id, label, name, extra, isNew, bulbs, variable = false) {
   const r = document.createElement('div'); r.className = 'lrow';
   const l = document.createElement('label'); l.className = 'small'; l.textContent = label; l.htmlFor = 'nm-' + id;
   const line = document.createElement('div'); line.className = 'row';
@@ -2006,15 +2006,13 @@ function lightRow(id, label, name, extra, isNew, bulbs, segmentSize = 0) {
   const f = document.createElement('button'); f.className = 'btn'; f.textContent = 'Flash'; f.title = 'Blink this light so you can see which one it is';
   f.setAttribute('aria-label', `Flash ${label}: blink it so you can see which one it is`); f.onclick = () => flash(id, f);
   line.append(inp, f, extra); r.append(l, line);
-  if (bulbs || segmentSize) {  // variable-length lights can declare the number of bulbs per segment in models.json
-    const segments = Number.isInteger(segmentSize) && segmentSize > 0;
-    const unit = segments ? 'segments' : 'bulbs', multiplier = segments ? segmentSize : 1;
-    const max = segments ? Math.floor(255 / segmentSize) : 255;
+  if (bulbs || variable) {
+    const unit = 'bulbs', max = 255;
     const n = document.createElement('input'); n.type = 'number'; n.className = 'field bulbs'; n.min = 1; n.max = max; n.step = 1; n.required = true;
-    n.value = bulbs ? bulbs / multiplier : '';
-    n.inputMode = 'numeric'; n.title = segments ? `How many ${segmentSize}-bulb segments this light has` : 'How many bulbs this light has';
-    n.setAttribute('aria-label', segments ? `Number of ${segmentSize}-bulb segments on ${label}` : `Number of bulbs on ${label}`);
-    n.dataset.count = id; n.dataset.countUnit = unit; n.dataset.countMultiplier = multiplier;
+    n.value = bulbs || '';
+    n.inputMode = 'numeric'; n.title = 'How many bulbs this light has';
+    n.setAttribute('aria-label', `Number of bulbs on ${label}`);
+    n.dataset.count = id;
     const u = document.createElement('span'); u.className = 'small'; u.textContent = unit;
     const head = document.createElement('div'); head.className = 'lhead'; head.append(l, n, u); r.prepend(head);
   }
@@ -2033,11 +2031,11 @@ function drawSetup() {
   const rows = saved.map(k => {
     const s = state.lights[k], label = `${s.sku} (${s.short})`, b = document.createElement('button');
     b.className = 'btn'; b.textContent = 'Forget'; b.setAttribute('aria-label', `Forget ${s.name}`); b.onclick = () => forget(k);
-    return lightRow(k, label, typed[k] ?? s.name, wsteps ? '' : b, false, perBulb(s.capabilities) && s.capabilities.bulbs, s.capabilities.segment_size || 0);
+    return lightRow(k, label, typed[k] ?? s.name, wsteps ? '' : b, false, perBulb(s.capabilities) && s.capabilities.bulbs, !!s.capabilities.variable);
   }).concat(found.map(f => {
     const label = `${f.sku} (${f.short})`, c = document.createElement('label'); c.className = 'chk';
     c.innerHTML = '<input type="checkbox" checked>Add'; c.firstChild.setAttribute('aria-label', `Add ${label}`);
-    return lightRow(f.id, label, typed[f.id] ?? (govee.devices.find(d => d.id.toUpperCase() === f.id.toUpperCase())?.name || next()), wsteps ? '' : c, true, null, f.segment_size || 0);
+    return lightRow(f.id, label, typed[f.id] ?? (govee.devices.find(d => d.id.toUpperCase() === f.id.toUpperCase())?.name || next()), wsteps ? '' : c, true, null, !!f.variable);
   }));
   $('setupList').replaceChildren(...rows);
   const first = !saved.length;
@@ -2063,13 +2061,13 @@ async function saveSetup() {
   const fields = [...$('setupList').querySelectorAll('input.field:not(.bulbs)')];
   const items = fields.filter(i => !i.dataset.isNew || i.parentElement.querySelector('input[type=checkbox]')?.checked !== false).map(i => {
     const count = $('setupList').querySelector(`input[data-count="${i.dataset.id}"]`);
-    const bulbs = count ? Number(count.value) * Number(count.dataset.countMultiplier) : null;
+    const bulbs = count ? Number(count.value) : null;
     return count ? {id: i.dataset.id, name: i.value.trim(), bulbs} : {id: i.dataset.id, name: i.value.trim()};
   });
   const bad = [...$('setupList').querySelectorAll('input[data-count]:invalid')].find(i => items.some(x => x.id === i.dataset.count));
   if (bad) {
     bad.focus();
-    return toast(bad.dataset.countUnit === 'segments' ? `Segments must be a whole number from 1 to ${bad.max}.` : 'Bulbs must be a whole number from 1 to 255.', true);
+    return toast('Bulbs must be a whole number from 1 to 255.', true);
   }
   if (!items.length) return toast('Tick at least one light to add.', true);
   const blank = fields.find(i => items.some(x => x.id === i.dataset.id && !x.name));

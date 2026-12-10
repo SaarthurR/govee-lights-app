@@ -63,7 +63,7 @@ class DrawingChecks(unittest.TestCase):
             app.drawing_from_colors([])
 
     def test_h705b_static_drawings_are_one_shot_and_animations_are_allowed(self):
-        self.assertEqual(app.capability("device"), {"bulbs": 72, "razer": False, "drawing": True, "segment_size": 12})
+        self.assertEqual(app.capability("device"), {"bulbs": 72, "razer": False, "drawing": True, "variable": True})
         self.assertEqual(app.st["device"]["effect"], "wave")
         with patch.object(app, "send") as send:
             app.push("device", {"effect": "pattern", "colors": [[255, 0, 0], [255, 255, 255], [0, 0, 255]]})
