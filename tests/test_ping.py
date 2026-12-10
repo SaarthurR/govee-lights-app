@@ -24,8 +24,10 @@ class Ping(unittest.TestCase):
             self.assertEqual(u.call_count, 1)
             sent = json.loads(u.call_args.args[0].data)
             self.assertEqual(set(sent["properties"]), {"$process_person_profile", "$geoip_disable", "version"})
-            app.set_ping(False); app.ping_tick("2026-12-04")
-            self.assertEqual(u.call_count, 1)
+            app.ping_tick("2026-12-04")
+            self.assertEqual(json.loads(u.call_args.args[0].data)["distinct_id"], sent["distinct_id"])  # same install, same id: counted once
+            app.set_ping(False); app.ping_tick("2026-12-05")
+            self.assertEqual(u.call_count, 2)
 
     def test_offline_tries_again(self):
         with patch.object(app, "DRY", False), patch.object(app.request, "urlopen", side_effect=OSError):

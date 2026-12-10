@@ -25,6 +25,13 @@ class Fade(unittest.TestCase):
         app.schedule_tick(dt.datetime(2026, 12, 2, 17, 59), dt.datetime(2026, 12, 2, 18, 0))
         return app.fades["a"]["t0"]
 
+    def test_once_runs_then_goes_away(self):
+        app.push("a", {"on": True})
+        app.schedule["a"] = {"use": True, "timers": [app.clean_timer({"time": "23:45", "action": "off", "once": True}), app.clean_timer({"time": "18:00", "action": "on"})]}
+        app.schedule_tick(dt.datetime(2026, 12, 8, 23, 44), dt.datetime(2026, 12, 8, 23, 46))
+        self.assertFalse(app.st["a"]["on"])
+        self.assertEqual([t["time"] for t in app.schedule["a"]["timers"]], ["18:00"])
+
     def test_fade_on_rises(self):
         app.push("a", {"on": False, "brightness": 80})
         t0 = self.fire("on")
