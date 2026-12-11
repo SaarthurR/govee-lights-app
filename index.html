@@ -2340,17 +2340,18 @@ function drawUpdate() {
   }
 }
 const reportURL = l => 'https://github.com/SaarthurR/govee-lights-app/issues/new?' + new URLSearchParams({template: 'model-report.yml', model: l.sku, ...l.capabilities?.bulbs > 1 ? {slots: l.capabilities.bulbs} : {}});
-// A light nobody has confirmed: one popup to try it, then one ask a day later for a report (people forget). Max 3 asks per model.
-const MODEL_WAIT = 864e5;
-const modelSeen = sku => { try { return JSON.parse(kept('model:' + sku)) || {}; } catch (_) { return {}; } };
-function newModel(lights, now) {
-  return Object.values(lights || {}).find(l => l.sku && (l.untested || !l.known) && (s => !s.done && (s.asks || 0) < 3 && !(now - (s.at || 0) < MODEL_WAIT))(modelSeen(l.sku)));
+// A light nobody has confirmed: one popup when it's added, then one "how did it look?" after a few looks, at the next app open.
+// The server keeps the record (state.model_ask), so the Mac app, phone and updates never ask twice. Max 3 asks per model.
+function newModel(lights, asks, opening, uses = 3) {
+  return Object.values(lights || {}).find(l => l.sku && (l.untested || !l.known) && (s => !s.done && (s.asks || 0) < 3 &&
+    (!s.asks || opening && (s.uses || 0) >= uses))((asks || {})[l.sku] || {}));
 }
-let modelLight = null;
+let modelLight = null, modelOpening = true;
 function modelAsk() {
   if (booting() || setupOpen || updStep || document.querySelector('dialog[open]')) return;
-  const l = newModel(state.lights, Date.now()); if (!l) return;
-  const asked = modelSeen(l.sku).asks || 0, effects = l.untested && !state.untested;
+  const l = newModel(state.lights, state.model_ask, modelOpening, state.model_uses); modelOpening = false;  // the follow-up only on opening, never mid-use
+  if (!l) return;
+  const asked = state.model_ask?.[l.sku]?.asks || 0, effects = l.untested && !state.untested;
   modelLight = l;
   $('modelTitle').textContent = asked ? `How did your ${l.sku} look?` : `Your ${l.sku} is new here`;
   $('modelLine').textContent = asked ? 'A one-minute report gets it marked as working, for you and everyone with this light.'
@@ -2358,12 +2359,13 @@ function modelAsk() {
     : 'It runs one color at a time for now. Tell us how it does and we can add bulb-by-bulb effects.';
   $('modelTry').textContent = effects ? 'Turn on effects' : 'Try it';
   $('modelTry').hidden = !!asked; $('modelTell').hidden = !asked; $('modelTell').href = reportURL(l);
-  keep('model:' + l.sku, JSON.stringify({at: Date.now(), asks: asked + 1}));
+  state.model_ask = {...state.model_ask, [l.sku]: {asks: asked + 1, uses: 0}};  // no repeat on the next poll
+  post('/api/model_ask', {sku: l.sku, action: 'shown'});
   $('modelSheet').showModal(); $('modelTitle').focus();
 }
 function modelDone(how) {
   const l = modelLight; $('modelSheet').close(); if (!l) return;
-  if (how === 'told') keep('model:' + l.sku, JSON.stringify({done: true}));
+  if (how === 'told') post('/api/model_ask', {sku: l.sku, action: 'told'});
   if (how === 'try' && l.untested && !state.untested) post('/api/untested', {enabled: true});
 }
 let disconnected = false, serverVersion = '', downSince = 0, newSince = 0, restarting = false;
