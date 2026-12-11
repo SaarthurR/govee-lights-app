@@ -106,6 +106,22 @@ class ModelChecks(unittest.TestCase):
             bad.write_text('{"models": {"H1": {"slots": 5, "status": "tested"}, "H2": {"slots": 9, "status": "untested"}, "H3": {"slots": 4, "status": "untested", "stream": true}}}')
             self.assertEqual(app.read_models(bad), ({"H1": 5, "H3": 4}, {"H2": 9}))
 
+    def test_variable_bulb_count_metadata_is_generic_and_exposed(self):
+        app.add_light("drawing", "Drawing light", "H705B", "192.168.0.21")
+        self.assertTrue(app.capability("drawing")["variable"])
+        with patch.dict(app.MODELS, {"OtherDrawingModel": {
+                "bulbs": 24, "razer": False, "drawing": True, "variable": True}}):
+            app.add_light("other-drawing", "Other drawing light", "OtherDrawingModel", "192.168.0.22")
+            self.assertEqual(app.capability("other-drawing"), {
+                "bulbs": 24, "razer": False, "drawing": True, "variable": True})
+        with tempfile.TemporaryDirectory() as d:
+            models = Path(d) / "models.json"
+            models.write_text(json.dumps({"models": {
+                "VariableCount": {"variable": True},
+                "FalseIsNotVariable": {"variable": 1},
+            }}))
+            self.assertEqual(app.read_variable_bulb_models(models), {"VariableCount"})
+
     def test_untested_models_stream_only_when_the_user_asks(self):
         sku = "H6047"
         self.assertIn(sku, app.UNTESTED)
