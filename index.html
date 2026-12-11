@@ -362,8 +362,6 @@
   .tile.on { border-color:var(--ink); box-shadow:inset 0 0 0 1px var(--ink); }
   .tile canvas { width:100%; height:26px; display:block; border-radius:6px; background:#141414; margin-bottom:8px; }
   .tile span { font-size:14px; font-weight:500; }
-  #askCard.nudge { animation:nudge 1400ms var(--ease-out); }  /* + New effect: "type it here" */
-  @keyframes nudge { 0%, 55% { box-shadow:0 0 0 2px var(--fresh), 0 0 18px -2px var(--fresh); } }
   .group-title { font-size:15px; font-weight:600; color:var(--ink); margin:0 0 8px; }
   .group + .group { margin-top:24px; }
   #sceneFavs h3, #sceneCategories h3 { font-size:15px; font-weight:600; margin:24px 0 8px; }
@@ -791,7 +789,7 @@
   </div>
 
   <div class="card" id="fxCard" data-advanced>
-    <div class="head"><h2>Effects</h2><button class="linkbtn" id="newFx" aria-label="New effect" title="New effect" onclick="newEffect()"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button></div>
+    <div class="head"><h2>Effects</h2></div>
     <div class="row fx" id="motionControls" data-advanced style="gap:16px;margin:0 0 16px">
       <div class="ctl grow"><label class="small" for="speed">Speed <b id="speedVal" aria-hidden="true"></b></label><input type="range" id="speed" min="0.1" max="4" step="0.05" value="1"></div>
       <div class="ctl grow"><label class="small" for="amount"><span id="amountLabel">Amount</span> <b id="amountVal" aria-hidden="true"></b></label><input type="range" id="amount" min="0.05" max="1" step="0.01" value="0.5"></div>
@@ -1203,14 +1201,9 @@ const offsetOf = spec => +(spec.slice(6) || 0);
 const sunsetSpec = m => m ? `sunset${m > 0 ? '+' : ''}${m}` : 'sunset';
 const offsetWords = m => m ? `Sunset ${m < 0 ? '−' : '+'}${Math.abs(m)} min` : 'Sunset';
 const timeOf = spec => !spec.startsWith('sunset') ? spec : sunsetToday ? hhmm((mins(sunsetToday) + offsetOf(spec) + 1440) % 1440) : null;
-const availableLook = n => {
-  if (staticOnly()) return [...document.querySelectorAll('[data-look]')].some(b => {
-    const p = JSON.parse(b.dataset.look); return b.textContent === n && ['solid', 'pattern', 'paint', 'white'].includes(p.effect);
-  });
-  return advanced() || [...document.querySelectorAll('[data-look]')].some(b => {
-    const p = JSON.parse(b.dataset.look); return b.textContent === n && p.effect === 'solid' && p.colors?.length === 1;
-  });
-};
+const availableLook = n => advanced() || [...document.querySelectorAll('[data-look]')].some(b => {
+  const p = JSON.parse(b.dataset.look); return b.textContent === n && p.effect === 'solid' && p.colors?.length === 1;
+});
 const hasLook = n => lookNames.themes.includes(n) || lookNames.presets.includes(n);
 // as on the server: an off timer before every on timer of its light ends the evening before ("Sat, Sun nights")
 const isNight = (t, ts) => { const ons = ts.filter(o => o.action === 'on' && timeOf(o.time)).map(o => mins(timeOf(o.time))); return t.action === 'off' && ons.length > 0 && mins(timeOf(t.time) || '00:00') < Math.min(...ons); };
@@ -1698,7 +1691,6 @@ function syncControls() {
   document.querySelectorAll('#effects .tile').forEach(b => {
     b.hidden = !full && !['solid', 'white'].includes(b.dataset.e);
   });
-  $('newFx').hidden = !full;
   $('motionControls').style.display = full ? '' : 'none';
   if (N !== (full ? s.capabilities.bulbs : 0)) {
     N = full ? s.capabilities.bulbs : 0; sel.clear(); last = null; $('strip').replaceChildren();
@@ -1830,10 +1822,6 @@ function markLooks() {
   const match = pressed && looks.includes(pressed) ? [pressed] : looks.filter(b => { const p = JSON.parse(b.dataset.look); return Object.keys(p).every(k => same(p[k], s[k])); });
   const one = match.find(b => b.textContent === playedLook[light]) || match[0];
   looks.forEach(b => b.classList.toggle('on', b === one));
-}
-function newEffect() {  // effects are built in; a new one is a look Claude makes, kept with Save as theme
-  $('askText').placeholder = 'Describe an effect: slow purple waves with gold sparkles…'; $('askText').focus();
-  const c = $('askCard'); c.classList.remove('nudge'); void c.offsetWidth; c.classList.add('nudge'); setTimeout(() => c.classList.remove('nudge'), 1400);
 }
 function askOpen(on) {
   if (!on) $('askText').blur();
@@ -2412,7 +2400,7 @@ async function refresh(quick) {  // quick = only the bulbs; the rest of the page
   $('tryUntested').checked = $('wUntested').checked = !!state.untested; $('wDim').checked = !!state.extra_dim;
   $('wUntestedRow').hidden = !Object.values(state.lights || {}).some(l => l.untested);
   $('pingOn').checked = state.ping !== false; $('extraDim').checked = !!state.extra_dim; $('bright').min = state.extra_dim ? -10 : 1; $('bright').classList.toggle('extra', !!state.extra_dim);
-  $('askCard').hidden = $('themesAsk').hidden = !(state.claude && state.ask); $('newFx').hidden = $('askCard').hidden;
+  $('askCard').hidden = $('themesAsk').hidden = !(state.claude && state.ask);
   $('askUse').hidden = !state.claude; $('askUse').checked = !!state.ask; $('askGet').hidden = state.claude;
   $('noLights').hidden = ids().length > 0;
   $('liveCard').hidden = $('colorCard').hidden = $('fxCard').hidden = !ids().length;  // no light to send them to

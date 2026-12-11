@@ -77,7 +77,6 @@ MODELS = {
 } | {"H6008": {"bulbs": 1, "razer": False}}
 BASIC = MODELS["H6008"]
 FPS = 12
-DRAWING_FPS = FPS  # Drawing-capable models render at 12 Hz; shared pacing limits sends to about 8.3/s.
 HISTORY = 30
 EFFECTS = ("wave", "smoothwave", "shimmer", "twinkle", "comet", "fire", "aurora",
            "solid", "pattern", "chase", "march", "breathe", "rainbow", "paint", "custom")
@@ -992,15 +991,13 @@ def undo(key, *, persist=True):
 
 def streamer():
     t = time.time()
-    tick = 0
     while True:
         t = max(t + 1 / FPS, time.time() - 1)  # fixed 1/12 s ticks, so frames do not drift late; resync after a stall
-        tick += 1
         for key, s in list(st.items()):  # setup can add or forget a light mid-loop
             cap = capability(key)
             if (not cap["razer"] and not cap.get("drawing")) or not s["on"] or key in paused:
                 continue
-            if cap.get("drawing") and (s["effect"] in ("solid", "pattern", "paint", "scene", "white") or tick % (FPS // DRAWING_FPS)):
+            if cap.get("drawing") and s["effect"] in ("solid", "pattern", "paint", "scene", "white"):
                 continue  # Static looks persist; animated drawings use the 12 Hz render cadence (~8.3 sends/s).
             try:
                 sku = (lights.get(key) or found.get(key) or {}).get("sku")
