@@ -155,6 +155,8 @@ SAMPLE = DRY and os.environ.get("GOVEE_SAMPLE") == "1"
 CLAUDE = shutil.which("claude") is not None
 ask_on = True  # the user's Ask Claude choice; saves from before the choice count as on
 fav_scenes = []  # Govee scene names the user starred on the Scenes page
+model_ask = {}  # new-model popup per untested model: {"asks": times shown, "uses": looks set since, "done": reported}
+MODEL_USES = 3  # looks set on a new model before the app asks how it went
 extra_dim = False  # Settings: brightness under 1% darkens the streamed colors (the light's own brightness stops at 1)
 ping_on, pinged, install_id = True, "", os.urandom(8).hex()  # install_id: random, made once, so the daily count is installs, not pings; Settings: one anonymous daily count (ping_tick); last day sent
 try_untested = False  # Settings: also stream per-bulb to models whose count nobody has confirmed (UNTESTED)
@@ -711,6 +713,7 @@ def save():
     data["_pinged"] = pinged
     data["_install_id"] = install_id
     data["_fav_scenes"] = fav_scenes
+    data["_model_ask"] = model_ask
     data["_lan_asked"] = lan_asked
     tmp = SAVE.with_suffix(".tmp")
     try:
@@ -750,7 +753,7 @@ def load():
             bad = True
             return {}
         return value
-    global location, govee_key, ask_on, lan_asked, try_untested, fav_scenes, extra_dim, ping_on, pinged, install_id
+    global location, govee_key, ask_on, lan_asked, try_untested, fav_scenes, model_ask, extra_dim, ping_on, pinged, install_id
     govee_key = data.get("_govee_key", "")
     if not isinstance(govee_key, str):
         bad, govee_key = True, ""
@@ -765,6 +768,10 @@ def load():
     if isinstance(data.get("_install_id"), str):
         install_id = data["_install_id"]
     extra_dim = data.get("_extra_dim") is True  # before the looks load: it decides if a saved brightness under 1 stays
+    asks = data.get("_model_ask", {})
+    if isinstance(asks, dict):
+        model_ask = {k: {f: v[f] for f in ("asks", "uses", "done") if type(v.get(f)) is (bool if f == "done" else int)}
+                     for k, v in list(asks.items())[:200] if isinstance(k, str) and 0 < len(k) <= 32 and isinstance(v, dict)}
     favs = data.get("_fav_scenes", [])
     if isinstance(favs, list) and all(isinstance(f, str) and 0 < len(f) <= 80 for f in favs):
         fav_scenes = favs[:200]
@@ -934,6 +941,10 @@ def push(key, p, remember=True, *, persist=True):
         if added:  # only looks go in undo, not on/off taps; a look that also turned the light on (or off) undoes that too
             s["history"] = (s["history"] + [before | ({"woke": True} if before["on"] != s["on"] else {})])[-HISTORY:]
         s["error"] = failed
+        sku = (lights.get(key) or {}).get("sku")
+        if added and sku and sku not in MODELS:  # a new model in real use: counts toward the "how did it look?" ask
+            m = model_ask.setdefault(sku, {})
+            m["uses"] = m.get("uses", 0) + 1
         if persist:
             save()
     if s["on"] and not white and not failed:
@@ -1245,7 +1256,7 @@ def launcher_config():
 
 
 PING = "https://us.i.posthog.com/i/v0/e/"
-PING_KEY = "phc_mGpLLzJtYTToBF8uSkqkUxMMG9ANmQWKDBnpsRDmzy6P"  # a write-only project key: it can send events, never read them
+PING_KEY = "phc_uUqzxV3xpsTFSgt3J8BQzSNw873NjX5kEWQKScPCj9qH"  # a write-only project key: it can send events, never read them
 
 
 def ping_tick(today):
@@ -1495,6 +1506,19 @@ def set_fav_scene(scene, on):
         if on:
             fav_scenes.insert(0, scene)
             del fav_scenes[200:]
+        save()
+
+
+def set_model_ask(sku, action):
+    """New-model popup: 'shown' counts an ask and restarts the use count; 'told' = they opened the report, never ask again."""
+    if not isinstance(sku, str) or not 0 < len(sku) <= 32 or action not in ("shown", "told"):
+        raise ValueError("Unknown model ask.")
+    with lock:
+        m = model_ask.setdefault(sku, {})
+        if action == "told":
+            m["done"] = True
+        else:
+            m["asks"], m["uses"] = m.get("asks", 0) + 1, 0
         save()
 
 
@@ -2358,7 +2382,7 @@ class H(BaseHTTPRequestHandler):
                                     "found": [{"id": k, "sku": d["sku"], "short": short(k),
                                                "variable": capability(k).get("variable", False)}
                                               for k, d in found.items() if k not in lights],
-                                    "n": N, "phone": PHONE, "phone_ip": PHONE_IP, "version": VERSION, "claude": CLAUDE, "ask": ask_on, "untested": try_untested, "extra_dim": extra_dim, "ping": ping_on, "fav_scenes": fav_scenes, "update": update.settings(APP_VERSION),
+                                    "n": N, "phone": PHONE, "phone_ip": PHONE_IP, "version": VERSION, "claude": CLAUDE, "ask": ask_on, "untested": try_untested, "extra_dim": extra_dim, "ping": ping_on, "fav_scenes": fav_scenes, "model_ask": model_ask, "model_uses": MODEL_USES, "update": update.settings(APP_VERSION),
                                     "lan": {"asked": lan_open(), "allowed": allowed, "fallback": allowed is False and fallback_app()}})
         if self.path == "/api/previews":
             return self.reply(200, PREVIEWS)
@@ -2416,6 +2440,9 @@ class H(BaseHTTPRequestHandler):
                 return self.reply(200, {"ok": True})
             if self.path == "/api/extra-dim":
                 set_extra_dim(body.get("enabled"))
+                return self.reply(200, {"ok": True})
+            if self.path == "/api/model_ask":
+                set_model_ask(body.get("sku"), body.get("action"))
                 return self.reply(200, {"ok": True})
             if self.path == "/api/untested":
                 set_try_untested(body.get("enabled"))

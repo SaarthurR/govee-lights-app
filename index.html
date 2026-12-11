@@ -133,14 +133,14 @@
   .timer.off :is(.t, .day, .at) { color:var(--mute); opacity:.6; }
   .power::before { content:""; position:absolute; inset:-6px -4px; }  /* 44px hit area */
   .warn { background:var(--warn-bg); color:var(--warn-ink); border-radius:var(--r); padding:8px 12px; font-size:14px; margin:8px 0 0; text-wrap:pretty; }
-  :is(#timerSheet, #askSheet, #updateSheet, #qrBox) { border:0; padding:0; background:none; width:min(100% - 24px, 460px); max-width:100%; max-height:calc(100dvh - 24px); overscroll-behavior:contain; }
-  :is(#timerSheet, #askSheet, #updateSheet, #qrBox)::backdrop { background:rgba(0,0,0,.35); }
-  [data-theme=dark] :is(#timerSheet, #askSheet, #updateSheet, #qrBox)::backdrop { background:rgba(0,0,0,.55); }
-  :is(#timerSheet, #askSheet, #updateSheet, #qrBox) .card { margin:0; box-shadow:var(--shadow-pop); }
-  :is(#timerSheet, #askSheet, #updateSheet, #qrBox)[open] { animation:rise 250ms var(--ease-out) both; }  /* move the popup, not the card inside it: a card sliding inside the popup made a scrollbar flash */
-  :is(#timerSheet, #askSheet, #updateSheet, #qrBox)[open]::backdrop { animation:fade 200ms var(--ease-out) both; }
-  :is(#timerSheet, #askSheet, #updateSheet, #qrBox), :is(#timerSheet, #askSheet, #updateSheet, #qrBox)::backdrop { transition:opacity 150ms var(--ease-out), display 150ms allow-discrete, overlay 150ms allow-discrete; }
-  :is(#timerSheet, #askSheet, #updateSheet, #qrBox):not([open]), :is(#timerSheet, #askSheet, #updateSheet, #qrBox):not([open])::backdrop { opacity:0; }
+  :is(#timerSheet, #askSheet, #updateSheet, #modelSheet, #qrBox) { border:0; padding:0; background:none; width:min(100% - 24px, 460px); max-width:100%; max-height:calc(100dvh - 24px); overscroll-behavior:contain; }
+  :is(#timerSheet, #askSheet, #updateSheet, #modelSheet, #qrBox)::backdrop { background:rgba(0,0,0,.35); }
+  [data-theme=dark] :is(#timerSheet, #askSheet, #updateSheet, #modelSheet, #qrBox)::backdrop { background:rgba(0,0,0,.55); }
+  :is(#timerSheet, #askSheet, #updateSheet, #modelSheet, #qrBox) .card { margin:0; box-shadow:var(--shadow-pop); }
+  :is(#timerSheet, #askSheet, #updateSheet, #modelSheet, #qrBox)[open] { animation:rise 250ms var(--ease-out) both; }  /* move the popup, not the card inside it: a card sliding inside the popup made a scrollbar flash */
+  :is(#timerSheet, #askSheet, #updateSheet, #modelSheet, #qrBox)[open]::backdrop { animation:fade 200ms var(--ease-out) both; }
+  :is(#timerSheet, #askSheet, #updateSheet, #modelSheet, #qrBox), :is(#timerSheet, #askSheet, #updateSheet, #modelSheet, #qrBox)::backdrop { transition:opacity 150ms var(--ease-out), display 150ms allow-discrete, overlay 150ms allow-discrete; }
+  :is(#timerSheet, #askSheet, #updateSheet, #modelSheet, #qrBox):not([open]), :is(#timerSheet, #askSheet, #updateSheet, #modelSheet, #qrBox):not([open])::backdrop { opacity:0; }
   /* update card: one mark on top (icon, progress ring, check or cross), then the words, then full-width buttons */
   /* Launch bar: shows each real start-up step, then fades into the app. Same look as the Mac app's splash (launcher/App.swift). */
   #boot { position:fixed; inset:0; z-index:50; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:16px; background:var(--bg); transition:opacity 350ms var(--ease-out); }
@@ -155,7 +155,7 @@
   .upd-mark { display:grid; place-items:center; width:72px; height:72px; }
   .upd-mark > * { grid-area:1 / 1; }
   .upd-mark > :not([hidden]) { animation:fade 200ms var(--ease-out) both; }
-  #updIcon { width:64px; height:64px; border-radius:14px; box-shadow:var(--shadow-sm); }
+  #updIcon, .upd-icon { width:64px; height:64px; border-radius:14px; box-shadow:var(--shadow-sm); }
   #updRing { width:72px; height:72px; rotate:-90deg; fill:none; stroke-width:4; stroke-linecap:round; }
   #updRing circle { stroke:var(--track); }
   #updRing .arc { stroke:var(--ink); stroke-dasharray:100; stroke-dashoffset:calc(100 - var(--p, 0) * 100); transition:stroke-dashoffset 200ms linear; }
@@ -514,7 +514,7 @@
     .sw:hover, .bulb:hover { scale:1.08; }
   }
   @media (prefers-reduced-motion:reduce) {
-    [data-page], #qrBox .card, :is(#timerSheet, #askSheet, #updateSheet, #qrBox) .card, .msg.new, .opt, .optbar, #askCard.open, #themeMenu, .fresh { animation-name:fade !important; }
+    [data-page], #qrBox .card, :is(#timerSheet, #askSheet, #updateSheet, #modelSheet, #qrBox) .card, .msg.new, .opt, .optbar, #askCard.open, #themeMenu, .fresh { animation-name:fade !important; }
     .fresh::after { display:none; }
     .wstep, .scanning { animation:none !important; }
     .msg.busy::after, #updRing.unknown .arc { animation:pulse 1.6s ease-in-out infinite; }
@@ -603,8 +603,8 @@
     .strip { grid-template-columns:repeat(12, minmax(0, 1fr)); gap:4px; }
     .fx { flex-direction:column; align-items:stretch; gap:4px !important; }
     .grid { grid-template-columns:repeat(2, 1fr); }
-    :is(#timerSheet, #askSheet, #updateSheet, #qrBox) { width:100%; max-height:calc(100dvh - 12px); margin:auto 0 0; }  /* bottom sheet */
-    :is(#timerSheet, #askSheet, #updateSheet, #qrBox) .card { border-radius:var(--r-card) var(--r-card) 0 0; padding-bottom:calc(16px + env(safe-area-inset-bottom)); }
+    :is(#timerSheet, #askSheet, #updateSheet, #modelSheet, #qrBox) { width:100%; max-height:calc(100dvh - 12px); margin:auto 0 0; }  /* bottom sheet */
+    :is(#timerSheet, #askSheet, #updateSheet, #modelSheet, #qrBox) .card { border-radius:var(--r-card) var(--r-card) 0 0; padding-bottom:calc(16px + env(safe-area-inset-bottom)); }
   }
 </style>
 </head>
@@ -936,6 +936,16 @@
       <a class="btn dark" id="updGitHub" target="_blank" rel="noopener noreferrer">View on GitHub</a>
       <button class="btn quiet" id="updLater" onclick="closeUpdate(true)">Later</button>
       <button class="btn" id="updDismiss" onclick="closeUpdate()">Dismiss</button>
+    </div>
+  </div></dialog>
+  <dialog id="modelSheet" aria-labelledby="modelTitle" onclick="if(event.target===this)this.close()"><div class="card upd">
+    <div class="upd-mark" aria-hidden="true"><img class="upd-icon" src="/docs/icon.svg" alt=""></div>
+    <h2 id="modelTitle" tabindex="-1"></h2>
+    <p id="modelLine" class="upd-line"></p>
+    <div class="upd-acts">
+      <button class="btn dark" id="modelTry" onclick="modelDone('try')">Try it</button>
+      <a class="btn dark" id="modelTell" target="_blank" rel="noopener noreferrer" onclick="modelDone('told')">Tell us how it went</a>
+      <button class="btn quiet" onclick="modelDone('later')">Not now</button>
     </div>
   </div></dialog>
 </main>
@@ -1675,7 +1685,7 @@ function syncControls() {
     : m.known ? 'This light shows one color at a time.' : 'This light shows one color at a time. Its model isn’t tested here yet.';
   if ($('basicText').textContent !== note) $('basicText').textContent = note;
   $('basicNote').hidden = !note; $('modelReport').hidden = drawingOnly || !m || m.known && !m.capabilities.razer;
-  if (m) $('modelReport').href = 'https://github.com/SaarthurR/govee-lights-app/issues/new?template=model-report.yml&model=' + encodeURIComponent(m.sku);
+  if (m) $('modelReport').href = reportURL(m);
   $('chips').hidden = !full && page === 'control';
   $('liveCard').classList.toggle('off', !s.on); $('powerLabel').textContent = s.on ? 'On' : 'Off';
   const all = light === 'all' ? `Changes go to ${and(ids().map(nameOf))}. Showing ${nameOf(lead())}’s settings.` : '';
@@ -2352,6 +2362,35 @@ function drawUpdate() {
     updShown = u.available.version; showUpdate('available');  // once per page load; Later skips this release
   }
 }
+const reportURL = l => 'https://github.com/SaarthurR/govee-lights-app/issues/new?' + new URLSearchParams({template: 'model-report.yml', model: l.sku, ...l.capabilities?.bulbs > 1 ? {slots: l.capabilities.bulbs} : {}});
+// A light nobody has confirmed: one popup when it's added, then one "how did it look?" after a few looks, at the next app open.
+// The server keeps the record (state.model_ask), so the Mac app, phone and updates never ask twice. Max 3 asks per model.
+function newModel(lights, asks, opening, uses = 3) {
+  return Object.values(lights || {}).find(l => l.sku && (l.untested || !l.known) && (s => !s.done && (s.asks || 0) < 3 &&
+    (!s.asks || opening && (s.uses || 0) >= uses))((asks || {})[l.sku] || {}));
+}
+let modelLight = null, modelOpening = true;
+function modelAsk() {
+  if (booting() || setupOpen || updStep || document.querySelector('dialog[open]')) return;
+  const l = newModel(state.lights, state.model_ask, modelOpening, state.model_uses); modelOpening = false;  // the follow-up only on opening, never mid-use
+  if (!l) return;
+  const asked = state.model_ask?.[l.sku]?.asks || 0, effects = l.untested && !state.untested;
+  modelLight = l;
+  $('modelTitle').textContent = asked ? `How did your ${l.sku} look?` : `Your ${l.sku} is new here`;
+  $('modelLine').textContent = asked ? 'A one-minute report gets it marked as working, for you and everyone with this light.'
+    : l.untested ? 'Nobody has confirmed this model yet. Try a few effects, then tell us how they looked.'
+    : 'It runs one color at a time for now. Tell us how it does and we can add bulb-by-bulb effects.';
+  $('modelTry').textContent = effects ? 'Turn on effects' : 'Try it';
+  $('modelTry').hidden = !!asked; $('modelTell').hidden = !asked; $('modelTell').href = reportURL(l);
+  state.model_ask = {...state.model_ask, [l.sku]: {asks: asked + 1, uses: 0}};  // no repeat on the next poll
+  post('/api/model_ask', {sku: l.sku, action: 'shown'});
+  $('modelSheet').showModal(); $('modelTitle').focus();
+}
+function modelDone(how) {
+  const l = modelLight; $('modelSheet').close(); if (!l) return;
+  if (how === 'told') post('/api/model_ask', {sku: l.sku, action: 'told'});
+  if (how === 'try' && l.untested && !state.untested) post('/api/untested', {enabled: true});
+}
 let disconnected = false, serverVersion = '', downSince = 0, newSince = 0, restarting = false;
 async function refresh(quick) {  // quick = only the bulbs; the rest of the page syncs every 4th poll
   try { state = await (await fetch('/api/state?light=' + encodeURIComponent(light || 'all'))).json(); draw(); bootStep('state'); }
@@ -2383,7 +2422,7 @@ async function refresh(quick) {  // quick = only the bulbs; the rest of the page
   if (setupOpen) { drawSetup(); $('setupDone').hidden = wsteps?.[wat] === 'network' || !!wsteps && ids().length > 0; }
   const oldLight = light; fixLight(); drawTabs(); syncControls(); draw();
   if (page === 'scenes' && oldLight !== light) loadOnlightScenes();
-  drawUpdate();
+  drawUpdate(); modelAsk();
   bootStep('lights');
 }
 // the lights change 12 times a second; polling about twice per change shows every step, so the live strip does not stutter
