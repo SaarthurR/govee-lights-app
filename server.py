@@ -1140,7 +1140,7 @@ def launcher_config():
 
 
 PING = "https://us.i.posthog.com/i/v0/e/"
-PING_KEY = "phc_mGpLLzJtYTToBF8uSkqkUxMMG9ANmQWKDBnpsRDmzy6P"  # a write-only project key: it can send events, never read them
+PING_KEY = "phc_uUqzxV3xpsTFSgt3J8BQzSNw873NjX5kEWQKScPCj9qH"  # a write-only project key: it can send events, never read them
 
 
 def ping_tick(today):
