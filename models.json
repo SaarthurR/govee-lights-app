@@ -80,6 +80,8 @@
     "H6609": {"slots": 20, "status": "untested", "name": "Gaming Light Strip G1", "source": "signalrgb", "govee_lists_razer": true},
     "H6640": {"slots": 14, "status": "untested", "name": "3m Neon Rope Light for Wall Lining", "source": "govee-local-api", "govee_lists_razer": true},
     "H6641": {"slots": 14, "status": "untested", "name": "5m Neon Rope Light for Wall Lining", "source": "govee-local-api", "govee_lists_razer": true},
+    "H6840": {"slots": 18, "status": "untested", "stream": true, "name": "Christmas Cone Tree", "source": "user-report", "backend": "cone", "note": "Issue #6. Effects run on the tree (its DIY command over LAN ptReal, decoded by eanastasio2): 18 strands of 17 bulbs plus a 9-bulb star. The tree lays out the colors itself; bulbs can't be set one by one. slots = one preview bulb per strand."},
+    "H6841": {"slots": 18, "status": "untested", "stream": true, "name": "Christmas Cone Tree", "source": "user-report", "backend": "cone", "note": "Same DIY command as the H6840 (issue #6)."},
     "H7025": {"slots": 15, "status": "untested", "name": "LED Bulb String Lights", "source": "govee-local-api", "govee_lists_razer": true},
     "H7026": {"slots": 30, "status": "untested", "name": "Outdoor Clear Bulb String Lights", "source": "govee-local-api", "govee_lists_razer": true},
     "H702A": {"slots": 15, "status": "untested", "source": "signalrgb"},
