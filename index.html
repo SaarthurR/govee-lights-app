@@ -51,7 +51,7 @@
   [data-theme=dark] select.field { background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M3 4.5 6 7.5 9 4.5' fill='none' stroke='%23a3a19b' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
   body { margin:0; overflow-wrap:anywhere; background:var(--bg); color:var(--ink); font:1rem/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; }
   main { --page-left:max(16px, env(safe-area-inset-left)); --page-right:max(16px, env(safe-area-inset-right));
-    max-width:820px; margin:0 auto; padding:0 var(--page-right) calc(40px + env(safe-area-inset-bottom)) var(--page-left); }
+    max-width:820px; margin:0 auto; padding:0 var(--page-right) var(--dock-clearance, 0px) var(--page-left); }
   header { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;
     margin:0 calc(-1 * var(--page-right)) 8px calc(-1 * var(--page-left));
     padding:max(20px, env(safe-area-inset-top)) var(--page-right) 8px var(--page-left); }
@@ -305,6 +305,7 @@
   label.setrow, .setrow > label, .sheetrow > label[for] { cursor:pointer; }
   .setrow > label { flex:1; min-width:0; text-wrap:pretty; }
   .setrow > span:first-child { min-width:0; text-wrap:pretty; }
+  [data-page=settings] .setrow > span:first-child { flex:1 1 33%; }
   :is(.setrow, .sheetrow) small { display:block; margin-top:2px; font-size:0.8125rem; color:var(--mute); }
   .setrow:not(:has(> .switch)) { flex-wrap:wrap; }
   .setrow .btn { min-height:36px; padding:.28em 16px; border-radius:var(--r-sm); font-size:0.875rem; }
@@ -441,10 +442,10 @@
   @media (hover:none) { .more { opacity:1; pointer-events:auto; } }
   #themeMenu { position:fixed; inset:auto; margin:0; padding:4px; min-width:168px; background:var(--card); border:1px solid var(--line); border-radius:var(--r); box-shadow:var(--shadow-pop); color:var(--ink); }
   /* menus and popups: grow from their button on open, fade out faster on close */
-  :is(#themeMenu, #colorPicker):popover-open { animation:pop 150ms var(--ease-out); }
+  :is(#themeMenu, #colorPicker, #allNote):popover-open { animation:pop 150ms var(--ease-out); }
   :is(#themeMenu, #colorPicker) { transition:opacity 100ms var(--ease-out), scale 100ms var(--ease-out), display 100ms allow-discrete, overlay 100ms allow-discrete; }
   :is(#themeMenu, #colorPicker):not(:popover-open) { opacity:0; scale:.95; }
-  #colorPicker { transform-origin:top left; }
+  :is(#colorPicker, #allNote) { transform-origin:top left; }
   #themeMenu button { display:flex; align-items:center; width:100%; min-height:40px; padding:0 12px; border:0; border-radius:var(--r-sm); background:none; font:inherit; font-size:0.9375rem; color:var(--ink); text-align:left; cursor:pointer; }
   #themeMenu button.danger { color:var(--bad); }
   #themeMenu button:focus-visible { outline-offset:-2px; }
@@ -474,6 +475,7 @@
   .color-remove .i { width:12px; height:12px; }
   #colorPicker { position:fixed; inset:auto; margin:0; width:248px; max-width:calc(100vw - 24px); max-height:calc(100dvh - 24px); overflow:auto; padding:16px; background:var(--card); border:1px solid var(--line); border-radius:var(--r-card); color:var(--ink); box-shadow:var(--shadow-pop); }
   #allNote { position:fixed; inset:auto; margin:0; width:248px; max-width:calc(100vw - 24px); max-height:calc(100dvh - 24px); overflow:auto; overflow-wrap:anywhere; padding:10px 12px; background:var(--card); border:1px solid var(--line); border-radius:var(--r-sm); color:var(--ink); box-shadow:var(--shadow-pop); }
+  #allNote.measuring { display:block; visibility:hidden; }
   #colorPicker .head { margin:-6px 0 8px; }
   #colorPicker .head p { margin:0; font-size:0.9375rem; font-weight:600; }
   #colorPicker .linkbtn { min-height:32px; padding:0 8px; margin-right:-8px; }
@@ -663,7 +665,7 @@
   }
   @media (prefers-reduced-motion:reduce) {
     #boot #bootBar { transition:none; }
-    [data-page], #qrBox .card, :is(#timerSheet, #askSheet, #updateSheet, #modelSheet, #qrBox, #homeSheet), :is(#timerSheet, #askSheet, #updateSheet, #modelSheet, #qrBox, #homeSheet) .card, .msg.new, .opt, .optbar, #askCard.open, #themeMenu, .fresh { animation-name:fade !important; }
+    [data-page], #qrBox .card, :is(#timerSheet, #askSheet, #updateSheet, #modelSheet, #qrBox, #homeSheet), :is(#timerSheet, #askSheet, #updateSheet, #modelSheet, #qrBox, #homeSheet) .card, .msg.new, .opt, .optbar, #askCard.open, #themeMenu, #allNote, .fresh { animation-name:fade !important; }
     .fresh::after { display:none; }
     .wstep, .scanning { animation:none !important; }
     .msg.busy::after, #updRing.unknown .arc { animation:pulse 1.6s ease-in-out infinite; }
@@ -706,7 +708,8 @@
   }
   /* narrower: Ask Claude is a bar docked at the bottom of every page that opens into a sheet */
   @media (max-width:999px) {
-    #askCard { position:fixed; z-index:12; left:0; right:0; bottom:calc(12px + env(safe-area-inset-bottom)); width:min(100% - 24px, 560px); margin:0 auto;
+    :root { --ask-gap:12px; --ask-edge:calc(var(--dock-clearance, env(safe-area-inset-bottom)) + var(--ask-gap)); }
+    #askCard { position:fixed; z-index:12; left:0; right:0; bottom:calc(var(--dock-bottom, 0px) + var(--ask-edge)); width:min(100% - 24px, 560px); margin:0 auto;
       display:flex; flex-direction:column; max-height:calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); box-shadow:var(--shadow-pop); }
     #askCard > * { flex:none; }
     #askCard .logbox { flex-shrink:1; min-height:0; max-height:none; }
@@ -730,10 +733,12 @@
     main:has(#app:not([hidden]) #askCard.open:not([hidden])) { visibility:hidden; }
     #app:not([hidden]) #askCard.open:not([hidden]), body:has(#askCard.open:not([hidden])) #toast { visibility:visible; }
     body:has(#askCard.open:not([hidden])) #toast { bottom:auto; top:calc(12px + env(safe-area-inset-top)); }
-    main:has(#askCard:not([hidden])) { padding-bottom:calc(84px + env(safe-area-inset-bottom)); }
+    /* Leave only enough space for the fixed controls to clear the footer (the Ask composer is 48px tall). */
+    body:not([data-view=settings]) main:has(#app:not([hidden]) #askCard:not([hidden])) { padding-bottom:calc(var(--ask-edge) + 48px); }
   }
   @media (max-width:560px) {
-    :root { --nav-row:56px; --nav-edge:calc(var(--nav-row) + 1px + env(safe-area-inset-bottom)); --dock-bottom:0px; }
+    :root { --nav-row:56px; --nav-edge:calc(var(--nav-row) + 1px + env(safe-area-inset-bottom)); --dock-bottom:0px;
+      --dock-clearance:var(--nav-edge); --ask-gap:11px; }
     /* The Home Screen scroll surface needs to fill the window even on an empty page. */
     html[data-standalone] { --dock-bottom:calc(100% - 100dvh); }
     html[data-standalone] main { min-height:100dvh; }
@@ -744,8 +749,6 @@
     .head-right { grid-column:1 / -1; }
     h1 { font-size:1.625rem; margin-right:auto; }
     .head-right { order:1; }
-    #askCard:not(.open) { bottom:calc(var(--dock-bottom) + 11px + var(--nav-edge)); }
-    body:not([data-view=settings]):has(#app:not([hidden]) #askCard:not([hidden])) main { padding-bottom:calc(80px + var(--nav-edge)); }
     body:not([data-view=settings]):has(#app:not([hidden]) #askCard:not([hidden])) #toast { bottom:calc(72px + var(--nav-edge)); }
     .head-right > .btn { display:none; }
     #phoneSettingsRow { display:flex; }
@@ -774,7 +777,6 @@
     /* big text or zoom: 5 labels no longer fit one row, so show icons only (labels stay for screen readers) */
     @container (max-width:18rem) { .pages span { position:absolute; width:1px; height:1px; clip-path:inset(50%); } }
     .pages .i { width:24px; height:24px; }
-    main, main:has(#askCard:not([hidden])) { padding-bottom:calc(32px + var(--nav-edge)); }
     #toast { bottom:calc(16px + var(--nav-edge)); }
     .head-right { flex-direction:column; align-items:stretch; }
     .tabs button { flex:1 1 auto; }
@@ -1050,35 +1052,35 @@
   <section data-page="settings" hidden>
   <div class="card">
     <h2>Lights</h2>
-    <div class="setrow"><span>Add, rename or remove lights</span><button class="btn" onclick="addLights()">Manage lights</button></div>
-    <div class="setrow"><span>Lights offline?</span><button class="btn" onclick="reconnect(this)">Reconnect</button></div>
+    <div class="setrow"><span>Add, rename, or remove lights.</span><button class="btn" onclick="addLights()">Manage lights</button></div>
+    <div class="setrow"><span>Try to bring offline lights back.</span><button class="btn" onclick="reconnect(this)">Reconnect</button></div>
     <details id="selfOn"><summary>Lights turn on by themselves?</summary>
-      <p class="hint">Delete old timers in Govee Home.</p>
+      <p class="hint">Stop lights turning on by deleting old Govee Home timers.</p>
       <ul class="list" id="outsideEvents"></ul>
     </details>
   </div>
   <div class="card">
     <h2>Location</h2>
-    <div class="setrow"><span id="sunText">Set for sunset timers</span><button class="btn" id="geoBtn" onclick="useMyLocation()" hidden>Use my location</button></div>
+    <div class="setrow"><span>Run timers at sunset.<small id="sunText" hidden></small></span><button class="btn" id="geoBtn" onclick="useMyLocation()" hidden>Use my location</button></div>
     <details id="locBox"><summary>Enter coordinates</summary>
       <form class="ask" id="locForm">
         <input id="loc" placeholder="37.77, -122.42" autocomplete="off" aria-label="Latitude, longitude" aria-describedby="locHint">
         <button class="btn dark">Save</button>
       </form>
-      <p class="hint" id="locHint">Copy coordinates from your map app.</p>
+      <p class="hint" id="locHint">Set your location with coordinates from a map.</p>
     </details>
   </div>
   <div class="card">
     <h2>Ask Claude</h2>
-    <div class="setrow"><label for="askUse"><span id="askState">Make looks and timers</span></label><input type="checkbox" class="switch" role="switch" id="askUse" onchange="useAsk(this.checked)" hidden></div>
-    <p class="hint" id="askGet" style="margin:0 0 4px" hidden>Install <a href="https://docs.anthropic.com/en/docs/claude-code" target="_blank" rel="noopener">Claude Code</a> on the host.</p>
+    <div class="setrow"><label for="askUse"><span id="askState">Create looks and timers from a prompt.</span></label><input type="checkbox" class="switch" role="switch" id="askUse" onchange="useAsk(this.checked)" hidden></div>
+    <p class="hint" id="askGet" style="margin:0 0 4px" hidden>Needs <a href="https://docs.anthropic.com/en/docs/claude-code" target="_blank" rel="noopener">Claude Code</a> on this computer.</p>
   </div>
   <div class="card" id="account">
     <h2>Govee account <span class="sub">(optional)</span></h2>
     <form id="goveeForm">
       <label class="small" for="goveeKey">API key</label>
       <input class="field" id="goveeKey" type="password" autocomplete="off" spellcheck="false" maxlength="256" placeholder="Paste API key" aria-describedby="keyHint">
-      <p class="hint" id="keyHint">Govee Home → Profile → Settings → Apply for API key</p>
+      <p class="hint" id="keyHint">Load scenes from Govee Home. Get a key in Profile → Settings.</p>
       <div class="row"><button class="btn dark" id="connectGovee">Connect Govee account</button>
       <button type="button" class="btn quiet" id="disconnectGovee" onclick="disconnectAccount()" hidden>Disconnect</button></div>
     </form>
@@ -1087,14 +1089,14 @@
   <div class="card">
     <h2>App</h2>
     <div class="setrow" id="versionRow"><span>Version<small id="appVersion"></small></span><button class="btn" id="checkUpdate" onclick="checkUpdates()">Check for updates</button></div>
-    <div class="setrow"><label for="phoneAnywhere"><span>Phone access from anywhere<small id="phoneAccessHint"></small></span></label><input type="checkbox" class="switch" role="switch" id="phoneAnywhere" onchange="changePhoneAccess({enabled:this.checked})"></div>
-    <div class="setrow" id="phoneSettingsRow"><span>Phone link</span><button class="btn" id="phoneSettings" onclick="showQR()">View link</button></div>
-    <div class="setrow"><label for="tryUntested"><span>Try untested models<small>Per-bulb effects on untested lights</small></span></label><input type="checkbox" class="switch" role="switch" id="tryUntested" onchange="setFlag('untested', this.checked)"></div>
-    <div class="setrow"><label for="extraDim"><span>Extra dim<small>White and Govee scenes stop at 1%.</small></span></label><input type="checkbox" class="switch" role="switch" id="extraDim" onchange="setFlag('extra_dim', this.checked)"></div>
-    <div class="setrow"><label for="pingOn"><span>Share anonymous usage<small>Shares the app version once a day</small></span></label><input type="checkbox" class="switch" role="switch" id="pingOn" onchange="setFlag('ping', this.checked)"></div>
-    <label class="setrow" for="themePick"><span>Appearance</span><select class="field" id="themePick" onchange="setTheme(this.value)"><option value="system">Match system</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
-    <div class="setrow" id="hapticsRow" hidden><label for="hapticsOn">Haptics</label><input type="checkbox" class="switch" role="switch" id="hapticsOn" checked></div>
-    <div class="setrow" id="sliderTicks" hidden><span id="sliderTicksLabel">Slider ticks</span><div class="seg" role="group" aria-labelledby="sliderTicksLabel"><button type="button" data-ticks="steps">Steps</button><button type="button" data-ticks="percent">Every 1%</button></div></div>
+    <div class="setrow"><label for="phoneAnywhere"><span>Phone access from anywhere<small id="phoneAccessHint"></small><small id="phoneAccessError" hidden></small></span></label><input type="checkbox" class="switch" role="switch" id="phoneAnywhere" onchange="changePhoneAccess({enabled:this.checked})"></div>
+    <div class="setrow" id="phoneSettingsRow"><span>Phone link<small>Open or share the app link.</small></span><button class="btn" id="phoneSettings" onclick="showQR()">View link</button></div>
+    <div class="setrow"><label for="tryUntested"><span>Try untested models<small>Try per-bulb effects. They may look wrong.</small></span></label><input type="checkbox" class="switch" role="switch" id="tryUntested" onchange="setFlag('untested', this.checked)"></div>
+    <div class="setrow"><label for="extraDim"><span>Extra dim<small>Lets brightness go below 1%. White and Govee scenes stop at 1%.</small></span></label><input type="checkbox" class="switch" role="switch" id="extraDim" onchange="setFlag('extra_dim', this.checked)"></div>
+    <div class="setrow"><label for="pingOn"><span>Share anonymous usage<small>Sends the app version and a random ID daily.</small></span></label><input type="checkbox" class="switch" role="switch" id="pingOn" onchange="setFlag('ping', this.checked)"></div>
+    <label class="setrow" for="themePick"><span>Appearance<small>Choose light, dark, or system.</small></span><select class="field" id="themePick" onchange="setTheme(this.value)"><option value="system">Match system</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+    <div class="setrow" id="hapticsRow" hidden><label for="hapticsOn">Haptics<small>Feel a tap when you use controls.</small></label><input type="checkbox" class="switch" role="switch" id="hapticsOn" checked></div>
+    <div class="setrow" id="sliderTicks" hidden><span><span id="sliderTicksLabel">Slider ticks</span><small>Choose when sliders buzz.</small></span><div class="seg" role="group" aria-labelledby="sliderTicksLabel"><button type="button" data-ticks="steps">Steps</button><button type="button" data-ticks="percent">Every 1%</button></div></div>
   </div>
   </section>
   </div>
@@ -1824,7 +1826,8 @@ async function loadSchedule() {
     scheduleReadFor = target;
     const key = JSON.stringify([light, d]); if (key === schedKey) return; schedKey = key;  // unchanged: keep the rows and focus
     drawOutside(d.outside || {}); sched = d; sunsetToday = d.sunset;
-    $('sunText').textContent = d.location ? (d.sunset ? `Sunset at ${fmt(d.sunset)}` : 'No sunset here today') : 'Set for sunset timers';
+    $('sunText').hidden = !d.location;
+    $('sunText').textContent = d.sunset ? `Sunset at ${fmt(d.sunset)}` : 'No sunset here today';
     drawScheduleUse();
     drawTimers();
   } catch (e) {}
@@ -2215,13 +2218,15 @@ function placeMotionControls() {
 }
 compactControls.addEventListener('change', () => { askOpen(false); placeMotionControls(); }); placeMotionControls();
 const allInfo = $('allInfo'), allNote = $('allNote');
-allNote.addEventListener('toggle', e => {
+allNote.addEventListener('beforetoggle', e => {
   const open = e.newState === 'open';
   allInfo.setAttribute('aria-expanded', open);
   if (!open) return;
+  allNote.classList.add('measuring');
   const anchor = allInfo.getBoundingClientRect(), height = allNote.offsetHeight;
   allNote.style.left = Math.max(12, Math.min(anchor.left, innerWidth - allNote.offsetWidth - 12)) + 'px';
   allNote.style.top = Math.max(12, anchor.bottom + height <= innerHeight - 12 ? anchor.bottom : anchor.top - height) + 'px';
+  allNote.classList.remove('measuring');
 });
 allInfo.addEventListener('focus', () => { if (allInfo.matches(':focus-visible')) allNote.showPopover(); });
 allInfo.addEventListener('blur', () => allNote.hidePopover());
@@ -3382,8 +3387,10 @@ function syncPhone() {
   $('versionRow').hidden = !!access.remote;
   toggle.disabled = phoneChanging || !!access.remote;
   if (!phoneChanging) toggle.checked = !!access.enabled;
-  $('phoneAccessHint').textContent = access.remote ? 'Manage on your home Wi-Fi.' :
-    access.error || 'Keep the computer awake and link private.';
+  $('phoneAccessHint').textContent = 'Use the app away from home. ' +
+    (access.remote ? 'Change this on home Wi-Fi.' : 'Keep this computer awake.');
+  $('phoneAccessError').hidden = !!access.remote || !access.error;
+  $('phoneAccessError').textContent = access.error || '';
   if (!$('qrBox').open) return;
   const url = access.enabled ? access.link : state?.phone || location.origin;
   $('qrIP').hidden = !!access.enabled || !state?.phone_ip || !!url?.includes(state.phone_ip);  // no fallback line that repeats the link
