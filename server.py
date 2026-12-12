@@ -2370,11 +2370,13 @@ def set_phone_access(body):
             raise ValueError("Couldn’t save phone access. Try again.")
         if body.get("rotate") is True or not phone_enabled:
             phone_seen.clear()
+            phone_failures.clear()
         elif not phone_multiple:
             for device in set(phone_seen) - {phone_device}:
                 phone_seen.pop(device)
         if phone_tunnel:
-            phone_tunnel.configure(phone_enabled)
+            # Access is already revoked. Give open phones time to see why before SSH closes.
+            phone_tunnel.configure(phone_enabled, 4 if not phone_enabled else 0)
 
 
 def recent(attempts, seconds):
@@ -2423,6 +2425,10 @@ def pair_phone(device, token):
     return phone_cookie(token, device)
 
 
+def phone_status_page(reason):
+    return (HERE / "phone-status.html").read_bytes().replace(b"__PHONE_STATUS__", reason.encode("ascii"))
+
+
 class Server(ThreadingHTTPServer):
     server_bind = TCPServer.server_bind  # skips HTTPServer's reverse-DNS lookup, which can stall startup ~30 s
     public = False
@@ -2446,6 +2452,7 @@ class H(BaseHTTPRequestHandler):
             if self.close_connection:
                 self.send_header("Connection", "close")
             self.send_header("Strict-Transport-Security", "max-age=31536000")
+            self.send_header("X-Lights-Response", "1")
             self.send_header("Content-Security-Policy",
                              "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
                              "img-src 'self' data:; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'")
@@ -2485,8 +2492,10 @@ class H(BaseHTTPRequestHandler):
         if status == "ok":
             return True
         self.close_connection = True
-        if status == "in-use":
-            self.reply(403, (HERE / "phone-in-use.html").read_bytes(), "text/html; charset=utf-8")
+        route = self.path.split("?")[0]
+        if self.command == "GET" and (route in ("/", "/index.html") or route.startswith("/phone/")):
+            reason = status if status in ("off", "in-use") else "replaced"
+            self.reply(403, phone_status_page(reason), "text/html; charset=utf-8")
         else:
             self.reply(403, {"error": "Open the current link from Lights."})
         return False
@@ -2494,11 +2503,13 @@ class H(BaseHTTPRequestHandler):
     def check_phone(self):
         with lock:
             origin = phone_tunnel and phone_tunnel.url
-            if not phone_enabled or not origin or not phone_secret:
+            if not origin or not phone_secret:
                 return "denied"
             host = origin.removeprefix("https://")
             if self.headers.get_all("Host") not in ([host], [host + ":443"]):
                 return "denied"
+            if not phone_enabled:
+                return "off"
             if self.command == "POST" and self.headers.get_all("Origin") not in (None, [origin]):
                 return "denied"
             device = device_from_cookie(self.headers, phone_secret)
@@ -2519,9 +2530,9 @@ class H(BaseHTTPRequestHandler):
                         paired = True
                 else:
                     paired = False  # an old link must fail even with a newer cookie
+                    if len(phone_failures) < 12:
+                        phone_failures.append(now)
             if not paired:
-                if len(phone_failures) < 12:
-                    phone_failures.append(now)
                 return "denied"
             if self.command == "GET" and self.path.split("?")[0] == "/api/state":
                 if len(phone_seen) >= 100 and device not in phone_seen:
@@ -2587,6 +2598,12 @@ class H(BaseHTTPRequestHandler):
                                     "lan": {"asked": lan_open(), "allowed": allowed, "fallback": allowed is False and fallback_app()}})
         if self.path == "/api/previews":
             return self.reply(200, PREVIEWS)
+        if self.path == "/api/phone-status":
+            return self.reply(200, {"ok": True})
+        if self.path == "/phone-offline":
+            return self.reply(200, phone_status_page("offline"), "text/html; charset=utf-8")
+        if self.path == "/phone-worker.js":
+            return self.reply(200, (HERE / "phone-worker.js").read_bytes(), "text/javascript; charset=utf-8")
         if self.path.split("?")[0] in ("/", "/index.html"):
             return self.reply(200, (HERE / "index.html").read_bytes(), "text/html; charset=utf-8")
         asset = self.path.split("?")[0]

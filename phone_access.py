@@ -92,25 +92,41 @@ class Tunnel:
         self.cv = threading.Condition()
         self.enabled = self.closed = False
         self.process = self.url = None
+        self.stop_timer = None
         self.error = ""
         self.worker = threading.Thread(target=self.run, daemon=True)
         self.worker.start()
 
-    def configure(self, enabled):
+    def configure(self, enabled, drain=0):
         with self.cv:
             if self.enabled != enabled:
+                if self.stop_timer:
+                    self.stop_timer.cancel()
+                    self.stop_timer = None
                 self.enabled = enabled
                 self.error = ""
-                if not enabled:
-                    self.url = None
-                    if self.process:
+                if not enabled and self.process:
+                    if drain and self.url:
+                        self.stop_timer = threading.Timer(drain, self.stop_disabled, [self.process])
+                        self.stop_timer.daemon = True
+                        self.stop_timer.start()
+                    else:
                         self.process.terminate()
                 self.cv.notify_all()
 
+    def stop_disabled(self, process):
+        with self.cv:
+            if not self.enabled and self.process is process:
+                process.terminate()
+
     def close(self):
         with self.cv:
-            self.configure(False)
+            self.enabled = False
             self.closed = True
+            if self.stop_timer:
+                self.stop_timer.cancel()
+            if self.process:
+                self.process.terminate()
             self.cv.notify_all()
         self.worker.join(timeout=3)
 

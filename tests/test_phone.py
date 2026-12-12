@@ -26,7 +26,7 @@ class AnywhereChecks(unittest.TestCase):
     def setUp(self):
         stack = ExitStack()
         self.addCleanup(stack.close)
-        self.tunnel = SimpleNamespace(url=self.origin, error='', configure=lambda _: None)
+        self.tunnel = SimpleNamespace(url=self.origin, error='', configure=lambda *_: None)
         stack.enter_context(patch.multiple(server, phone_tunnel=self.tunnel, phone_enabled=True,
                                           phone_secret=server.secrets.token_urlsafe(32), phone_multiple=False,
                                           phone_device='', phone_seen={}, phone_failures=deque(), phone_asks=deque(),
@@ -71,7 +71,8 @@ class AnywhereChecks(unittest.TestCase):
         return headers['Set-Cookie'].split(';', 1)[0]
 
     def test_tunnel_requires_link_or_cookie_for_pages_assets_and_methods(self):
-        for path in ('/', '/api/state', '/manifest.json', '/vendor/qrcode.min.js', '/docs/icon-512.png'):
+        for path in ('/', '/api/state', '/api/phone-status', '/manifest.json', '/phone-worker.js',
+                     '/phone-offline', '/vendor/qrcode.min.js', '/docs/icon-512.png'):
             self.assertEqual(self.call(path)[0], 403, path)
         self.assertEqual(self.call('/phone/wrong')[0], 403)
         self.assertEqual(self.call('/', method='HEAD')[0], 403)
@@ -83,6 +84,23 @@ class AnywhereChecks(unittest.TestCase):
         for option in ('Secure', 'HttpOnly', 'SameSite=Lax', 'Path=/'):
             self.assertIn(option, headers['Set-Cookie'])
         self.assertEqual(self.call('/manifest.json', cookie=headers['Set-Cookie'].split(';', 1)[0])[0], 200)
+
+    def test_remote_fallback_documents_keep_status_and_assets_protected(self):
+        old = self.link
+        cookie = self.pair()
+        for path in ('/phone-offline', '/phone-worker.js', '/api/phone-status'):
+            status, headers, body = self.call(path, cookie=cookie)
+            self.assertEqual(status, 200)
+            self.assertEqual(headers['X-Lights-Response'], '1')
+            self.assertEqual(headers['Cache-Control'], 'no-store')
+        self.assertIn(b'data-status="offline"', self.call('/phone-offline', cookie=cookie)[2])
+        self.assertIn(b'data-status="in-use"', self.call(old)[2])
+        server.set_phone_access({'rotate': True})
+        self.assertIn(b'data-status="replaced"', self.call(old)[2])
+        self.assertIn(b'data-status="replaced"', self.call('/', cookie=cookie)[2])
+        server.set_phone_access({'enabled': False})
+        self.assertIn(b'data-status="off"', self.call('/', cookie=cookie)[2])
+        self.assertEqual(self.call('/api/phone-status', cookie=cookie)[0], 403)
 
     def test_first_device_and_multi_device_enrollment(self):
         self.assertEqual(self.call(self.link, headers=['Sec-Purpose: prefetch'])[0], 403)
