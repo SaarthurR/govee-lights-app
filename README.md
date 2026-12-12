@@ -40,6 +40,8 @@ Turn on **Settings → Phone access from anywhere**, then scan the new code. You
 
 Remote access uses the free [srv.us](https://github.com/xmit-dev/srv.us#exposing-services) HTTPS tunnel. Its address stays the same across restarts and updates as long as the app's tunnel key is kept. macOS and Linux use OpenSSH, which is included in the Docker image. On Windows the app can fetch a checksum-verified Microsoft OpenSSH client on first use if needed.
 
+The Home Screen app opens to Control. If a link was replaced or phone access is off, Lights shows the steps to get back in. After its first online launch, it can show an offline screen and retry when the computer or relay is unavailable.
+
 Add, rename or remove lights later with **Manage lights** at the top of the page.
 
 ## Keep it running (Raspberry Pi)
