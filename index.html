@@ -514,7 +514,7 @@
     #tabRow:has(> #tabs > :nth-child(4)) { gap:4px; align-items:center; }
     #tabRow:has(> #tabs > :nth-child(4)) .tabArrow { display:grid; position:static; translate:none; flex:none; }
     #tabRow:not(.more-l) .tabArrow.l, #tabRow:not(.more-r) .tabArrow.r { opacity:.35; cursor:default; }
-    #tabs:has(> :nth-child(4)) { margin-inline:0; padding-inline:6px; scroll-padding-inline:28px; }
+    #tabs:has(> :nth-child(4)) { margin-inline:0; padding-inline:6px; scroll-padding-inline:28px; --fe:0px; }  /* no fixed end fade: the row no longer runs under the phone button */
     #tabRow.more-l > #tabs { --fl:24px; } #tabRow.more-r > #tabs { --fr:24px; }
     #tabRow:not(:hover, :focus-within) #tabs:has(> :nth-child(4)) button.extra { max-width:0; padding-inline:0; border-width:0; margin-left:-8px; opacity:0; }  /* -8px eats its flex gap */
     #tabs button.pinned::after { content:""; display:inline-block; width:5px; height:5px; margin-inline-start:6px; border-radius:50%; background:currentColor; vertical-align:middle; }
@@ -1448,7 +1448,7 @@ function wireLookTile(b, apply, frames) {
 function previewTheme(tile, frames) {
   const strip = $('strip'), dock = $('stripDock');
   themePreview?.tile.classList.remove('previewing');
-  themePreview = tile && frames?.length ? {tile, frames} : null;
+  themePreview = tile && frames?.length ? {tile, frames, blend: !!clips.find(c => c.cv === tile.firstChild)?.blend} : null;
   themePreview?.tile.classList.add('previewing');
   if (themePreview && !strip.classList.contains('peek')) {
     const {top, bottom} = strip.getBoundingClientRect();
@@ -1553,9 +1553,12 @@ function animate(ts) {
     }
   }
   if (themePreview) {
-    const {tile, frames, frame} = themePreview;
+    const {tile, frames, frame, blend} = themePreview;
     if (!tile.isConnected || tile.closest('[hidden]')) previewTheme(null);
-    else {
+    else if (blend && !stillMotion.matches && frames.length > 1) {  // smooth effects blend between their 12 fps frames on every display frame (60 or 120 Hz), like the playing strip
+      const a = frames[f % frames.length], b = frames[(f + 1) % frames.length];
+      themePreview.frame = a.map((c, i) => c.map((v, j) => Math.round(v + (b[i][j] - v) * fraction))); paintStrip();
+    } else {
       const next = frames[(stillMotion.matches ? 0 : f) % frames.length];
       if (next !== frame) { themePreview.frame = next; paintStrip(); }
     }
