@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const html = fs.readFileSync(`${__dirname}/../index.html`, 'utf8');
 const start = html.indexOf('function selectRange'), code = html.slice(start, html.indexOf("$('strip').addEventListener", start));
-const context = {sel: new Set(), last: null, sweep: null};
+const context = {sel: new Set(), last: null, sweep: null, coneTree: () => false};
 vm.createContext(context);
 vm.runInContext(code.replace('let sweep = null;', ''), context);
 const picked = () => [...context.sel].sort((a, b) => a - b).join();
