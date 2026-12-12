@@ -13,7 +13,7 @@ const $ = id => {
     matches() { return this.open; }, querySelectorAll: () => []});
   return elements.get(id);
 };
-let look, writes = [], pendingWrites = [], slow = false, toasts = [], touch = false;
+let look, writes = [], pickerOptions, toasts = [], touch = false;
 const copy = x => JSON.parse(JSON.stringify(x));
 const red = [255, 0, 0], green = [0, 255, 0], blue = [0, 0, 255];
 const events = new Map(), frames = [];
@@ -30,14 +30,13 @@ const context = {$, window: {addEventListener() {}}, performance: {now: () => 0}
   cur: () => look, advanced: () => true, same: (a, b) => JSON.stringify(a) === JSON.stringify(b),
   hex: h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)), syncControls() {},
   toast: message => toasts.push(message),
-  set: settings => {
-    writes.push(copy(settings));
-    const finish = () => { Object.assign(look, copy(settings)); return {ok: true}; };
-    return slow ? new Promise(resolve => pendingWrites.push(() => resolve(finish()))) : Promise.resolve(finish());
+  set: (settings, _msg, options) => {
+    writes.push(copy(settings)); pickerOptions = options;
+    Object.assign(look, copy(settings)); return Promise.resolve({ok:true});
   },
 };
 vm.createContext(context);
-vm.runInContext(html.slice(html.indexOf('const animColors ='), html.indexOf('// sliders:')), context);
+vm.runInContext(html.slice(html.indexOf('const animColors ='), html.indexOf('// The row handles pointer drags')), context);
 const run = text => vm.runInContext(text, context);
 const show = () => { context.cs = copy(look.effect === 'custom' ? run('animColors(cur().animation)') : look.colors); run('shown = {cs, anim: liveAnim()}; picked = 0;'); };
 const settle = () => new Promise(resolve => setImmediate(resolve));
@@ -83,20 +82,14 @@ const settle = () => new Promise(resolve => setImmediate(resolve));
   look = {colors: [red]}; show(); const last = writes.length; run('removeColor()');
   assert.equal(writes.length, last);
 
-  look = {colors: [red, blue]}; show(); slow = true; writes = [];
-  run('queuePickerColor("#112233"); queuePickerColor("#223344"); queuePickerColor("#334455")');
-  assert.equal(writes.length, 1); pendingWrites.shift()(); await settle();
-  assert.equal(writes.length, 2); pendingWrites.shift()(); await settle();
-  assert.deepEqual(look.colors[0], [51, 68, 85]); assert.equal(run('colorWriting'), false);
+  look = {colors: [red, blue]}; show();
+  run('queuePickerColor("#334455")');
+  assert.deepEqual(look.colors[0], [51, 68, 85]);
+  assert.equal(pickerOptions.group, 'color-0'); assert.equal(pickerOptions.delay, 100);
 
-  // Switching lights cancels a queued edit; the in-flight request keeps its original target.
-  show(); writes = [];
-  run('queuePickerColor("#445566"); queuePickerColor("#556677"); colorSession++; colorPending = null; light = "b"');
-  pendingWrites.shift()(); await settle(); assert.equal(writes.length, 1);
-
-  slow = false; run('light = "a"'); look = {effect: 'custom', colors: [red, blue], animation: {frames: [{pattern: [red, blue, red], duration: 2}]}};
-  show(); run('queuePickerColor("#123456")'); await settle();
+  look = {effect: 'custom', colors: [red, blue], animation: {frames: [{pattern: [red, blue, red], duration: 2}]}};
+  show(); run('queuePickerColor("#123456")'); await settle(); show();
   run('queuePickerColor("#234567")'); await settle();
   assert.deepEqual(look.animation.frames[0].pattern, [[35, 69, 103], blue, [35, 69, 103]]);
-  console.log('Colors: reorder, stale-state rejection, animation preservation, per-color removal, serial live edits and light switching passed.');
+  console.log('Colors: reorder, stale-state rejection, animation preservation, per-color removal, live edit grouping passed.');
 })().catch(error => { console.error(error); process.exitCode = 1; });

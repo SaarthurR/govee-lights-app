@@ -77,7 +77,7 @@
   .ctl:has(> input[type=range]:disabled) { cursor:default; }
   input[type=range]::-webkit-slider-runnable-track { height:var(--h); border-radius:99px; background:linear-gradient(var(--fill), var(--fill)) 0 0 / calc(var(--t) / 2 + var(--p) * (100% - var(--t))) 100% no-repeat, var(--track); transition:height 200ms var(--ease-out); }
   input[type=range]::-webkit-slider-thumb { -webkit-appearance:none; width:var(--t); height:var(--t); margin-top:calc((var(--h) - var(--t)) / 2); border-radius:50%; background:var(--thumb); box-shadow:0 0 0 .5px rgba(0,0,0,.14), 0 2px 6px rgba(0,0,0,.16); transition:margin-top 200ms var(--ease-out), scale 200ms var(--ease-out), box-shadow 200ms var(--ease-out); }
-  input[type=range].drag { --h:12px; }
+  input[type=range].drag { --h:8px; }
   input[type=range].drag::-webkit-slider-thumb { scale:1.12; box-shadow:0 0 0 .5px rgba(0,0,0,.14), 0 4px 12px rgba(0,0,0,.2); }
   input[type=range]::-moz-range-track { height:var(--h); border-radius:99px; background:var(--track); }
   input[type=range]::-moz-range-progress { height:var(--h); border-radius:99px; background:var(--fill); }
@@ -90,16 +90,19 @@
   .white { margin-top:16px; border-top:1px solid var(--line); }
   .white summary { display:flex; align-items:center; gap:10px; min-height:48px; list-style:none; cursor:pointer; font-size:0.9375rem; font-weight:500; }
   .white summary::-webkit-details-marker { display:none; }
+  .white summary .row { flex:1; gap:0 8px; align-items:baseline; }
   .white summary small { margin-left:auto; font-size:0.875rem; font-weight:400; color:var(--mute); }
-  .tdot { width:18px; height:18px; border-radius:50%; background:linear-gradient(135deg, #ffcea2, #fff5ec 60%, #eef0ff); box-shadow:inset 0 0 0 1px var(--ring-strong); }
+  .white-controls { align-items:flex-end; gap:8px 16px; }
+  .white-controls .ctl { min-width:min(100%, 9rem); }
+  .tdot { flex:none; width:18px; height:18px; border-radius:50%; background:linear-gradient(135deg, #ffcea2, #fff5ec 60%, #eef0ff); box-shadow:inset 0 0 0 1px var(--ring-strong); }
   #kelvin { --fill:transparent; --temp:linear-gradient(90deg, #ffbe7a, #ffcea2 16%, #ffdcc0 33%, #ffead9 56%, #fff5ec 78%, #f6f7ff); }
   #kelvin::-webkit-slider-runnable-track { background:var(--temp); box-shadow:inset 0 0 0 .5px rgba(0,0,0,.12); }
   #kelvin::-moz-range-track { background:var(--temp); }
   input[type=range]:focus-visible { outline:none; }
   input[type=range]:focus-visible::-webkit-slider-thumb { box-shadow:0 0 0 2px var(--card), 0 0 0 4px var(--ink); }
-  @media (pointer:coarse) { input[type=range] { --t:28px; } }
-  .ctl b { color:var(--ink); font-weight:600; font-variant-numeric:tabular-nums; }
-  .ctl label.small { margin-bottom:2px; }
+  @media (pointer:coarse) { input[type=range] { --t:26px; } }
+  .ctl label.small { display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:0 8px; line-height:1.25; }
+  .ctl label.small b { color:var(--ink); font-weight:500; font-variant-numeric:tabular-nums; white-space:nowrap; }
   /* buttons: .btn secondary, .dark primary, .quiet text-only, .danger red text; 44px tall, 36px inside settings rows */
   .btn { position:relative; display:inline-flex; align-items:center; justify-content:center; gap:8px; border:1px solid var(--line); background:var(--card); border-radius:var(--r); padding:.35em 16px; min-height:44px; max-width:100%;
     font:inherit; font-size:0.9375rem; font-weight:500; line-height:1.3; text-align:center; text-decoration:none; color:var(--ink); cursor:pointer; }
@@ -109,11 +112,11 @@
   .btn:disabled { opacity:.4; cursor:default; }
   .btn .i { width:18px; height:18px; margin:0 -2px; }
   /* switch: a .power button, or a checkbox with .switch */
-  .power, .switch { -webkit-appearance:none; appearance:none; width:52px; height:32px; margin:6px 0; border-radius:16px; border:0; background:var(--off); position:relative; cursor:pointer; flex:none; transition:background-color 200ms var(--ease-out); }
-  .power::after, .switch::after { content:""; position:absolute; top:3px; left:3px; width:26px; height:26px; border-radius:50%; background:#fff; box-shadow:0 0 0 .5px rgba(0,0,0,.04), 0 1px 3px rgba(0,0,0,.2); transition:transform 200ms var(--ease-out); }
-  .power.on, .switch:checked { background:var(--on); }
-  .power.on::after, .switch:checked::after { transform:translateX(20px); }
-  .switch { margin:0; }
+  .power, .switch { -webkit-appearance:none; appearance:none; display:block; width:52px; height:44px; margin:0; padding:0; border:0; border-radius:16px; background:none; position:relative; cursor:pointer; flex:none; touch-action:manipulation; }
+  .power::before, .switch::before { content:""; position:absolute; inset:7px 0; border-radius:15px; background:var(--off); transition:background-color 160ms var(--ease-out); }
+  .power::after, .switch::after { content:""; position:absolute; top:10px; left:3px; width:24px; height:24px; border-radius:50%; background:#fff; box-shadow:0 0 0 .5px rgba(0,0,0,.04), 0 1px 3px rgba(0,0,0,.2); transition:transform 160ms var(--ease-out); }
+  .power.on::before, .switch:checked::before { background:var(--on); }
+  .power.on::after, .switch:checked::after { transform:translateX(22px); }
   #schedBody { border:0; padding:0; margin:0; min-width:0; }
   #schedFold.shut { grid-template-rows:0fr; opacity:0; visibility:hidden; transition:grid-template-rows 200ms var(--ease-out), opacity 150ms var(--ease-out), visibility 0s 200ms; }
   #schedFold > div { overflow-y:clip; }
@@ -153,7 +156,6 @@
     .timer .at { flex-wrap:wrap; white-space:normal; }
   }
   .timer.off :is(.t, .day, .at) { color:var(--mute); opacity:.6; }
-  .power::before { content:""; position:absolute; inset:-6px -4px; }  /* 44px hit area */
   .warn { background:var(--warn-bg); color:var(--warn-ink); border-radius:var(--r); padding:8px 12px; font-size:0.875rem; margin:8px 0 0; text-wrap:pretty; }
   :is(#timerSheet, #askSheet, #updateSheet, #modelSheet, #qrBox, #homeSheet) { border:0; padding:0; background:none; width:min(100% - 24px, 460px); max-width:100%; max-height:calc(100dvh - 24px); overscroll-behavior:contain; }
   :is(#timerSheet, #askSheet, #updateSheet, #modelSheet, #qrBox, #homeSheet)::backdrop { background:rgba(0,0,0,.35); }
@@ -233,7 +235,14 @@
   body.basic [data-advanced] { display:none !important; }
   [hidden] { display:none !important; }
   .sub { font-weight:400; color:var(--mute); }
-  .controls { display:flex; flex-wrap:wrap; align-items:flex-end; gap:16px; }
+  .controls { display:grid; grid-template-columns:auto minmax(0, 1fr); align-items:end; gap:16px; }
+  .controls .ctl { min-width:0; }
+  .motion-controls { grid-template-columns:repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); gap:8px 16px; }
+  #fxCard > .motion-controls { margin-bottom:16px; }
+  #liveCard > .motion-controls { margin-top:8px; }
+  #app .card:has(> .controls) { padding-block:12px; }
+  #liveCard .head { margin-top:-3px; }
+  @media (min-width:1000px) { #app .card:has(> .controls) { padding-block:20px; } }
   /* off: empty sockets, a grey slider; dragging brightness turns the light back on */
   #liveCard.off input[type=range] { --fill:var(--fill-off); }
   .paintbar { display:flex; flex-wrap:wrap; gap:8px; align-items:center; padding-top:16px; }
@@ -243,7 +252,7 @@
   .paintbar .sw { flex:none; }
   .paintbar .btn { flex:none; }
   .paintbar .sels { display:flex; flex-wrap:wrap; margin:0 -8px 0 auto; }
-  .strip { display:grid; grid-template-columns:repeat(21, minmax(0, 1fr)); gap:5px; margin-top:16px; user-select:none; -webkit-user-select:none; }
+  .strip { display:grid; grid-template-columns:repeat(21, minmax(0, 1fr)); gap:5px; margin-top:8px; user-select:none; -webkit-user-select:none; }
   .bulb { min-width:0; width:100%; aspect-ratio:1; border-radius:50%; border:0; padding:0; background:var(--socket); box-shadow:inset 0 0 0 1px var(--ring-strong); cursor:pointer; outline-offset:2px; }
   .bulb.sel { outline:3px solid var(--ink); outline-offset:1px; }
   /* off Control the strip is a slim, read-only preview */
@@ -704,14 +713,9 @@
     .pages .i { width:24px; height:24px; }
     main, main:has(#askCard:not([hidden])) { padding-bottom:calc(32px + var(--nav-edge)); }
     #toast { bottom:calc(16px + var(--nav-edge)); }
-    #power { width:64px; height:44px; margin:4px 0; border-radius:22px; }
-    #power::after { top:4px; left:4px; width:36px; height:36px; }
-    #bright { height:52px; --h:8px; --t:34px; }
-    #bright.drag { --h:14px; }
     .head-right { flex-direction:column; align-items:stretch; }
     .tabs button { flex:1 1 auto; }
     .strip { grid-template-columns:repeat(12, minmax(0, 1fr)); gap:4px; }
-    .fx { flex-direction:column; align-items:stretch; gap:4px !important; }
     .grid { grid-template-columns:repeat(2, 1fr); }
     :is(#timerSheet, #askSheet, #updateSheet, #modelSheet, #qrBox, #homeSheet) { width:100%; max-height:calc(100dvh - 12px); margin:auto 0 0; }  /* bottom sheet */
     :is(#timerSheet, #askSheet, #updateSheet, #modelSheet, #qrBox, #homeSheet) .card { border-radius:var(--r-card) var(--r-card) 0 0; padding-bottom:calc(16px + env(safe-area-inset-bottom)); padding-inline:max(16px, env(safe-area-inset-left)) max(16px, env(safe-area-inset-right)); }
@@ -831,8 +835,8 @@
     <h1 class="wtitle">A few extras</h1>
     <p class="wline">Optional. Change them anytime in Settings.</p>
     <div class="wextras">
-      <label class="setrow" for="wDim"><span>Extra dim<small>Go below 1% brightness.</small></span><input type="checkbox" class="switch" role="switch" id="wDim" onchange="post('/api/extra-dim', {enabled:this.checked})"></label>
-      <label class="setrow" for="wUntested" id="wUntestedRow" hidden><span>Try untested models<small>Per-bulb effects on unconfirmed lights.</small></span><input type="checkbox" class="switch" role="switch" id="wUntested" onchange="post('/api/untested', {enabled:this.checked})"></label>
+      <label class="setrow" for="wDim"><span>Extra dim<small>Go below 1% brightness.</small></span><input type="checkbox" class="switch" role="switch" id="wDim" onchange="setFlag('extra_dim', this.checked)"></label>
+      <label class="setrow" for="wUntested" id="wUntestedRow" hidden><span>Try untested models<small>Per-bulb effects on unconfirmed lights.</small></span><input type="checkbox" class="switch" role="switch" id="wUntested" onchange="setFlag('untested', this.checked)"></label>
     </div>
     <button class="btn dark wgo" onclick="step(1)">Continue</button>
   </div>
@@ -913,8 +917,8 @@
     <p class="hint" id="colorsNote" style="margin-top:4px" hidden></p>
     <div class="swatches" id="swatches" role="group" aria-label="Quick colors"><button class="sw custom" id="custom" aria-label="Any color" popovertarget="colorPicker" title="Any color"></button></div>
     <details class="white" id="whiteBox">
-      <summary><span class="tdot" aria-hidden="true"></span>True white<small id="whiteState">The light’s own white LEDs</small></summary>
-      <div class="row" style="align-items:flex-end;gap:12px">
+      <summary><span class="tdot" aria-hidden="true"></span><span class="row"><span>True white</span><small id="whiteState">The light’s own white LEDs</small></span></summary>
+      <div class="row white-controls">
         <div class="ctl grow"><label class="small" for="kelvin">Warm to cool <b id="kelvinVal" aria-hidden="true"></b></label><input type="range" id="kelvin" min="2000" max="6500" step="100" value="2700"></div>
         <button class="btn" id="whiteBtn" aria-pressed="false" onclick="toggleWhite()">Use white</button>
       </div>
@@ -926,7 +930,7 @@
 
   <div class="card" id="fxCard" data-advanced>
     <div class="head"><h2>Effects</h2></div>
-    <div class="row fx" id="motionControls" data-advanced style="gap:16px;margin:0 0 16px">
+    <div class="controls motion-controls" id="motionControls" data-advanced>
       <div class="ctl grow"><label class="small" for="speed">Speed <b id="speedVal" aria-hidden="true"></b></label><input type="range" id="speed" min="0.1" max="4" step="0.05" value="1"></div>
       <div class="ctl grow"><label class="small" for="amount"><span id="amountLabel">Amount</span> <b id="amountVal" aria-hidden="true"></b></label><input type="range" id="amount" min="0.05" max="1" step="0.01" value="0.5"></div>
     </div>
@@ -1017,9 +1021,9 @@
     <div class="setrow"><span>Version<small id="appVersion"></small></span><button class="btn" id="checkUpdate" onclick="checkUpdates()">Check for updates</button></div>
     <label class="setrow" for="phoneAnywhere"><span>Phone access from anywhere<small id="phoneAccessHint">Keep the link private and this computer awake.</small></span><input type="checkbox" class="switch" role="switch" id="phoneAnywhere" onchange="changePhoneAccess({enabled:this.checked})"></label>
     <div class="setrow" id="phoneSettingsRow"><span>Phone link</span><button class="btn" id="phoneSettings" onclick="showQR()">Open on phone</button></div>
-    <label class="setrow" for="tryUntested"><span>Try untested models<small>Per-bulb effects on lights nobody has confirmed yet</small></span><input type="checkbox" class="switch" role="switch" id="tryUntested" onchange="post('/api/untested', {enabled:this.checked})"></label>
-    <label class="setrow" for="extraDim"><span>Extra dim<small>Brightness goes below 1% with darker colors. White and Govee scenes stop at 1%.</small></span><input type="checkbox" class="switch" role="switch" id="extraDim" onchange="post('/api/extra-dim', {enabled:this.checked})"></label>
-    <label class="setrow" for="pingOn"><span>Share anonymous usage<small>One ping a day. Nothing about you or your lights.</small></span><input type="checkbox" class="switch" role="switch" id="pingOn" onchange="post('/api/ping', {enabled:this.checked})"></label>
+    <label class="setrow" for="tryUntested"><span>Try untested models<small>Per-bulb effects on lights nobody has confirmed yet</small></span><input type="checkbox" class="switch" role="switch" id="tryUntested" onchange="setFlag('untested', this.checked)"></label>
+    <label class="setrow" for="extraDim"><span>Extra dim<small>Brightness goes below 1% with darker colors. White and Govee scenes stop at 1%.</small></span><input type="checkbox" class="switch" role="switch" id="extraDim" onchange="setFlag('extra_dim', this.checked)"></label>
+    <label class="setrow" for="pingOn"><span>Share anonymous usage<small>One ping a day. Nothing about you or your lights.</small></span><input type="checkbox" class="switch" role="switch" id="pingOn" onchange="setFlag('ping', this.checked)"></label>
     <label class="setrow" for="themePick"><span>Appearance</span><select class="field" id="themePick" onchange="setTheme(this.value)"><option value="system">Match system</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
   </div>
   </section>
@@ -1146,23 +1150,107 @@ function toast(msg, bad, act) {  // act = [label, fn]: one button in the toast, 
 }
 const where = () => light === 'all' ? 'all lights' : nameOf(light);
 const OFFLINE = 'Can’t reach the app. Check it’s still running on your computer.';
-async function post(path, body, okMsg) {
+async function post(path, body, okMsg, reconcile = true) {
   try {
     const r = await fetch(path, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({light, ...body})});
     const j = await r.json();
     if (j.error) toast(j.error, true); else if (okMsg) toast(okMsg);
-    await refresh(); return j;
+    if (reconcile) await refresh();
+    return j;
   } catch (e) { toast(OFFLINE, true); }
 }
-const set = (s, msg) => post('/api/set', {settings: s}, msg || `Updated ${where()}`);
-const undo = () => post('/api/undo', {}, 'Went back one step');
+const set = (settings, msg, options) => queueControl('/api/set', {settings}, msg || `Updated ${where()}`, options);
+const undo = () => queueControl('/api/undo', {}, 'Went back one step');
+let confirmedLights = {}, confirmedFlags = {}, controlEpoch = 0, stateRead = 0, stateApplied = 0, writingControl = false;
+const controlWrites = [];
+const flagPaths = {untested:'/api/untested', extra_dim:'/api/extra-dim', ping:'/api/ping'};
+const setFlag = (key, enabled) => queueControl(flagPaths[key], {enabled}, null, {flag:key});
+
+function overlayControls() {
+  const lights = {...confirmedLights};
+  for (const {keys, patch, frames} of controlWrites) {
+    if (!patch) continue;
+    for (const k of keys) {
+      const old = lights[k]; if (!old) continue;
+      const next = {...old, ...patch};
+      if (!('effect' in patch) && (old.effect === 'scene' || old.effect === 'white' && ('colors' in patch || 'animation' in patch))
+          && Object.keys(patch).some(f => f !== 'on' && f !== 'brightness')) next.effect = 'solid';
+      if (next.effect === 'white' && old.effect !== 'white') next.before_white = old.effect === 'scene' ? 'solid' : old.effect;
+      if (next.effect !== 'scene') { next.scene = null; next.paused = false; }
+      if (['effect', 'colors', 'speed', 'amount', 'kelvin', 'animation', 'bulbs'].some(f => f in patch)) next.frame = previewFrame(next, frames);
+      lights[k] = next;
+    }
+  }
+  state.lights = lights;
+  Object.assign(state, confirmedFlags);
+  for (const {flag, body} of controlWrites) if (flag) state[flag] = body.enabled;
+}
+function syncSwitches() {
+  $('tryUntested').checked = $('wUntested').checked = !!state.untested;
+  $('wDim').checked = $('extraDim').checked = !!state.extra_dim;
+  $('pingOn').checked = state.ping !== false;
+  $('bright').min = state.extra_dim ? -10 : 1; $('bright').classList.toggle('extra', !!state.extra_dim);
+}
+function drawControls() {
+  if (!state) return;
+  overlayControls(); syncSwitches(); markTabs(); syncControls(); draw();
+}
+function queueControl(path, body, msg, options = {}) {
+  const target = options.light ?? light;
+  const {group, delay = 0, frames, name, saved} = options;
+  let item = controlWrites.at(-1);
+  if (!group || item?.started || item?.group !== group || item.body.light !== target) {
+    if (item?.timer) { clearTimeout(item.timer); item.timer = 0; }
+    item = {path, group, keys: target === 'all' ? ids() : [target]};
+    item.done = new Promise(resolve => { item.resolve = resolve; });
+    controlWrites.push(item);
+  }
+  if (item.patch?.on === true && body.settings && !('on' in body.settings)) body.settings.on = true;
+  Object.assign(item, {body: {light:target, ...body}, patch:options.patch || body.settings, flag:options.flag, msg, frames, name, saved});
+  if (delay && !item.timer) {
+    item.timer = setTimeout(() => { item.timer = 0; writeControls(); }, delay);
+  } else if (!delay) {
+    clearTimeout(item.timer); item.timer = 0;
+  }
+  controlEpoch++;
+  drawControls();
+  writeControls();
+  return item.done;
+}
+async function writeControls() {
+  if (writingControl || !controlWrites.length || controlWrites[0].timer) return;
+  writingControl = true;
+  const item = controlWrites[0]; item.started = true;
+  const body = item.group?.saved ? {...item.body, again:true} : item.body;
+  const result = await post(item.path, body, item.msg, false);
+  if (result?.ok) {
+    if (typeof item.group === 'object') item.group.saved = true;
+    if (result.lights) Object.assign(confirmedLights, result.lights);
+    if (item.flag) confirmedFlags[item.flag] = item.body.enabled;
+    if (item.name) {
+      playedLook[item.body.light] = item.name;
+      item.keys.forEach(k => selectedThemes[k] = item.saved ? item.name : null);
+    }
+    if (result.theme) {
+      savedThemes[result.theme] = result.saved;
+      themesApplied = themesRead + 1; // A list read before this write cannot restore the old theme.
+      loadThemes().catch(() => {});
+    }
+  }
+  controlEpoch++;
+  controlWrites.shift(); writingControl = false;
+  drawControls();
+  item.resolve(result);
+  if (!result?.lights) refresh();
+  writeControls();
+}
 
 // previews: tiny strips animated from frames the server rendered with the real effect code
 function tile(box, name, frames, onclick, blend = false) {
   const b = document.createElement('button'); b.className = 'tile';
   const cv = document.createElement('canvas'); cv.width = 240; cv.height = 26;
   const s = document.createElement('span'); s.textContent = name;
-  b.append(cv, s); b.onclick = async e => { pressed = b; markLooks(); try { await onclick(e); } finally { if (pressed === b) pressed = null; markLooks(); } }; box.appendChild(b);
+  b.append(cv, s); b.onclick = onclick; box.appendChild(b);
   clips.push({cv, frames, blend}); watchCanvas.observe(cv); return b;
 }
 function animate(ts) {
@@ -1214,18 +1302,22 @@ let themesKey = '', savedThemes = {}, selectedThemes = {}, playedLook = {};  // 
 let themesRead = 0, themesApplied = 0;
 async function playLook(name, settings, saved = false) {
   if (saved && !savedThemes[name]) return toast('That theme no longer exists. Pick another theme.', true);
-  const keys = light === 'all' ? ids() : [light];
-  const result = await set({...(saved ? savedThemes[name] : settings), on:true}, `${name} on ${where()}`);
-  if (result?.ok) { playedLook[light] = name; keys.forEach(k => selectedThemes[k] = saved ? name : null); themeSaveUI(); }
+  const tile = [...document.querySelectorAll('#groups .tile, #mythemes .tile')].find(b => b.textContent === name && !!b.closest('#mythemes') === saved);
+  const frames = clips.find(c => c.cv === tile?.firstChild)?.frames;
+  return set({...(saved ? savedThemes[name] : settings), on:true}, `${name} on ${where()}`, {name, saved, frames});
+}
+function themeFor(k) {
+  const item = controlWrites.findLast(w => w.name && w.keys.includes(k));
+  return item ? item.saved ? item.name : null : selectedThemes[k];
 }
 function themeSaveUI() {
   const keys = light === 'all' ? ids() : [light];
   for (const k of keys) if (!(k in selectedThemes)) {
-    const matches = Object.entries(savedThemes).filter(([, theme]) => Object.keys(theme).every(f => same(theme[f], state.lights[k]?.[f])));
+    const matches = Object.entries(savedThemes).filter(([, theme]) => Object.keys(theme).every(f => same(theme[f], confirmedLights[k]?.[f])));
     if (matches.length === 1) selectedThemes[k] = matches[0][0];
   }
-  const name = selectedThemes[keys[0]], theme = savedThemes[name];
-  $('themeSave').hidden = !theme || !keys.every(k => selectedThemes[k] === name);
+  const name = themeFor(keys[0]), theme = savedThemes[name];
+  $('themeSave').hidden = !theme || !keys.every(k => themeFor(k) === name);
   if ($('themeSave').hidden) return;
   const fields = Object.keys(theme), s = cur();
   const shared = keys.every(k => fields.every(f => same(state.lights[k]?.[f], s[f])));
@@ -1234,18 +1326,19 @@ function themeSaveUI() {
   $('themeSaveBtn').hidden = !dirty || !shared;
 }
 async function saveThemeChanges() {
-  const name = selectedThemes[lead()]; if (!savedThemes[name]) return;
+  const name = themeFor(lead()); if (!savedThemes[name]) return;
+  await controlWrites.at(-1)?.done;
   $('themeSaveBtn').disabled = true;
   try {
     const result = await post('/api/theme', {name, replace:true}, `Saved changes to “${name}”`);
     if (result?.ok) await loadThemes();
   } finally { $('themeSaveBtn').disabled = false; themeSaveUI(); }
 }
-async function adjustSetting(settings, label) {
-  const keys = light === 'all' ? ids() : [light], name = selectedThemes[keys[0]];
-  const theme = savedThemes[name] && keys.every(k => selectedThemes[k] === name) ? name : null;
-  const result = await post('/api/set', {settings, ...(theme ? {theme} : {})}, theme ? `Saved ${label} to “${theme}”` : `${label[0].toUpperCase() + label.slice(1)} updated`);
-  if (result?.ok && result.theme) { savedThemes[result.theme] = result.saved; themeSaveUI(); loadThemes(); }
+function adjustSetting(settings, label, options) {
+  const keys = selected(), name = themeFor(keys[0]);
+  const theme = savedThemes[name] && keys.every(k => themeFor(k) === name) ? name : null;
+  return queueControl('/api/set', {settings, ...(theme ? {theme} : {})},
+    theme ? `Saved ${label} to “${theme}”` : `${label[0].toUpperCase() + label.slice(1)} updated`, options);
 }
 // redraw a list smoothly: items that stay slide to their new place, new ones fade in with a ring, the box eases to its new height (FLIP)
 function smooth(box, sel, render, mark = true) {
@@ -1347,6 +1440,7 @@ function sheet(title, value, ok = 'OK') {  // value undefined = yes/no question;
 async function saveTheme() {
   const s = cur(); if (!s) return;
   const name = await sheet('Name this theme', '', 'Save'); if (!name) return;
+  await controlWrites.at(-1)?.done;
   const j = await post('/api/theme', {name}, `Saved “${name}” to My themes`);
   if (j && j.ok) { (light === 'all' ? ids() : [light]).forEach(k => selectedThemes[k] = name); loadThemes(); }
 }
@@ -1463,17 +1557,25 @@ function drawTimers() {
   const full = keys.some(k => (sched[k] || {timers: []}).timers.length >= 10);
   $('addTimer').disabled = full || !ids().length; $('timerCap').hidden = !full;
 }
-let schedKey = '';
+let schedKey = '', scheduleEpoch = 0;
+const scheduleWrites = [];
+const scheduleUse = k => scheduleWrites.findLast(w => w.keys.includes(k))?.use ?? sched[k]?.use;
+function drawScheduleUse() {
+  const use = scheduleUse(lead()); if (use === undefined) return;
+  $('useSched').classList.toggle('on', use); $('useSched').setAttribute('aria-pressed', use);
+  $('schedBody').disabled = !use; $('schedFold').classList.toggle('shut', !use);
+  $('schedOffNote').textContent = use ? 'Timers below turn your lights on and off' : 'Paused. No timer will run';
+  $('schedFor').textContent = 'for ' + where();
+}
 async function loadSchedule() {
+  const epoch = scheduleEpoch;
   try {
     const d = await (await fetch('/api/schedule')).json();
+    if (epoch !== scheduleEpoch) return;
     const key = JSON.stringify([light, d]); if (key === schedKey) return; schedKey = key;  // unchanged: keep the rows and focus
     drawOutside(d.outside || {}); sched = d; sunsetToday = d.sunset;
     $('sunText').textContent = d.location ? (d.sunset ? `Sunset at ${fmt(d.sunset)}` : 'No sunset here today') : 'Not set. Sunset timers need it.';
-    const sc = d[lead()]; if (!sc) return;
-    $('useSched').classList.toggle('on', sc.use); $('useSched').setAttribute('aria-pressed', sc.use);
-    $('schedBody').disabled = !sc.use; $('schedFold').classList.toggle('shut', !sc.use); $('schedOffNote').textContent = sc.use ? 'Timers below turn your lights on and off' : 'Paused. No timer will run';
-    $('schedFor').textContent = 'for ' + where();
+    drawScheduleUse();
     drawTimers();
   } catch (e) {}
 }
@@ -1588,11 +1690,16 @@ DAYS.forEach(([d, letter, name]) => {
 [['Every day', EVERY], ['Weekdays', [0, 1, 2, 3, 4]], ['Weekends', [5, 6]]]
   .forEach(([label, days]) => { const c = document.createElement('button'); c.className = 'chip'; c.textContent = label; c.onclick = () => { draft.days = [...days]; drawSheet(); }; $('dayQuick').appendChild(c); });
 $('useSched').onclick = async () => {
-  const use = !(sched[lead()] || {}).use;
-  const j = await post('/api/schedule/use', {use}, use ? `This app's schedule is on for ${where()}` : `This app's schedule is off for ${where()}`);
-  if (j && j.ok) loadSchedule();
+  if (scheduleUse(lead()) === undefined) return;
+  const use = !scheduleUse(lead()), item = {use, keys: selected()};
+  scheduleWrites.push(item); scheduleEpoch++;
+  drawScheduleUse();
+  const result = await queueControl('/api/schedule/use', {use}, use ? `This app's schedule is on for ${where()}` : `This app's schedule is off for ${where()}`);
+  if (result?.ok) for (const k of item.keys) if (sched[k]) sched[k].use = use;
+  scheduleWrites.splice(scheduleWrites.indexOf(item), 1); scheduleEpoch++;
+  drawScheduleUse(); loadSchedule();
 };
-let fxKey = '';
+let fxKey = '', fxApplied = null;
 async function adaptEffects() {  // re-render effect previews in the current colors
   const s = cur(); if (!s || !$('effects').firstElementChild) return;
   const key = JSON.stringify([s.colors, s.speed, s.amount]); if (key === fxKey) return; fxKey = key;
@@ -1601,6 +1708,7 @@ async function adaptEffects() {  // re-render effect previews in the current col
     if (!r.ok) throw new Error('Effect previews unavailable');
     const clipsBy = await r.json();
     if (key !== fxKey) return;
+    fxApplied = {colors:s.colors, speed:s.speed, amount:s.amount};
     document.querySelectorAll('#effects .tile').forEach(b => { const c = clips.find(c => c.cv === b.querySelector('canvas')); if (c && clipsBy[b.dataset.e]) c.frames = clipsBy[b.dataset.e]; });
   } catch (e) { if (key === fxKey) fxKey = ''; }
 }
@@ -1623,7 +1731,7 @@ const patterns = (a, fn) => ({...a, frames: a.frames.map(f => ({...f, pattern: f
 const recolor = (a, from, to) => patterns(a, p => p.map(c => same(c, from) ? to : c));
 // one color is picked at a time; a swatch or "any color" replaces it
 let shown = {cs: [], anim: null};
-let colorDragging = false, colorDragLight = '', colorSortables = [], colorWriting = false, colorPending = null, colorSession = 0;
+let colorDragging = false, colorDragLight = '', colorSortables = [];
 const colorSorter = new ColorControls.DragDropManager({sensors: [
   ColorControls.PointerSensor.configure({activationConstraints: (e, source) => e.pointerType === 'mouse'
     ? [new ColorControls.PointerActivationConstraints.Distance({value: 5})]
@@ -1634,7 +1742,7 @@ colorSorter.monitor.addEventListener('dragend', async e => {
   const source = e.operation.source, keepFocus = source && document.activeElement === source.handle;
   const index = ColorControls.isSortable(source) ? e.canceled ? source.initialIndex : source.index : picked;
   try {
-    if (!e.canceled && colorDragLight === light && !colorWriting && ColorControls.isSortable(e.operation.source)) {
+    if (!e.canceled && colorDragLight === light && ColorControls.isSortable(e.operation.source)) {
       const {initialIndex, index} = e.operation.source;
       if (initialIndex !== index) await reorderColors(initialIndex, index);
     }
@@ -1667,7 +1775,7 @@ function colorsUI(cs, anim) {
     const add = document.createElement('button'); add.className = 'slot add'; add.setAttribute('aria-label', 'Add a color');
     add.innerHTML = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
     add.onclick = async () => {
-      if (colorDragging || colorWriting) return;
+      if (colorDragging) return;
       const s = cur(), a = liveAnim(), target = light; if (!s) return;
       const color = [[255,255,255], ...SWATCHES.map(([, c]) => c)].find(c => !cs.some(x => same(x, c)));
       picked = cs.length;
@@ -1687,7 +1795,7 @@ function colorsUI(cs, anim) {
 }
 function pickColor(i) {
   const {cs, anim} = shown;
-  if (picked !== i) { colorSession++; colorPending = null; $('colorPicker').hidePopover(); }
+  if (picked !== i) $('colorPicker').hidePopover();
   picked = i;
   $('colors').querySelectorAll('.slot:not(.add)').forEach((b, j) => b.setAttribute('aria-current', j === i));
   $('swatches').querySelectorAll('[data-c]').forEach(b => b.setAttribute('aria-pressed', b.dataset.c === toHex(cs[i])));
@@ -1701,12 +1809,12 @@ const CHANGED = 'That color just changed on another screen. Pick it again.';
 const liveAnim = () => { const s = cur(); return s && s.effect === 'custom' && s.animation; };
 const hasColor = (a, c) => !!c && a.frames.some(f => f.pattern.some(x => same(x, c)));
 const maxBulbs = () => Math.min(...(light === 'all' ? ids() : [lead()]).map(k => state.lights[k].capabilities.bulbs));
-function setColor(c, msg) {  // replace the picked color, in an animation's frames too
+function setColor(c, msg, options) {  // replace the picked color, in an animation's frames too
   const s = cur(), a = liveAnim(), from = shown.cs[picked]; if (!s) return;
-  if (a) return hasColor(a, from) ? set({animation: recolor(a, from, c)}, msg) : toast(CHANGED, true);
-  if (!advanced()) return set({colors: [c]}, msg);
+  if (a) return hasColor(a, from) ? set({animation: recolor(a, from, c)}, msg, options) : toast(CHANGED, true);
+  if (!advanced()) return set({colors: [c]}, msg, options);
   if (!same(s.colors[picked], from)) return toast(CHANGED, true);
-  const cs = s.colors.map(x => [...x]); cs[picked] = c; return set({colors: cs}, msg);
+  const cs = s.colors.map(x => [...x]); cs[picked] = c; return set({colors: cs}, msg, options);
 }
 function removeColor() {
   const s = cur(), a = liveAnim(), from = shown.cs[picked]; if (!s) return;
@@ -1748,31 +1856,10 @@ function openPicker(btn, pointer) {
   const b = $(id); b.removeAttribute('popovertarget'); b.setAttribute('aria-haspopup', 'dialog'); b.setAttribute('aria-expanded', 'false');
   b.onclick = e => openPicker(b, e.detail > 0);
 });
-// Coalesce picker drags into serial writes, so an older reply cannot replace the final color.
 function queuePickerColor(value) {
   if (!/^#[\da-f]{6}$/i.test(value)) return;
   if (pickerFor === $('paintColor')) { paintColor = value; $('colorHex').value = value; $('paintColor').style.background = value; return; }
-  colorPending = {c: hex(value), session: colorSession, light};
-  $('colorHex').value = value;
-  const button = $('colors').querySelectorAll('.color-slot .slot')[picked]; if (button) button.style.background = value;
-  writePickerColor();
-}
-async function writePickerColor() {
-  if (colorWriting || !colorPending) return;
-  const pending = colorPending; colorPending = null;
-  if (pending.session !== colorSession || pending.light !== light) return;
-  colorWriting = true;
-  try {
-    const result = await setColor(pending.c, 'Color updated');
-    if (pending.session === colorSession && pending.light === light) {
-      if (result?.ok) shown.cs[picked] = pending.c;
-      else { colorPending = null; $('colorPicker').hidePopover(); }
-    }
-  } finally {
-    colorWriting = false;
-    if (colorPending) writePickerColor();
-    else if (!$('colorPicker').matches(':popover-open')) { shownColors = ''; syncControls(); }
-  }
+  setColor(hex(value), 'Color updated', {group: 'color-' + picked, delay: 100});
 }
 $('colorWheel').addEventListener('color-changed', e => queuePickerColor(e.detail.value));
 $('colorHex').addEventListener('input', e => { if (/^#[\da-f]{6}$/i.test(e.target.value)) { $('colorWheel').color = e.target.value; queuePickerColor(e.target.value); } });
@@ -1780,16 +1867,10 @@ $('colorPicker').addEventListener('beforetoggle', e => { if (e.newState === 'clo
   pickerClosedAt = performance.now(); pickerFor.setAttribute('aria-expanded', 'false');
 } });
 $('colorPicker').addEventListener('toggle', e => { if (e.newState === 'closed') {
-  if (!colorWriting && !colorPending && !colorDragging) { shownColors = ''; syncControls(); }
+  if (!colorDragging) syncControls();
 } });
 window.addEventListener('resize', () => $('colorPicker').hidePopover());
-// sliders: the 150 ms poll must not move a thumb the user is holding. iOS Safari never focuses a range input
-// on touch, so the poll tracks our own pointer handling instead of document.activeElement, plus a short hold
-// after release so a poll that left before the new value was saved cannot snap the thumb back.
-// Pointers go to the slider's row (the input has pointer-events:none): iOS then lets a vertical swipe scroll
-// the page (touch-action:pan-y) and a drag can start anywhere on the track. Keyboard and VoiceOver use the input.
-let held = null, holdUntil = 0;
-const holding = r => r === held && (r.classList.contains('drag') || performance.now() < holdUntil);
+// The row handles pointer drags while letting a vertical swipe scroll. The input stays native for keyboard and VoiceOver.
 // extra dim: slider -10..0 = 0..1% (darker colors), 1..100 = the light's own brightness
 const toSlider = b => b < 1 ? Math.round(b * 10) - 10 : b, fromSlider = v => v < 0 ? (v + 10) / 10 : Math.max(1, v);
 const SHOW = {kelvin: v => v + 'K ' + (v < 3300 ? 'warm' : v < 4800 ? 'neutral' : 'cool'), bright: v => { const b = fromSlider(+v); return b < 1 ? `${b}% extra dim` : b + '%'; }, speed: v => +(+v).toFixed(2) + '×', optSpeed: v => +(+v).toFixed(2) + '×', amount: v => Math.round(v * 100) + '%',
@@ -1799,28 +1880,32 @@ function slid(r) {
   r.style.setProperty('--p', (r.value - r.min) / (r.max - r.min)); $(r.id + 'Val').textContent = t; r.setAttribute('aria-valuetext', t);
 }
 function wireRange(r) {
-  const row = r.parentElement; let start, timer;
+  const row = r.parentElement; let start, timer, moved, target;
   const to = e => {
+    if (target !== light) { moved = false; start = undefined; r.classList.remove('drag'); clearTimeout(timer); return; }
     const b = r.getBoundingClientRect(), t = parseFloat(getComputedStyle(r).getPropertyValue('--t'));
+    const before = r.value;
     r.value = +r.min + Math.min(1, Math.max(0, (e.clientX - b.left - t / 2) / (b.width - t))) * (r.max - r.min);
-    r.dispatchEvent(new Event('input'));
+    if (before !== r.value) { moved = true; r.dispatchEvent(new Event('input')); }
   };
   const end = keep => {  // keep = finger lifted; otherwise the page took the touch to scroll, so put the value back
     clearTimeout(timer); if (start === undefined) return;
-    if (!keep) { r.value = start; r.dispatchEvent(new Event('input')); }  // input listeners (the timer draft) take the old value back too
-    r.classList.remove('drag'); holdUntil = performance.now() + 1500;
-    if (keep && r.value !== start) r.dispatchEvent(new Event('change'));
+    const changed = r.value !== start;
+    if (!keep && changed && target === light) { r.value = start; r.dispatchEvent(new Event('input')); }
+    r.classList.remove('drag');
+    if (target === light && (changed || moved)) r.dispatchEvent(new Event('change'));
+    moved = false;
     start = undefined;
   };
   row.addEventListener('pointerdown', e => {
     if (e.target !== row || r.disabled) return;
-    row.setPointerCapture(e.pointerId); start = r.value; held = r;
+    row.setPointerCapture(e.pointerId); start = r.value; target = light;
     timer = setTimeout(() => r.classList.add('drag'), e.pointerType === 'touch' ? 100 : 0);  // no flash when a swipe turns into a scroll
   });
   row.addEventListener('pointermove', e => { if (start !== undefined) { r.classList.add('drag'); to(e); } });
   row.addEventListener('pointerup', e => { if (start !== undefined) { to(e); end(true); } });
   row.addEventListener('pointercancel', () => end(false));
-  r.addEventListener('input', () => { held = r; holdUntil = performance.now() + 1500; slid(r); });
+  r.addEventListener('input', () => slid(r));
   slid(r);
 }
 document.querySelectorAll('input[type=range]').forEach(wireRange);
@@ -1878,19 +1963,32 @@ function syncControls() {
   $('amountLabel').textContent = AMOUNT[s.effect] || 'Amount';
   $('speed').disabled = NO_SPEED.includes(s.effect); $('amount').disabled = !AMOUNT[s.effect];
   const white = s.effect === 'white'; $('whiteBtn').classList.toggle('dark', white); $('whiteBtn').setAttribute('aria-pressed', white); $('whiteBtn').textContent = white ? 'Turn white off' : 'Use white'; $('whiteState').textContent = white ? `On at ${s.kelvin}K` : 'The light’s own white LEDs'; $('colors').classList.toggle('idle', white); if (white && !wasWhite) fold($('whiteBox'), true); wasWhite = white;  // opens once when white starts, so it can still be closed
-  [['bright', toSlider(s.brightness)], ['speed', s.speed], ['amount', s.amount], ['kelvin', s.kelvin || 2700]].forEach(([id, v]) => { const r = $(id); if (!holding(r)) { r.value = v; slid(r); } });
-  if (full) adaptEffects();
+  [['bright', toSlider(s.brightness)], ['speed', s.speed], ['amount', s.amount], ['kelvin', s.kelvin || 2700]].forEach(([id, v]) => { const r = $(id); if (r.value !== String(v)) { r.value = v; } slid(r); });
+  if (full && !controlWrites.length) adaptEffects();
   const anim = s.effect === 'custom' && s.animation;
   const cs = anim ? animColors(anim) : full ? s.colors : s.colors.slice(0, 1);
   const key = JSON.stringify([full, cs, !!anim]);
-  if (key !== shownColors && !colorDragging && !colorWriting && !colorPending && !$('colorPicker').matches(':popover-open')) { shownColors = key; colorsUI(cs.map(c => [...c]), anim); }
+  if (key !== shownColors && !colorDragging) {
+    const open = $('colorPicker').matches(':popover-open');
+    if (open && cs.length === shown.cs.length && !!anim === !!shown.anim) {
+      const previous = shown.cs[picked];
+      shown = {cs, anim};
+      $('colors').querySelectorAll('.slot:not(.add)').forEach((b, i) => b.style.background = toHex(cs[i]));
+      $('swatches').querySelectorAll('[data-c]').forEach(b => b.setAttribute('aria-pressed', b.dataset.c === toHex(cs[picked])));
+      if (pickerFor !== $('paintColor') && !same(previous, cs[picked])) $('colorWheel').color = $('colorHex').value = toHex(cs[picked]);
+    } else {
+      if (open) $('colorPicker').hidePopover();
+      colorsUI(cs.map(c => [...c]), anim);
+    }
+    shownColors = key;
+  }
 }
 function draw() {
   $('paintFold').classList.toggle('on', sel.size > 0);
   $('paintColor').style.background = paintHex();
   if (!sel.size && pickerFor === $('paintColor')) $('colorPicker').hidePopover();
   $('paintBtn').disabled = (light === 'all' ? ids() : [light]).some(k => !state?.lights[k]?.frame);
-  const s = cur(), f = s?.frame || [], scene = s?.effect === 'scene';  // right after a light switch the reply may not have its bulbs yet
+  const s = cur(), scene = s?.effect === 'scene';
   $('sceneNote').hidden = !scene; $('sceneNote').textContent = scene ? (s.frame ? `${s.scene} is playing on the light. These are its colors; the light moves them on its own.` : `${s.scene} is playing on the light. Its colors can't be shown here.`) : '';
   $('strip').querySelectorAll('.bulb').forEach((b, i) => b.classList.toggle('sel', sel.has(i)));
   paintStrip();
@@ -1901,18 +1999,54 @@ let lookKey = '', lookLight = '', onStrip = [], swept = null, sweepRaf = 0;
 const lookOf = s => s ? JSON.stringify(['on', 'effect', 'colors', 'scene', 'animation', 'kelvin', 'bulbs'].map(k => s[k])) : '';
 const sweepFront = (ms, n) => Math.floor(ms / SWEEP_MS * n);  // bulbs before this index show the new look
 function paintStrip() {
-  const s = cur(), f = s && s.on && (s.effect !== 'scene' || s.frame) ? s.frame || [] : null;
+  const s = cur(), f = s?.on ? s.frame || previewFrame(s) : null;
   const bulbs = $('strip').querySelectorAll('.bulb'), k = lookOf(s);
   if (k !== lookKey) {  // a light switch or the first draw shows at once; dragging in the color picker would restart the sweep every poll
-    swept = lookKey && light === lookLight && !colorDragging && !$('colorPicker').matches(':popover-open') && !matchMedia('(prefers-reduced-motion: reduce)').matches && onStrip.length === bulbs.length ? {t0: performance.now(), old: onStrip.slice()} : null;
+    swept = lookKey && light === lookLight && !controlWrites.length && !colorDragging && !$('colorPicker').matches(':popover-open') && !matchMedia('(prefers-reduced-motion: reduce)').matches && onStrip.length === bulbs.length ? {t0: performance.now(), old: onStrip.slice()} : null;
     lookKey = k; lookLight = light;
   }
   const front = swept ? sweepFront(performance.now() - swept.t0, bulbs.length) : Infinity;
   if (front >= bulbs.length) swept = null;
   $('strip').classList.toggle('sweeping', !!swept);
-  bulbs.forEach((b, i) => { b.style.background = onStrip[i] = i < front ? (f ? `rgb(${f[i] || [0,0,0]})` : '') : swept.old[i]; });
+  const level = s?.brightness ?? 100;
+  bulbs.forEach((b, i) => {
+    const rgb = f?.[i];
+    const color = rgb ? `color-mix(in srgb, rgb(${rgb}) ${25 + .75 * level}%, var(--socket))` : '';
+    b.style.background = onStrip[i] = i < front ? color : swept.old[i];
+  });
   onStrip.length = bulbs.length;
   if (swept && !sweepRaf) sweepRaf = requestAnimationFrame(() => { sweepRaf = 0; paintStrip(); });
+}
+// Use the cached look clip or a lightweight frame while the app renders the real one.
+function previewFrame(s, frames) {
+  const n = s.capabilities.bulbs, cs = s.colors;
+  if (s.effect === 'scene') return scenePalettes[s.scene]?.length ? Array.from({length:n}, (_, i) => scenePalettes[s.scene][Math.floor(i / 6) % scenePalettes[s.scene].length]) : null;
+  if (s.effect === 'white') {
+    const warmth = Math.max(0, Math.min(1, (6500 - s.kelvin) / 4500));
+    return Array(n).fill([255, 255 - Math.round(53 * warmth), 255 - Math.round(115 * warmth)]);
+  }
+  if (s.effect === 'paint' && s.bulbs?.length) return Array.from({length:n}, (_, i) => s.bulbs[i % s.bulbs.length]);
+  if (s.effect === 'solid') return Array(n).fill(cs[0]);
+  if (s.effect === 'wave' || s.effect === 'smoothwave') {
+    const phase = Date.now() / 1000 * s.speed * (s.effect === 'wave' ? 3 : 1.2);
+    return Array.from({length:n}, (_, i) => {
+      const x = phase + cs.length * n - i * s.amount * .38, step = Math.floor(x);
+      let mix = (1 - Math.cos(Math.PI * (x - step))) / 2;
+      if (s.effect === 'wave') mix = mix * mix * (3 - 2 * mix);
+      return cs[step % cs.length].map((v, j) => Math.round(v + (cs[(step + 1) % cs.length][j] - v) * mix));
+    });
+  }
+  const tile = $('effects').querySelector(`[data-e="${s.effect}"] canvas`);
+  const adapted = same(cs, fxApplied?.colors);
+  const cached = frames || (adapted || s.effect === 'rainbow' ? clips.find(c => c.cv === tile)?.frames : null);
+  if (cached?.length) {
+    const pace = !frames && adapted ? s.speed / fxApplied.speed : 1;
+    const spacing = !frames && adapted ? s.amount / fxApplied.amount : 1;
+    const frame = cached[Math.floor(performance.now() * .012 * pace) % cached.length];
+    return Array.from({length:n}, (_, i) => frame[Math.floor(i * spacing) % frame.length]);
+  }
+  const palette = s.animation && s.effect === 'custom' ? s.animation.frames[0].pattern : cs;
+  return Array.from({length:n}, (_, i) => palette[i % palette.length]);
 }
 function selectEvery(k) { sel.clear(); for (let i = 0; i < N; i += k) sel.add(i); draw(); }
 async function paint() {
@@ -1921,7 +2055,7 @@ async function paint() {
   const keys = light === 'all' ? ids() : [light];
   for (const k of keys) {  // each light keeps its own unselected bulbs
     const bulbs = (state.lights[k].frame || []).map(x => [...x]); picks.forEach(i => { if (i < bulbs.length) bulbs[i] = c; });
-    await post('/api/set', {light: k, settings: {effect:'paint', bulbs, on:true}}, k === keys.at(-1) ? `Painted ${n} bulb${n > 1 ? 's' : ''}. Pick any effect to make it move again` : null);
+    queueControl('/api/set', {settings: {effect:'paint', bulbs, on:true}}, k === keys.at(-1) ? `Painted ${n} bulb${n > 1 ? 's' : ''}. Pick any effect to make it move again` : null, {light:k});
   }
 }
 
@@ -1960,7 +2094,7 @@ function drawChips(p) {  // a chip ending in … fills the box for you to finish
   }));
   $('askText').placeholder = ASKS[p];
 }
-function pickTab(k) { colorSession++; colorPending = null; $('colorPicker').hidePopover(); light = k; if (page === 'scenes') loadOnlightScenes(); sel.clear(); last = null; if (!document.querySelector('[data-page=themes]').hidden) loadGoveeScenes(); fxKey = ''; loadSchedule(); try { localStorage.light = k; } catch (_) {} markTabs(); showTab(); shownColors = ''; syncControls(); draw(); }
+function pickTab(k) { if (light !== k) controlEpoch++; $('colorPicker').hidePopover(); light = k; if (page === 'scenes') loadOnlightScenes(); sel.clear(); last = null; if (!document.querySelector('[data-page=themes]').hidden) loadGoveeScenes(); fxKey = ''; loadSchedule(); try { localStorage.light = k; } catch (_) {} markTabs(); showTab(); shownColors = ''; syncControls(); draw(); }
 let page = 'control', onlightRead = 0;
 function showPage(p) {
   page = document.body.dataset.view = p; $('strip').inert = p !== 'control';
@@ -1983,15 +2117,15 @@ function chatViewport() {
   $('askCard').style.setProperty('--chat-height', (window.visualViewport?.height || innerHeight) + 'px');
   $('askCard').style.setProperty('--chat-top', (window.visualViewport?.offsetTop || 0) + 'px');
 }
-// the tapped tile shows its ring at once (not after the light answers); two tiles with the same look: only the one picked
-let pressed = null;
+// Two tiles can have the same settings. Keep the ring on the one the user picked.
 function markLooks() {
   const s = state?.lights[lead()]; if (!s) return;
   const fx = document.querySelectorAll('#effects .tile[data-e]'), looks = [...document.querySelectorAll('#groups .tile, #mythemes .tile')];
-  if (pressed && [...fx].includes(pressed)) return fx.forEach(b => b.classList.toggle('on', b === pressed));
   fx.forEach(b => b.classList.toggle('on', b.dataset.e === s.effect));
-  const match = pressed && looks.includes(pressed) ? [pressed] : looks.filter(b => { const p = JSON.parse(b.dataset.look); return Object.keys(p).every(k => same(p[k], s[k])); });
-  const one = match.find(b => b.textContent === playedLook[light]) || match[0];
+  const match = looks.filter(b => { const p = JSON.parse(b.dataset.look); return Object.keys(p).every(k => same(p[k], s[k])); });
+  const pick = controlWrites.findLast(w => w.keys.includes(lead()) && (w.name || ['effect', 'colors', 'animation'].some(f => f in (w.patch || {}))));
+  const one = pick?.name ? looks.find(b => b.textContent === pick.name && !!b.closest('#mythemes') === pick.saved)
+    : match.find(b => b.textContent === playedLook[light]) || match[0];
   looks.forEach(b => b.classList.toggle('on', b === one));
 }
 function askOpen(on) {
@@ -2120,7 +2254,7 @@ function sceneBtn(name) {
   const b = document.createElement('button'); b.textContent = name; b.dataset.scene = name;
   const pal = scenePalettes[name];  // no palette: no strip. The first color closes the loop
   if (pal) { b.classList.add('pal'); b.style.setProperty('--pal', `linear-gradient(90deg, ${[...pal, pal[0]].map(c => `rgb(${c})`).join(', ')})`); }
-  b.onclick = async () => { b.disabled = true; await post('/api/play-scene', {scene:name}, `Playing ${name} on ${where()}`); b.disabled = false; };
+  b.onclick = () => queueControl('/api/play-scene', {scene:name}, `Playing ${name} on ${where()}`, {patch:{effect:'scene', scene:name}});
   return b;
 }
 function markOnlightScene() {
@@ -2326,13 +2460,23 @@ $('tabs').onkeydown = e => {  // arrow keys move between lights, as in any tab l
   const b = bs[(i + d + bs.length) % bs.length]; b.focus(); pickTab(b.dataset.k); e.preventDefault();
 };
 $('power').onclick = () => { const on = !(cur() && cur().on); set({on}, `${where()} turned ${on ? 'on' : 'off'}`); };
-$('bright').onchange = () => adjustSetting({brightness: fromSlider(+$('bright').value), ...(cur()?.on ? {} : {on: true})}, 'brightness');
-$('speed').onchange = () => adjustSetting({speed: +$('speed').value}, 'speed');
-const setWhite = () => set({effect: 'white', kelvin: +$('kelvin').value, on: true}, `White ${$('kelvin').value}K on ${where()}`);
-$('kelvin').onchange = setWhite;
-// white off: back to the effect from before white, with the colors at the top
+const whiteSettings = () => ({effect: 'white', kelvin: +$('kelvin').value, on: true});
+const setWhite = options => set(whiteSettings(), `White ${$('kelvin').value}K on ${where()}`, options);
+// White off goes back to the effect from before white.
 const toggleWhite = () => { const s = cur(); if (s?.effect !== 'white') return setWhite(); set({effect: s.before_white || 'solid'}, `White off on ${where()}`); };
-$('amount').onchange = () => adjustSetting({amount: +$('amount').value}, 'amount');
+for (const [id, update] of Object.entries({
+  bright: options => adjustSetting({brightness: fromSlider(+$('bright').value), ...(cur()?.on ? {} : {on: true})}, 'brightness', options),
+  speed: options => adjustSetting({speed: +$('speed').value}, 'speed', options),
+  amount: options => adjustSetting({amount: +$('amount').value}, 'amount', options),
+  kelvin: setWhite,
+})) {
+  let group = {};
+  $(id).addEventListener('input', () => {
+    if (group.light !== light) group = {light};
+    update({group, delay:100});
+  });
+  $(id).addEventListener('change', () => { update({group}); group = {}; });
+}
 // chat: the server keeps the last few turns and forgets them after 20 quiet minutes
 let chatTimer;
 function bubble(who, text, isNew) {
@@ -2732,10 +2876,11 @@ function modelDone(how) {
 let disconnected = false, serverVersion = '', downSince = 0, newSince = 0, restarting = false, reopeningPhone = false;
 async function refresh(quick) {  // quick = only the bulbs; the rest of the page syncs every 4th poll
   if (reopeningPhone) return;
+  const read = ++stateRead, epoch = controlEpoch, target = light;
   const controller = state?.phone_access?.remote ? new AbortController() : null;
   const timeout = controller && setTimeout(() => controller.abort(), 6000);
   try {
-    const response = await fetch('/api/state?light=' + encodeURIComponent(light || 'all'), {signal:controller?.signal});
+    const response = await fetch('/api/state?light=' + encodeURIComponent(target || 'all'), {signal:controller?.signal});
     if (reopeningPhone) return;
     if (response.status === 403 && response.headers?.get('X-Lights-Response') === '1') {
       reopeningPhone = true; location.replace('/'); return;
@@ -2745,9 +2890,20 @@ async function refresh(quick) {  // quick = only the bulbs; the rest of the page
     if (shell && shell !== document.documentElement.dataset.shell) {
       reopeningPhone = true; location.reload(); return;
     }
-    state = await response.json(); draw(); bootStep('state');
+    const incoming = await response.json();
+    if (epoch !== controlEpoch || read < stateApplied || target !== light) return;
+    stateApplied = read;
+    // Polls only include the selected light's bulbs. Keep a frame for the other tabs.
+    for (const [k, s] of Object.entries(incoming.lights)) {
+      const old = confirmedLights[k];
+      if (!('frame' in s) && s.on && old?.on && lookOf(s) === lookOf(old)) s.frame = old.frame;
+    }
+    confirmedLights = incoming.lights;
+    confirmedFlags = Object.fromEntries(Object.keys(flagPaths).map(k => [k, incoming[k]]));
+    state = incoming; overlayControls(); draw(); bootStep('state');
   }
-  catch (e) { newSince = 0; downSince ||= Date.now();
+  catch (e) { if (epoch !== controlEpoch || read < stateApplied || target !== light) return;
+    newSince = 0; downSince ||= Date.now();
     // a restart is back in a few seconds (an update restarts twice on a Mac): keep quiet until it is clearly gone
     if (updStep === 'installing' && $('updTitle').textContent !== 'Almost done…') { $('updTitle').animate?.([{opacity: 0}, {opacity: 1}], 200); $('updTitle').textContent = 'Almost done…'; }
     if (Date.now() - downSince < (updStep === 'installing' || restarting ? 30000 : 5000)) return;
@@ -2766,9 +2922,8 @@ async function refresh(quick) {  // quick = only the bulbs; the rest of the page
   }
   serverVersion = state.update?.version || '';
   $('feedback').href = feedbackURL();
-  $('tryUntested').checked = $('wUntested').checked = !!state.untested; $('wDim').checked = !!state.extra_dim;
+  syncSwitches();
   $('wUntestedRow').hidden = !Object.values(state.lights || {}).some(l => l.untested);
-  $('pingOn').checked = state.ping !== false; $('extraDim').checked = !!state.extra_dim; $('bright').min = state.extra_dim ? -10 : 1; $('bright').classList.toggle('extra', !!state.extra_dim);
   $('askCard').hidden = $('themesAsk').hidden = !(state.claude && state.ask);
   $('askUse').hidden = !state.claude; $('askUse').checked = !!state.ask; $('askGet').hidden = state.claude;
   $('noLights').hidden = ids().length > 0;
