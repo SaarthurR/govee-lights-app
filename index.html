@@ -84,9 +84,10 @@
   input[type=range]::-moz-range-thumb { width:var(--t); height:var(--t); border:0; border-radius:50%; background:var(--thumb); box-shadow:0 0 0 .5px rgba(0,0,0,.14), 0 2px 6px rgba(0,0,0,.16); }
   input[type=range]:disabled { opacity:.35; }
   /* extra dim on: a small gap in the track marks where the light's own 1% ends and the darker-colors zone starts */
-  #bright.extra { --cut:calc(10 / 110); --gap:linear-gradient(var(--card), var(--card)) calc(var(--t) / 2 + var(--cut) * (100% - var(--t)) - 1.5px) 0 / 3px 100% no-repeat; }
+  #bright.extra { --cut:calc(10 / 110); --gap:linear-gradient(90deg, var(--card) 3px, var(--mute) 3px) calc(var(--t) / 2 + var(--cut) * (100% - var(--t)) - 1.5px) 0 / 5px 100% no-repeat; }
   #bright.extra::-webkit-slider-runnable-track { background:var(--gap), linear-gradient(var(--fill), var(--fill)) 0 0 / calc(var(--t) / 2 + var(--p) * (100% - var(--t))) 100% no-repeat, var(--track); }
-  #bright.extra::-moz-range-track { background:var(--gap), var(--track); }
+  #bright.extra::-moz-range-track { background:var(--gap), linear-gradient(var(--fill), var(--fill)) 0 0 / calc(var(--t) / 2 + var(--p) * (100% - var(--t))) 100% no-repeat, var(--track); }
+  #bright.extra::-moz-range-progress { background:none; }
   .white { margin-top:16px; border-top:1px solid var(--line); }
   .white summary { display:flex; align-items:center; gap:10px; min-height:48px; list-style:none; cursor:pointer; font-size:0.9375rem; font-weight:500; }
   .white summary::-webkit-details-marker { display:none; }
