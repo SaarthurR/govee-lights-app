@@ -53,7 +53,7 @@ drawContext.draw(); assert.equal(paintButton.disabled, false);
   assert.equal(done, false);
   release(); await posting; assert.equal(done, true);
 
-  const elements = {};
+  const elements = {setupDone: {firstElementChild: {textContent: 'Done'}}};
   const element = () => ({hidden: false, value: '', style: {}, classList: {toggle() {}, add() {}, remove() {}}, close() {},
     replaceChildren() {}, setAttribute() {}, querySelectorAll: () => [], parentElement: {}});
   Object.assign(context, {
@@ -66,7 +66,7 @@ drawContext.draw(); assert.equal(paintButton.disabled, false);
   vm.runInContext(extract('function closeSetup()', 'function step('), context);
   context.showSetup();
   assert.equal(elements.setupDone.hidden, false);
-  assert.equal(elements.setupDone.textContent, 'Use without lights');
+  assert.equal(elements.setupDone.firstElementChild.textContent, 'Use without lights');
   context.closeSetup();
   assert.equal(elements.app.hidden, false);
   let welcomes = 0;
