@@ -40,6 +40,15 @@ def read_drawing_models(path):
         return set()
 
 
+def read_cone_models(path):
+    """Models that play their own on-light DIY effects with our colors (H6840/H6841 cone trees)."""
+    try:
+        return {sku for sku, model in json.loads(Path(path).read_text())["models"].items()
+                if model.get("backend") == "cone"}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return set()
+
+
 def read_variable_bulb_models(path):
     """models.json -> models whose connected bulb count must be entered by the user."""
     try:
@@ -67,11 +76,13 @@ def read_gamma(path):
 
 STREAMED, UNTESTED = read_models(HERE / "models.json")
 DRAWING = read_drawing_models(HERE / "models.json")
+CONE = read_cone_models(HERE / "models.json")
 VARIABLE_BULBS = read_variable_bulb_models(HERE / "models.json")
 GAMMA = read_gamma(HERE / "models.json")
 MODELS = {
-    sku: ({"bulbs": n, "razer": sku not in DRAWING}
+    sku: ({"bulbs": n, "razer": sku not in DRAWING | CONE}
           | ({"drawing": True} if sku in DRAWING else {})
+          | ({"cone": True} if sku in CONE else {})
           | ({"variable": True} if sku in VARIABLE_BULBS else {}))
     for sku, n in STREAMED.items()
 } | {"H6008": {"bulbs": 1, "razer": False}}
@@ -182,7 +193,7 @@ def light_settings(key, p):
     cap = capability(key)
     if st.get(key, {}).get("effect") == "scene" and set(p) <= {"on", "brightness"}:
         return clean(p, cap["bulbs"])
-    if not cap.get("drawing") and not cap["razer"] and p.get("effect") not in ("scene", "white"):
+    if not cap.get("drawing") and not cap["razer"] and not cap.get("cone") and p.get("effect") not in ("scene", "white"):
         p = {k: v for k, v in p.items() if k in ("on", "brightness", "colors", "kelvin")}
         p = dict(p, effect="solid", bulbs=None, animation=None)
         p["colors"] = p.get("colors", (st.get(key) or DEFAULT)["colors"])[:1]
@@ -333,6 +344,38 @@ def encode_drawing(groups, bulb_count, background=(0, 0, 0)):
                   for i, chunk in enumerate(chunks))
     frames.append(finish([0x33, 5, 0x0a, 0x20, 3, 0, 0]))
     return [base64.b64encode(frame).decode() for frame in frames]
+
+
+# Cone tree motion for each of our effects. Byte table from eanastasio2 (govee-local-api#436, tested on H6840 + H6841):
+# 0 color cycle, 1 static stripes, 2 drifting stripes, 3 fill from bottom, 5 solid color jumps, 6 rotating stripes, 7 twinkle
+CONE_FX = {"wave": 6, "chase": 6, "march": 6, "smoothwave": 2, "aurora": 2, "custom": 2, "shimmer": 7, "twinkle": 7,
+           "fire": 7, "comet": 3, "breathe": 5, "rainbow": 0, "pattern": 1, "paint": 1}
+RAINBOW = [[255, 0, 0], [255, 120, 0], [255, 220, 0], [0, 200, 0], [0, 80, 255], [75, 0, 200], [160, 0, 255]]
+
+
+def encode_cone(effect, colors, speed, star=None):
+    """One cone DIY effect as ptReal commands: star (8 colors) + 18 strands (up to 8 colors), then apply."""
+    colors = [[int(v) for v in c] for c in colors[:8]] or [[255, 255, 255]]
+    speed = max(1, min(100, round(speed * 50)))
+    star = [v for i in range(8) for v in (star or colors[i % len(colors)])]  # the star needs exactly 8 colors or the tree part is ignored
+    body = [0x58, 0x01, 0x1b, 0x00, speed, 8, *star, 0x02, effect, 0x01, speed, 0x05, len(colors)]
+    for c in colors:
+        body += c
+    rest = body[15:]
+    chunks = [rest[i:i + 17] for i in range(0, len(rest), 17)]
+    packets = [[0xa3, 0, 1, 1 + len(chunks), *body[:15]]] + [
+        [0xa3, 0xff if i == len(chunks) - 1 else i + 1, *c] for i, c in enumerate(chunks)] + [[0x33, 5, 0x0a, 0xff]]
+    return [base64.b64encode(finish(c)).decode() for c in packets]
+
+
+def cone(key, s):
+    """Play the closest cone motion; a one-color solid look already went out as colorwc."""
+    if s["effect"] == "solid" or s["effect"] == "white":
+        return
+    colors = RAINBOW if s["effect"] == "rainbow" else s["colors"]
+    packets = encode_cone(CONE_FX.get(s["effect"], 2), colors, s["speed"])
+    for _ in range(2):  # UDP drops packets when many lights get commands; the reporter resends 2-3 times
+        send(key, "ptReal", {"command": packets})
 
 
 def drawing_from_colors(colors):
@@ -924,7 +967,8 @@ def push(key, p, remember=True, *, persist=True):
         paused.discard(key)
     failed = None
     try:
-        if (white or not per_bulb(capability(key))) and p.get("on", st[key]["on"]):  # a color command can wake a light that is off; it also ends per-bulb mode
+        cone_motion = capability(key).get("cone") and p.get("effect", st[key]["effect"]) not in ("solid", "white")
+        if (white or not per_bulb(capability(key))) and not cone_motion and p.get("on", st[key]["on"]):  # a color command can wake a light that is off; it also ends per-bulb mode
             k = p.get("kelvin", st[key]["kelvin"]) if white else 0
             c = kelvin_rgb(k) if white else dim([(p.get("colors") or st[key]["colors"])[0]], p.get("brightness", st[key]["brightness"]))[0]
             send(key, "colorwc", {"color": dict(zip(("r", "g", "b"), c)), "colorTemInKelvin": k})
@@ -968,7 +1012,9 @@ def arm(key):
     if not s or not s["on"] or key in paused or resting:
         return
     try:
-        if capability(key).get("drawing"):
+        if capability(key).get("cone"):
+            cone(key, s)
+        elif capability(key).get("drawing"):
             sku = (lights.get(key) or found.get(key) or {}).get("sku")
             drawing(key, dim(chroma_gamma(s["frame"], GAMMA.get(sku)), s["brightness"]))
         else:

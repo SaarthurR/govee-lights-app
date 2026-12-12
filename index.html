@@ -204,6 +204,7 @@
   #delTimer { margin-left:-12px; padding:0 12px; }
   .summary small { display:block; font-size:14px; font-weight:400; color:var(--mute); margin-top:4px; }
   body.basic [data-advanced] { display:none !important; }
+  body.cone #paintFold, body.cone .ctl:has(#amount) { display:none !important; }
   [hidden] { display:none !important; }
   .sub { font-weight:400; color:var(--mute); }
   .controls { display:flex; align-items:flex-end; gap:16px; }
@@ -970,7 +971,8 @@ const lead = () => light === 'all' ? ids()[0] : light;  // "All" shows and edits
 const cur = () => state && state.lights[lead()];
 const perBulb = cap => cap?.razer || cap?.drawing;
 const selected = () => light === 'all' ? ids() : [lead()];
-const advanced = () => selected().every(k => perBulb(state?.lights[k]?.capabilities));
+const advanced = () => selected().every(k => perBulb(state?.lights[k]?.capabilities) || state?.lights[k]?.capabilities.cone);
+const coneTree = () => selected().some(k => state?.lights[k]?.capabilities.cone);  // effects run on the tree; no per-bulb paint
 const staticOnly = () => selected().some(k => state?.lights[k]?.capabilities.drawing);
 const nameOf = k => (state && state.lights[k] || {}).name || '';
 const and = a => new Intl.ListFormat('en', {type:'conjunction'}).format(a);
@@ -1669,15 +1671,16 @@ function syncControls() {
   $('colorsNote').textContent = own || ''; $('colorsNote').hidden = !own;
   const full = advanced();
   document.body.classList.toggle('basic', !full);
+  const tree = coneTree(); document.body.classList.toggle('cone', tree);
   const here = selected().map(k => state.lights[k]);
   const drawingOnly = staticOnly();
   const m = here.find(l => !perBulb(l.capabilities)) || here.find(l => l.untested);
-  const note = drawingOnly ? 'Static looks stay on this light. Animated effects are sent from this app.'
+  const note = tree ? 'Effects play on the tree itself, so it spreads the colors its own way.' : drawingOnly ? 'Static looks stay on this light. Animated effects are sent from this app.'
     : !m ? '' : m.capabilities.razer ? 'Untested model. Colors stretched, flat or dark? Change its bulbs in Manage lights.'
     : m.untested ? 'This light shows one color at a time. For bulb-by-bulb effects, turn on Try untested models in Settings.'
     : m.known ? 'This light shows one color at a time.' : 'This light shows one color at a time. Its model isn’t tested here yet.';
   if ($('basicText').textContent !== note) $('basicText').textContent = note;
-  $('basicNote').hidden = !note; $('modelReport').hidden = drawingOnly || !m || m.known && !m.capabilities.razer;
+  $('basicNote').hidden = !note; $('modelReport').hidden = drawingOnly || !m || m.known && !m.capabilities.razer && !tree;
   if (m) $('modelReport').href = reportURL(m);
   $('chips').hidden = !full && page === 'control';
   $('liveCard').classList.toggle('off', !s.on); $('powerLabel').textContent = s.on ? 'On' : 'Off';
@@ -1766,7 +1769,7 @@ function buildStrip() {
 // like a file list: a click toggles one bulb; shift-click sets the range from the last clicked bulb to the clicked
 // bulb's new state, so shift-clicking a selected bulb clears the range. Shift + drag carries that state across bulbs.
 function selectRange(set, from, to, add) { for (let j = Math.min(from, to); j <= Math.max(from, to); j++) add ? set.add(j) : set.delete(j); }
-function clickBulb(i, shift) { const add = !sel.has(i); selectRange(sel, shift && last !== null ? last : i, i, add); last = i; return add; }
+function clickBulb(i, shift) { if (coneTree()) return false; const add = !sel.has(i); selectRange(sel, shift && last !== null ? last : i, i, add); last = i; return add; }
 let sweep = null;
 function sweepTo(i) { sel.clear(); sweep.base.forEach(j => sel.add(j)); selectRange(sel, sweep.from, i, sweep.add); last = i; }
 $('strip').addEventListener('pointerdown', e => {
