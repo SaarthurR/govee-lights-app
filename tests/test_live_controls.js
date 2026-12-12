@@ -12,6 +12,7 @@ const view = () => run('state.lights.a');
 const json = value => ({ok:true, json:async () => value});
 const context = vm.createContext({
   light:'a', state:{lights:{a:light(true), b:light(true)}}, ids:()=>['a', 'b'], where:()=>context.light,
+  lead:()=>context.light, performance,
   fetch: (path, init) => init?.method === 'POST'
     ? new Promise(resolve => writes.push({body:JSON.parse(init.body), resolve})) : waiting(reads),
   toast: (...args) => toasts.push(args),
@@ -23,7 +24,7 @@ const context = vm.createContext({
 });
 const run = code => vm.runInContext(code, context);
 run(section('const OFFLINE', '// previews:'));
-run(section('let disconnected =', '// the lights change'));
+run(section('let disconnected =', '// A poll refreshes'));
 run('confirmedLights = state.lights');
 
 (async () => {
