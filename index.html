@@ -236,34 +236,17 @@
   [hidden] { display:none !important; }
   .sub { font-weight:400; color:var(--mute); }
   .controls .ctl { min-width:0; }
-  #fxCard > .motion-controls { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap:0 16px; margin-bottom:16px; }
-  #fxCard > .motion-controls .bar { margin-top:0; }
-  #liveCard .head { align-items:baseline; }  /* Live and Undo share a baseline; the switch centres on Undo */
+  #fxCard > .motion-controls { margin-bottom:16px; }
+  #liveCard .head { align-items:baseline; margin-top:-3px; }
   #liveCard .head > .acts { display:flex; align-items:center; gap:8px; margin-right:0; }
   #app .card:has(> .controls) { padding-block:12px; }
-  #liveCard .head { margin-top:-3px; }
   @media (min-width:1000px) { #app .card:has(> .controls) { padding-block:20px; } }
-  /* off: dimmed bulbs, grey bars; dragging brightness turns the light back on */
   #liveCard.off input[type=range] { --fill:var(--fill-off); }
-  #liveCard.off .bar { --on-fill:var(--ink); }
-  /* sliders as thick filled bars (iOS Control Center / Apple Home): label left, value right, inside the bar.
-     The native range fills the bar, so keyboard, VoiceOver and wireRange's drag code work unchanged. --t:0 = no thumb */
-  .bar { position:relative; height:46px; margin-top:8px; border-radius:var(--r); overflow:hidden; background:var(--track); --on-fill:var(--on-ink);
+  .live-range { height:calc(44px + 1.25rem); margin-top:8px; overflow:clip; overflow-clip-margin:4px;
     transition:height 200ms var(--ease-out), margin-top 200ms var(--ease-out), opacity 150ms var(--ease-out); }
-  .bar:has(> #bright) { margin-top:0; }
-  .bar input[type=range] { position:absolute; inset:0; height:100%; --h:100%; --t:0px; }
-  .bar input[type=range]::-webkit-slider-runnable-track { border-radius:0; transition:none; }
-  .bar input[type=range]::-webkit-slider-thumb { width:0; height:100%; margin-top:0; box-shadow:none; background:none; }
-  .bar input[type=range]::-moz-range-thumb { width:0; box-shadow:none; background:none; }
-  .bar input[type=range]::-moz-range-track, .bar input[type=range]::-moz-range-progress { border-radius:0; }
-  .bar input[type=range]:disabled { opacity:1; }
-  /* the text is painted with a gradient split at the fill edge, so each letter reads on fill and on track */
-  .bar label.small { position:absolute; inset:0; z-index:1; pointer-events:none; flex-wrap:nowrap; align-items:center; padding:0 16px; white-space:nowrap; overflow:hidden;
-    color:transparent; -webkit-background-clip:text; background-clip:text; background-image:linear-gradient(90deg, var(--on-fill) calc(var(--p, .5) * 100%), var(--ink) 0); }
-  .bar label.small b { color:inherit; }
-  .bar:has(> input:focus-visible) { outline:2px solid var(--ink); outline-offset:2px; }
-  /* a slider the effect doesn't use folds away instead of greying out */
-  .bar:has(> input:disabled) { height:0; margin-top:0; opacity:0; visibility:hidden;
+  .live-range:has(> #bright), #fxCard .live-range:first-child { margin-top:0; }
+  .live-range label.small { flex-wrap:nowrap; }
+  .live-range:has(> input:disabled) { height:0; margin-top:0; opacity:0; visibility:hidden;
     transition:height 200ms var(--ease-out), margin-top 200ms var(--ease-out), opacity 100ms var(--ease-out), visibility 0s 200ms; }
   .paintbar { display:flex; flex-wrap:wrap; gap:8px; align-items:center; padding-top:16px; }
   /* grows open under the strip and shrinks shut, like the Ask Claude suggestions (.fold) */
@@ -675,7 +658,7 @@
     .msg.busy::after, #updRing.unknown .arc { animation:pulse 1.6s ease-in-out infinite; }
     [data-scene].pal::after { animation:none; scale:1; }
     .fold { transition-property:opacity, visibility !important; }
-    .bar { transition-property:opacity, visibility !important; }
+    .live-range { transition-property:opacity, visibility !important; }
     * { scale:none !important; }
     input[type=range]::-webkit-slider-thumb { scale:none !important; transition:none; }
     input[type=range]::-webkit-slider-runnable-track { transition:none; }
@@ -954,7 +937,7 @@
     <p class="hint" id="allNote" style="margin:0 0 4px" hidden></p>
     <p class="hint" id="basicNote" hidden><span id="basicText"></span> <a id="modelReport" target="_blank" rel="noopener noreferrer">Report your model</a></p>
     <div class="controls">
-      <div class="ctl bar"><label class="small" for="bright">Brightness <b id="brightVal" aria-hidden="true">100%</b></label><input type="range" id="bright" min="1" max="100" value="100"></div>
+      <div class="ctl live-range"><label class="small" for="bright">Brightness <b id="brightVal" aria-hidden="true">100%</b></label><input type="range" id="bright" min="1" max="100" value="100"></div>
     </div>
     <div class="row" id="themeSave" style="margin:8px 0 12px" hidden><p class="hint grow" id="themeSaveHint" style="margin:0" aria-live="polite"></p><button class="btn" id="themeSaveBtn" onclick="saveThemeChanges()">Save changes</button></div>
     <div class="strip" id="strip" data-advanced></div>
@@ -1003,8 +986,8 @@
   <div class="card" id="fxCard" data-advanced>
     <div class="head"><h2>Effects</h2></div>
     <div class="controls motion-controls" id="motionControls" data-advanced>
-      <div class="ctl bar"><label class="small" for="speed">Speed <b id="speedVal" aria-hidden="true"></b></label><input type="range" id="speed" min="0.1" max="4" step="0.05" value="1"></div>
-      <div class="ctl bar"><label class="small" for="amount"><span id="amountLabel">Amount</span> <b id="amountVal" aria-hidden="true"></b></label><input type="range" id="amount" min="0.05" max="1" step="0.01" value="0.5"></div>
+      <div class="ctl live-range"><label class="small" for="speed">Speed <b id="speedVal" aria-hidden="true"></b></label><input type="range" id="speed" min="0.1" max="4" step="0.05" value="1"></div>
+      <div class="ctl live-range"><label class="small" for="amount"><span id="amountLabel">Amount</span> <b id="amountVal" aria-hidden="true"></b></label><input type="range" id="amount" min="0.05" max="1" step="0.01" value="0.5"></div>
     </div>
     <div class="grid" id="effects"></div>
   </div>
@@ -2086,7 +2069,7 @@ const SHOW = {kelvin: v => v + 'K ' + (v < 3300 ? 'warm' : v < 4800 ? 'neutral' 
   offset: v => offsetWords(+v) + (sunsetToday ? ', at ' + fmt(timeOf(sunsetSpec(+v))) + ' today' : '')};
 function slid(r) {
   const t = SHOW[r.id](r.value);
-  const p = (r.value - r.min) / (r.max - r.min); r.style.setProperty('--p', p); r.parentElement.style.setProperty('--p', p); $(r.id + 'Val').textContent = t; r.setAttribute('aria-valuetext', t);
+  const p = (r.value - r.min) / (r.max - r.min); r.style.setProperty('--p', p); $(r.id + 'Val').textContent = t; r.setAttribute('aria-valuetext', t);
 }
 const rangeStarts = new WeakSet();
 let lastSliderTick = -Infinity;
