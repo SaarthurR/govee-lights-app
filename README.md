@@ -1,6 +1,6 @@
 # Govee Lights
 
-Moving, bulb-by-bulb effects and smarter timers for Govee light strips, from your computer or any phone on your Wi-Fi. No cloud, no account.
+Moving, bulb-by-bulb effects and smarter timers for Govee light strips, from your computer or phone. No account needed.
 
 <img src="docs/desktop.png" width="800" alt="Govee Lights on a computer: Control, Themes, Scenes, Schedule and Settings tabs over the live bulbs, Ask Claude, colors and effects">
 
@@ -32,7 +32,13 @@ The installer downloads this repo into `govee-lights` in your home folder, adds 
 
 1. In the Govee Home app, open each light, tap the gear and turn on **LAN Control**.
 2. Open Govee Lights. It scans your Wi-Fi; click **Flash** to see which light is which, then name them.
-3. For your phone, click **Open on phone**, scan the code, then **Share → Add to Home Screen**. The phone must be on the same Wi-Fi.
+3. For your phone, click **Open on phone** and scan the code. The app shows you how to add it to your Home Screen. On a small screen, **Open on phone** is in Settings.
+
+### Phone access from anywhere
+
+Turn on **Settings → Phone access from anywhere**, then scan the new code. Your computer needs to stay awake and connected to the internet and your lights. The first phone to open the link can control your lights and use Ask Claude if it is enabled. To share access, turn on **Let more than one phone use this link** in **Open on phone**. **New link** signs out all phones. If you installed the app, open the new link and add it again if needed.
+
+Remote access uses the free [srv.us](https://github.com/xmit-dev/srv.us#exposing-services) HTTPS tunnel. Its address stays the same across restarts and updates as long as the app's tunnel key is kept. macOS and Linux use OpenSSH, which is included in the Docker image. On Windows the app can fetch a checksum-verified Microsoft OpenSSH client on first use if needed.
 
 Add, rename or remove lights later with **Manage lights** at the top of the page.
 
@@ -111,11 +117,11 @@ Once a day the app sends one anonymous ping with its version number. No light na
 
 **Lights turn on or off by themselves.** Timers made in Govee Home keep running, and other apps cannot read them. Check Timer and Automation in Govee Home, or turn off **Use this app's schedule** for that light.
 
-**The phone can't open the page.** Use the same Wi-Fi as the computer and allow incoming connections on port 8765.
+**The phone can't open the page.** For Wi-Fi access, use the computer's Wi-Fi and allow incoming connections on port 8765. For anywhere access, make sure the computer is awake, the switch is on, and you have the current link. Networks that block outbound SSH on port 22 can prevent the tunnel from connecting.
 
 ## How it works
 
-`server.py` (Python standard library only) talks to the lights over the Govee LAN API and serves `index.html`, the whole page. It only answers devices on your home network. Everything is saved in `state.json` next to it. Protocol notes are in [docs/protocol.md](docs/protocol.md). The optional Govee account only reads light and scene names. Ask Claude uses the [Claude Code](https://docs.anthropic.com/en/docs/claude-code) `claude` command if you have it, and Claude can only return a checked list of app actions, never code.
+`server.py` (Python standard library only) talks to the lights over the Govee LAN API and serves `index.html`, the whole page. The LAN server answers devices on your home network. If you turn on anywhere access, a separate listener requires the private link or its session cookie. Settings are saved in `state.json`. Protocol notes are in [docs/protocol.md](docs/protocol.md). The optional Govee account only reads light and scene names. Ask Claude uses the [Claude Code](https://docs.anthropic.com/en/docs/claude-code) `claude` command if you have it, and Claude can only return a checked list of app actions, never code.
 
 Try it without lights: `GOVEE_DRY=1 GOVEE_FAKE_LIGHTS=2 PORT=8768 python3 server.py`. Tests: `python3 -m unittest discover -s tests`, `node tests/test_ask.js`, `node tests/test_feedback.js`, `node tests/test_colors.js` and `node tests/test_themes.js`. CI also runs the real installers on macOS, Windows and Linux in dry mode (`tests/install_check.py`).
 

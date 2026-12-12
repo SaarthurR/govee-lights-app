@@ -6,18 +6,20 @@
 <meta name="theme-color" content="#f6f5f2">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Lights">
-<link rel="manifest" href="/manifest.json">
+<link rel="manifest" href="/manifest.json" crossorigin="use-credentials">
 <link rel="icon" href="/docs/icon.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="/docs/icon.svg">
+<link rel="apple-touch-icon" href="/docs/icon-192.png">
 <title>Lights</title>
 <script>
+  // The private URL signs in this browser. Keep only the app URL in its address bar.
+  if (location.pathname.startsWith('/phone/')) history.replaceState(null, '', '/');
   // set the theme before the first paint, so a dark device never flashes white
   (() => { let t; try { t = localStorage.theme; } catch (_) {}
     const dark = t === 'dark' || (t !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
     document.querySelector('meta[name=theme-color]').content = dark ? '#1b1a18' : '#f6f5f2'; })();
 </script>
-<script async src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script src="/vendor/qrcode.min.js"></script>
 <style>
   :root { --bg:#f6f5f2; --card:#fff; --ink:#1d1d1f; --mute:#66666b; --line:#e8e6e1; --soft:#f1efeb; --bad:#c0392b; --ease-out:cubic-bezier(.23, 1, .32, 1);
     --field:#fff; --raised:#fff; --on-ink:#fff; --ink-hover:#3a3a3c; --hover:#e9e7e2; --line-strong:#cfccc5; --track:#e4e2dc; --socket:#e9e7e2; --fill-off:#c4c1ba;
@@ -133,14 +135,14 @@
   .timer.off :is(.t, .day, .at) { color:var(--mute); opacity:.6; }
   .power::before { content:""; position:absolute; inset:-6px -4px; }  /* 44px hit area */
   .warn { background:var(--warn-bg); color:var(--warn-ink); border-radius:var(--r); padding:8px 12px; font-size:14px; margin:8px 0 0; text-wrap:pretty; }
-  :is(#timerSheet, #askSheet, #updateSheet, #modelSheet, #qrBox) { border:0; padding:0; background:none; width:min(100% - 24px, 460px); max-width:100%; max-height:calc(100dvh - 24px); overscroll-behavior:contain; }
-  :is(#timerSheet, #askSheet, #updateSheet, #modelSheet, #qrBox)::backdrop { background:rgba(0,0,0,.35); }
-  [data-theme=dark] :is(#timerSheet, #askSheet, #updateSheet, #modelSheet, #qrBox)::backdrop { background:rgba(0,0,0,.55); }
-  :is(#timerSheet, #askSheet, #updateSheet, #modelSheet, #qrBox) .card { margin:0; box-shadow:var(--shadow-pop); }
-  :is(#timerSheet, #askSheet, #updateSheet, #modelSheet, #qrBox)[open] { animation:rise 250ms var(--ease-out) both; }  /* move the popup, not the card inside it: a card sliding inside the popup made a scrollbar flash */
-  :is(#timerSheet, #askSheet, #updateSheet, #modelSheet, #qrBox)[open]::backdrop { animation:fade 200ms var(--ease-out) both; }
-  :is(#timerSheet, #askSheet, #updateSheet, #modelSheet, #qrBox), :is(#timerSheet, #askSheet, #updateSheet, #modelSheet, #qrBox)::backdrop { transition:opacity 150ms var(--ease-out), display 150ms allow-discrete, overlay 150ms allow-discrete; }
-  :is(#timerSheet, #askSheet, #updateSheet, #modelSheet, #qrBox):not([open]), :is(#timerSheet, #askSheet, #updateSheet, #modelSheet, #qrBox):not([open])::backdrop { opacity:0; }
+  :is(#timerSheet, #askSheet, #updateSheet, #modelSheet, #qrBox, #homeSheet) { border:0; padding:0; background:none; width:min(100% - 24px, 460px); max-width:100%; max-height:calc(100dvh - 24px); overscroll-behavior:contain; }
+  :is(#timerSheet, #askSheet, #updateSheet, #modelSheet, #qrBox, #homeSheet)::backdrop { background:rgba(0,0,0,.35); }
+  [data-theme=dark] :is(#timerSheet, #askSheet, #updateSheet, #modelSheet, #qrBox, #homeSheet)::backdrop { background:rgba(0,0,0,.55); }
+  :is(#timerSheet, #askSheet, #updateSheet, #modelSheet, #qrBox, #homeSheet) .card { margin:0; box-shadow:var(--shadow-pop); }
+  :is(#timerSheet, #askSheet, #updateSheet, #modelSheet, #qrBox, #homeSheet)[open] { animation:rise 250ms var(--ease-out) both; }  /* move the popup, not the card inside it: a card sliding inside the popup made a scrollbar flash */
+  :is(#timerSheet, #askSheet, #updateSheet, #modelSheet, #qrBox, #homeSheet)[open]::backdrop { animation:fade 200ms var(--ease-out) both; }
+  :is(#timerSheet, #askSheet, #updateSheet, #modelSheet, #qrBox, #homeSheet), :is(#timerSheet, #askSheet, #updateSheet, #modelSheet, #qrBox, #homeSheet)::backdrop { transition:opacity 150ms var(--ease-out), display 150ms allow-discrete, overlay 150ms allow-discrete; }
+  :is(#timerSheet, #askSheet, #updateSheet, #modelSheet, #qrBox, #homeSheet):not([open]), :is(#timerSheet, #askSheet, #updateSheet, #modelSheet, #qrBox, #homeSheet):not([open])::backdrop { opacity:0; }
   /* update card: one mark on top (icon, progress ring, check or cross), then the words, then full-width buttons */
   /* Launch bar: shows each real start-up step, then fades into the app. Same look as the Mac app's splash (launcher/App.swift). */
   #boot { position:fixed; inset:0; z-index:50; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:16px; background:var(--bg); transition:opacity 350ms var(--ease-out); }
@@ -483,6 +485,12 @@
   #qrBox .card { text-align:center; padding:24px; }
   /* phones need the white quiet zone around the code to scan it, in dark mode too */
   #qr { display:flex; justify-content:center; width:fit-content; margin:0 auto 16px; padding:12px; border-radius:var(--r); background:#fff; color:#1d1d1f; }
+  #qrBox .setrow { text-align:left; gap:12px; margin-top:12px; }
+  #qrBox .setrow span { font-size:14px; }
+  #qrBox .row { justify-content:center; margin-top:12px; flex-wrap:wrap; }
+  #phoneSettingsRow { display:none; }
+  #homeSheet { width:min(100% - 24px, 380px); }
+  #homeSheet .hint { margin:0; }
   #qrLink { font-size:15px; word-break:break-all; color:var(--ink); }
   /* feel: press, hover, fades */
   button, .btn, .chip, .tile, .sw, .slot, .bulb { transition-property:scale, background-color, border-color, box-shadow, color; transition-duration:150ms; transition-timing-function:var(--ease-out); }
@@ -512,7 +520,7 @@
     .sw:hover, .bulb:hover { scale:1.08; }
   }
   @media (prefers-reduced-motion:reduce) {
-    [data-page], #qrBox .card, :is(#timerSheet, #askSheet, #updateSheet, #modelSheet, #qrBox) .card, .msg.new, .opt, .optbar, #askCard.open, #themeMenu, .fresh { animation-name:fade !important; }
+    [data-page], #qrBox .card, :is(#timerSheet, #askSheet, #updateSheet, #modelSheet, #qrBox, #homeSheet) .card, .msg.new, .opt, .optbar, #askCard.open, #themeMenu, .fresh { animation-name:fade !important; }
     .fresh::after { display:none; }
     .wstep, .scanning { animation:none !important; }
     .msg.busy::after, #updRing.unknown .arc { animation:pulse 1.6s ease-in-out infinite; }
@@ -580,6 +588,7 @@
     main:has(#askCard:not([hidden])) { padding-bottom:calc(136px + env(safe-area-inset-bottom)); }
     body:has(#app:not([hidden]) #askCard:not([hidden])) #toast { bottom:calc(128px + env(safe-area-inset-bottom)); }
     .head-right > .btn { display:none; }
+    #phoneSettingsRow { display:flex; }
     #addLights { margin-right:0; }
     .head-right { width:100%; margin-top:4px; }
     /* one swipeable row instead of 2-3 wrapped rows; bleeds to the card edge and fades there */
@@ -601,8 +610,8 @@
     .strip { grid-template-columns:repeat(12, minmax(0, 1fr)); gap:4px; }
     .fx { flex-direction:column; align-items:stretch; gap:4px !important; }
     .grid { grid-template-columns:repeat(2, 1fr); }
-    :is(#timerSheet, #askSheet, #updateSheet, #modelSheet, #qrBox) { width:100%; max-height:calc(100dvh - 12px); margin:auto 0 0; }  /* bottom sheet */
-    :is(#timerSheet, #askSheet, #updateSheet, #modelSheet, #qrBox) .card { border-radius:var(--r-card) var(--r-card) 0 0; padding-bottom:calc(16px + env(safe-area-inset-bottom)); }
+    :is(#timerSheet, #askSheet, #updateSheet, #modelSheet, #qrBox, #homeSheet) { width:100%; max-height:calc(100dvh - 12px); margin:auto 0 0; }  /* bottom sheet */
+    :is(#timerSheet, #askSheet, #updateSheet, #modelSheet, #qrBox, #homeSheet) .card { border-radius:var(--r-card) var(--r-card) 0 0; padding-bottom:calc(16px + env(safe-area-inset-bottom)); }
   }
 </style>
 </head>
@@ -622,11 +631,28 @@
   <dialog id="qrBox" aria-label="Open on phone" onclick="if(event.target===this)hideQR()">
     <div class="card">
       <h2 tabindex="-1">Scan with your phone camera</h2>
-      <div id="qr"></div>
-      <a id="qrLink"></a>
-      <div class="hint" id="qrIP"></div>
-      <div class="hint">Your phone must be on the same Wi-Fi as this computer.</div>
-      <button class="btn" style="margin-top:12px;width:100%" onclick="hideQR()">Done</button>
+      <div id="qr" hidden></div>
+      <a id="qrLink" rel="noreferrer" hidden></a>
+      <div class="hint" id="qrIP" hidden></div>
+      <div class="hint" id="qrHint" role="status"></div>
+      <label class="setrow" id="phoneMultipleRow" for="phoneMultiple" hidden><span>Let more than one phone use this link<small id="phoneDeviceCount"></small></span><input class="switch" type="checkbox" role="switch" id="phoneMultiple" onchange="changePhoneAccess({multiple:this.checked})"></label>
+      <div class="row">
+        <button class="btn" id="newPhoneLink" onclick="newPhoneLink()" hidden>New link</button>
+        <button class="btn quiet" id="homeGuide" onclick="showHomeGuide()" hidden>Add to Home Screen</button>
+        <button class="btn dark" onclick="hideQR()">Done</button>
+      </div>
+    </div>
+  </dialog>
+  <dialog id="homeSheet" aria-labelledby="homeTitle" onclick="if(event.target===this)this.close()">
+    <div class="card upd">
+      <img class="upd-icon" src="/docs/icon-192.png" alt="">
+      <h2 id="homeTitle" tabindex="-1">Add Lights to your Home Screen</h2>
+      <p class="hint" id="homeIOS">In Safari, tap <b>Share</b> → Add to Home Screen → Open as Web App → Add.</p>
+      <p class="hint" id="homeAndroid">In Chrome, tap <b>⋮</b> → Install app or Add to Home screen.</p>
+      <div class="upd-acts">
+        <button class="btn dark" id="installLights" onclick="installLights()" hidden>Install Lights</button>
+        <button class="btn" onclick="$('homeSheet').close()">Done</button>
+      </div>
     </div>
   </dialog>
 
@@ -879,6 +905,8 @@
   <div class="card">
     <h2>App</h2>
     <div class="setrow"><span>Version<small id="appVersion"></small></span><button class="btn" id="checkUpdate" onclick="checkUpdates()">Check for updates</button></div>
+    <label class="setrow" for="phoneAnywhere"><span>Phone access from anywhere<small id="phoneAccessHint">Keep the link private and this computer awake.</small></span><input type="checkbox" class="switch" role="switch" id="phoneAnywhere" onchange="changePhoneAccess({enabled:this.checked})"></label>
+    <div class="setrow" id="phoneSettingsRow"><span>Phone link</span><button class="btn" id="phoneSettings" onclick="showQR()">Open on phone</button></div>
     <label class="setrow" for="tryUntested"><span>Try untested models<small>Per-bulb effects on lights nobody has confirmed yet</small></span><input type="checkbox" class="switch" role="switch" id="tryUntested" onchange="post('/api/untested', {enabled:this.checked})"></label>
     <label class="setrow" for="extraDim"><span>Extra dim<small>Brightness goes below 1% with darker colors. White and Govee scenes stop at 1%.</small></span><input type="checkbox" class="switch" role="switch" id="extraDim" onchange="post('/api/extra-dim', {enabled:this.checked})"></label>
     <label class="setrow" for="pingOn"><span>Share anonymous usage<small>One ping a day. Nothing about you or your lights.</small></span><input type="checkbox" class="switch" role="switch" id="pingOn" onchange="post('/api/ping', {enabled:this.checked})"></label>
@@ -1049,6 +1077,7 @@ async function loadPreviews() {
   } catch (e) { setTimeout(loadPreviews, 2000); }
 }
 let themesKey = '', savedThemes = {}, selectedThemes = {}, playedLook = {};  // playedLook: the tile name last played per tab
+let themesRead = 0, themesApplied = 0;
 async function playLook(name, settings, saved = false) {
   if (saved && !savedThemes[name]) return toast('That theme no longer exists. Pick another theme.', true);
   const keys = light === 'all' ? ids() : [light];
@@ -1112,7 +1141,11 @@ function ringPending() {  // new themes or timers Claude made while the user was
   }
 }
 async function loadThemes() {
-  const list = await (await fetch('/api/themes')).json();
+  const reading = ++themesRead, response = await fetch('/api/themes');
+  if (!response.ok) throw new Error('Themes unavailable');
+  const list = await response.json();
+  if (reading < themesApplied) return;
+  themesApplied = reading;
   const key = JSON.stringify(list.map(([name, s]) => [name, s])); if (key === themesKey) return; themesKey = key;  // unchanged: keep the tiles and focus
   lookNames.themes = list.map(([name]) => name);
   savedThemes = Object.fromEntries(list.map(([name, settings]) => [name, settings]));
@@ -2229,6 +2262,83 @@ const flipTheme = () => { const mode = document.documentElement.dataset.theme ==
 darkQuery.addEventListener('change', () => applyTheme(true));
 applyTheme(false);
 
+const mobileUA = navigator.userAgent;
+const ios = /iPhone|iPad|iPod/.test(mobileUA) || (/Macintosh/.test(mobileUA) && navigator.maxTouchPoints > 1);
+const android = /Android/.test(mobileUA);
+const safari = ios && /Safari/.test(mobileUA) && !/CriOS|FxiOS|EdgiOS|OPiOS/.test(mobileUA);
+const androidChrome = android && /Chrome/.test(mobileUA) && !/EdgA|OPR|SamsungBrowser|; wv/.test(mobileUA);
+const standalone = () => navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+let installPrompt, homeGuideSeen = false, phoneChanging = false;
+window.addEventListener('beforeinstallprompt', e => {
+  e.preventDefault(); installPrompt = e; $('installLights').hidden = false;
+});
+window.addEventListener('appinstalled', () => {
+  installPrompt = null; $('installLights').hidden = true; $('homeSheet').close();
+});
+async function installLights() {
+  if (!installPrompt) return;
+  const prompt = installPrompt; installPrompt = null; $('installLights').hidden = true;
+  try { await prompt.prompt(); } catch (_) {}
+}
+function showHomeGuide() {
+  if (standalone() || $('homeSheet').open) return;
+  $('qrBox').close();
+  $('homeIOS').hidden = android;
+  $('homeAndroid').hidden = ios;
+  $('installLights').hidden = !installPrompt;
+  $('homeSheet').showModal(); $('homeTitle').focus();
+  homeGuideSeen = true; keep('homeGuideSeen', '1');
+}
+function syncPhone() {
+  const access = state?.phone_access || {}, toggle = $('phoneAnywhere');
+  toggle.disabled = phoneChanging || !!access.remote;
+  if (!phoneChanging) toggle.checked = !!access.enabled;
+  $('phoneAccessHint').textContent = access.remote ? 'Manage on your home network.' :
+    access.error || 'Keep the link private and this computer awake.';
+  if (!$('qrBox').open) return;
+  const url = access.enabled ? access.link : state?.phone || location.origin;
+  $('qrIP').hidden = !!access.enabled || !state?.phone_ip;
+  if (!$('qrIP').hidden) $('qrIP').textContent = 'IP fallback: ' + state.phone_ip;
+  $('qrHint').textContent = access.enabled ?
+    (url ? 'Keep this link private.' : access.error || 'Starting phone access…') : 'Use the same Wi-Fi.';
+  $('phoneMultipleRow').hidden = !access.enabled || !!access.remote;
+  $('phoneMultiple').disabled = phoneChanging;
+  if (!phoneChanging) $('phoneMultiple').checked = !!access.multiple;
+  const count = access.devices || 0;
+  $('phoneDeviceCount').textContent = count === 1 ? '1 phone active' : `${count} phones active`;
+  $('newPhoneLink').hidden = !access.enabled || !!access.remote;
+  $('newPhoneLink').disabled = phoneChanging || !url;
+  $('homeGuide').hidden = standalone();
+  $('qrLink').hidden = !url;
+  $('qr').hidden = !url || !window.QRCode;
+  if (url === $('qrLink').getAttribute('href')) return;
+  $('qr').replaceChildren();
+  $('qrLink').textContent = url || '';
+  if (url) {
+    $('qrLink').href = url;
+    if (window.QRCode) new QRCode($('qr'), {text:url, width:220, height:220});
+  } else $('qrLink').removeAttribute('href');
+}
+async function changePhoneAccess(change) {
+  if (phoneChanging) return;
+  phoneChanging = true; syncPhone();
+  try {
+    const result = await post('/api/phone-access', change);
+    if (result && !result.error && state) state.phone_access = result;
+  } finally {
+    phoneChanging = false; syncPhone();
+  }
+}
+function refreshPhone() {
+  syncPhone();
+  if (!booting() && (safari || androidChrome) && !standalone() && !homeGuideSeen &&
+      !kept('homeGuideSeen') && !document.querySelector('dialog[open]')) showHomeGuide();
+}
+async function newPhoneLink() {
+  const confirmed = sheet('New link? This signs out every phone.', undefined, 'New link');
+  $('sheetNo').focus();
+  if (await confirmed) await changePhoneAccess({rotate:true});
+}
 function feedbackURL() {
   const ua = navigator.userAgent;
   const os = /Android/.test(ua) ? 'Android' : /iPhone|iPad/.test(ua) ? 'iOS' : /Windows/.test(ua) ? 'Windows' : /Mac/.test(ua) ? 'macOS' : /Linux/.test(ua) ? 'Linux' : 'Other';
@@ -2237,12 +2347,7 @@ function feedbackURL() {
   return 'https://github.com/SaarthurR/govee-lights-app/issues/new?' + new URLSearchParams({labels:'feedback', title:'Lights feedback', body:`App: ${state?.version || 'Unknown'}\nOS: ${os}\nBrowser: ${browser}\nModels: ${models}\n\nWhat happened:\n\nWhat you expected:\n`});
 }
 function showQR() {
-  const url = (state && state.phone) || location.href;
-  $('qrIP').textContent = state?.phone_ip ? 'IP fallback: ' + state.phone_ip : '';
-  $('qr').innerHTML = ''; $('qrLink').textContent = url; $('qrLink').href = url;
-  if (window.QRCode) new QRCode($('qr'), {text:url, width:220, height:220});
-  else $('qr').textContent = 'QR needs internet. Type the link instead:';
-  $('qrBox').showModal(); $('qrBox').querySelector('h2').focus();
+  $('qrBox').showModal(); syncPhone(); $('qrBox').querySelector('h2').focus();
 }
 function hideQR() {  // the dialog puts focus back on the phone button
   const d = $('qrBox'); if (!d.open || d.classList.contains('out')) return;
@@ -2381,12 +2486,16 @@ function modelDone(how) {
 }
 let disconnected = false, serverVersion = '', downSince = 0, newSince = 0, restarting = false;
 async function refresh(quick) {  // quick = only the bulbs; the rest of the page syncs every 4th poll
-  try { state = await (await fetch('/api/state?light=' + encodeURIComponent(light || 'all'))).json(); draw(); bootStep('state'); }
+  try {
+    const response = await fetch('/api/state?light=' + encodeURIComponent(light || 'all'));
+    if (!response.ok) throw new Error('State unavailable');
+    state = await response.json(); draw(); bootStep('state');
+  }
   catch (e) { newSince = 0; downSince ||= Date.now();
     // a restart is back in a few seconds (an update restarts twice on a Mac): keep quiet until it is clearly gone
     if (updStep === 'installing' && $('updTitle').textContent !== 'Almost done…') { $('updTitle').animate?.([{opacity: 0}, {opacity: 1}], 200); $('updTitle').textContent = 'Almost done…'; }
     if (Date.now() - downSince < (updStep === 'installing' || restarting ? 30000 : 5000)) return;
-    disconnected = true; bootEnd('Can’t reach the app'); alertUI('Can’t reach the app. Check this computer is awake and on the same Wi-Fi.', ''); return; }
+    disconnected = true; bootEnd('Can’t reach the app'); alertUI(location.protocol === 'https:' ? 'Can’t reach the app. Check the computer is awake and your link is current.' : 'Can’t reach the app. Check this computer is awake and on the same Wi-Fi.', ''); return; }
   downSince = 0;
   if (disconnected) { alertUI('', ''); disconnected = false; }
   if (quick) return;
@@ -2410,22 +2519,31 @@ async function refresh(quick) {  // quick = only the bulbs; the rest of the page
   if (setupOpen) { drawSetup(); $('setupDone').hidden = wsteps?.[wat] === 'network' || !!wsteps && ids().length > 0; }
   const oldLight = light; fixLight(); drawTabs(); syncControls(); draw();
   if (page === 'scenes' && oldLight !== light) loadOnlightScenes();
-  drawUpdate(); modelAsk();
+  drawUpdate(); modelAsk(); refreshPhone();
   bootStep('lights');
 }
 // the lights change 12 times a second; polling about twice per change shows every step, so the live strip does not stutter
-let polls = 0, listsAt = 0;
+let polls = 0, listsAt = 0, chatAt = 0, readingSchedule = false, readingThemes = false, shownThemesRevision;
 async function poll() {
   try {  // one bad draw must not stop the page from updating
-    await refresh(polls++ % 4 > 0);  // the first poll is a full one, so the launch bar never waits
-    if (!document.hidden && performance.now() - listsAt > 5000) { listsAt = performance.now(); refreshLists(); }
+    await refresh(!state?.phone_access?.remote && polls++ % 4 > 0);  // WAN polls take longer, so each also updates the controls
+    if (!document.hidden && performance.now() - listsAt > 850) { listsAt = performance.now(); refreshLists(); }
   } catch (e) { console.error(e); }
-  setTimeout(poll, document.hidden ? 2000 : 40);
+  setTimeout(poll, document.hidden ? 2000 : state?.phone_access?.remote ? 100 : 40);
 }
 function refreshLists() {  // other phones and Claude change these too; each redraws only when its data changed
-  if (page === 'schedule' || page === 'settings') loadSchedule();
-  if (page !== 'control') loadThemes().catch(() => {});  // the timer sheet lists themes too
-  if (!$('askCard').hidden) fetch('/api/chat').then(r => r.json()).then(drawChat).catch(() => {});
+  if (!readingSchedule && (page === 'schedule' || page === 'settings')) {
+    readingSchedule = true; loadSchedule().finally(() => { readingSchedule = false; });
+  }
+  const revision = state?.themes_revision;
+  if (!readingThemes && revision !== shownThemesRevision) {
+    readingThemes = true;
+    loadThemes().then(() => { shownThemesRevision = revision; }).catch(() => {})
+      .finally(() => { readingThemes = false; });
+  }
+  if (!$('askCard').hidden && performance.now() - chatAt > 5000) {
+    chatAt = performance.now(); fetch('/api/chat').then(r => r.json()).then(drawChat).catch(() => {});
+  }
 }
 // Launch bar: each real start-up step shows in order for at least 100 ms, then "Ready" and a fade into the app.
 // While a step waits, the bar creeps toward its next mark (NProgress's trickle, MIT).
