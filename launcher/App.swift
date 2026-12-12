@@ -1,11 +1,24 @@
 import Cocoa
 import WebKit
 
-final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate, WKScriptMessageHandler {
+final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate, WKNavigationDelegate, WKScriptMessageHandler, NSMenuDelegate {
     var window: NSWindow!
     var web: WKWebView!
     var loading = false
+    private var statusItem: NSStatusItem?
+    private var serverURL: URL?
+    private var wantsPhoneQR = false
+
     func applicationDidFinishLaunching(_ notification: Notification) {
+        let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        let icon = NSImage(systemSymbolName: "lightbulb", accessibilityDescription: "Govee Lights")
+        icon?.isTemplate = true
+        statusItem.button?.image = icon
+        let statusMenu = NSMenu()
+        statusMenu.delegate = self
+        statusItem.menu = statusMenu
+        self.statusItem = statusItem
+
         let menu = NSMenu()
         let item = NSMenuItem()
         menu.addItem(item)
@@ -37,9 +50,11 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate
         config.userContentController.add(self, name: "theme")
         web = WKWebView(frame: .zero, configuration: config)
         web.uiDelegate = self
+        web.navigationDelegate = self
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1280, height: 860),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         window.title = "Govee Lights"
+        window.isReleasedWhenClosed = false
         window.delegate = self
         window.collectionBehavior = .fullScreenPrimary
         window.contentView = web
@@ -50,10 +65,196 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate
         web.setValue(false, forKey: "drawsBackground")
         web.loadHTMLString(App.splash, baseURL: nil)
         window.center()
-        window.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
-        load()
+        openLights()
     }
+
+    private struct LightsState: Decodable {
+        struct Light: Decodable {
+            let name: String
+            let on: Bool
+            let error: String?
+        }
+        let lights: [String: Light]
+    }
+
+    private struct Schedule: Decodable {
+        struct Next: Decodable {
+            let at: String
+            let id: String
+        }
+        struct Timer: Decodable {
+            let id: String
+            let action: String
+        }
+        let use: Bool
+        let next: Next?
+        let timers: [Timer]
+    }
+
+    private var apiURL: URL? {
+        guard let url = serverURL, let port = url.port else { return nil }
+        return URL(string: "http://127.0.0.1:\(port)")
+    }
+
+    private final class MenuResponses: @unchecked Sendable {
+        let finished = DispatchGroup()
+        private let lock = NSLock()
+        private var data: [String: Data] = [:]
+
+        func store(_ response: Data, for path: String) { lock.withLock { data[path] = response } }
+        func read() -> [String: Data] { lock.withLock { data } }
+    }
+
+    private func readMenu() -> [String: Data] {
+        guard let base = apiURL else { return [:] }
+        let responses = MenuResponses()
+        // Fetch in parallel with a single deadline so a stalled server cannot keep the menu closed.
+        let tasks = ["/api/state", "/api/schedule"].map { path in
+            responses.finished.enter()
+            let url = URL(string: path, relativeTo: base)!
+            let request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
+            let task = URLSession.shared.dataTask(with: request) { data, response, _ in
+                if let data = data, (response as? HTTPURLResponse)?.statusCode == 200 {
+                    responses.store(data, for: path)
+                }
+                responses.finished.leave()
+            }
+            task.resume()
+            return task
+        }
+        if responses.finished.wait(timeout: .now() + .milliseconds(350)) == .timedOut {
+            tasks.forEach { $0.cancel() }
+        }
+        return responses.read()
+    }
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        let responses = readMenu()
+        let decoder = JSONDecoder()
+        let state = responses["/api/state"].flatMap { try? decoder.decode(LightsState.self, from: $0) }
+        let lights = state?.lights ?? [:]
+        let ordered = lights.sorted {
+            let names = $0.value.name.localizedStandardCompare($1.value.name)
+            return names == .orderedSame ? $0.key < $1.key : names == .orderedAscending
+        }
+        let on = lights.values.filter { $0.on }.count
+        let header: String
+        if state == nil || (!lights.isEmpty && lights.values.allSatisfy({ !($0.error ?? "").isEmpty })) {
+            header = "Can’t reach your lights"
+        } else if lights.isEmpty {
+            header = "No lights set up"
+        } else {
+            header = "\(lights.count) light\(lights.count == 1 ? "" : "s") · \(on) on"
+        }
+        menu.removeAllItems()
+        addMenuItem(menu, header)
+        menu.addItem(.separator())
+        for (id, light) in ordered {
+            let row = addMenuItem(menu, light.name, light.on ? "lightbulb.fill" : "lightbulb", #selector(setPower(_:)))
+            row.state = light.on ? .on : .off
+            row.representedObject = id
+        }
+        if !lights.isEmpty {
+            let all = addMenuItem(menu, on > 0 ? "Turn all off" : "Turn all on", "power", #selector(setPower(_:)))
+            all.representedObject = "all"
+            all.tag = on > 0 ? 0 : 1
+            if let data = responses["/api/schedule"], let next = nextTimer(data, lights: ordered) {
+                menu.addItem(.separator())
+                addMenuItem(menu, next, "clock")
+            }
+            menu.addItem(.separator())
+        }
+        addMenuItem(menu, "Open Lights", "macwindow", #selector(openLights))
+        addMenuItem(menu, "Open on phone…", "iphone", #selector(openOnPhone))
+        menu.addItem(.separator())
+        addMenuItem(menu, "Quit Govee Lights", "power", #selector(quit))
+    }
+
+    private func nextTimer(_ data: Data, lights: [(key: String, value: LightsState.Light)]) -> String? {
+        guard let schedules = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        let decoder = JSONDecoder()
+        let candidates = lights.compactMap { id, light -> (name: String, at: String, action: String)? in
+            guard let value = schedules[id] as? [String: Any], let raw = try? JSONSerialization.data(withJSONObject: value),
+                  let schedule = try? decoder.decode(Schedule.self, from: raw), schedule.use, let next = schedule.next,
+                  let timer = schedule.timers.first(where: { $0.id == next.id }) else { return nil }
+            return (light.name, next.at, timer.action)
+        }
+        guard let next = candidates.min(by: { $0.at < $1.at }) else { return nil }
+        let same = candidates.filter { $0.at == next.at && $0.action == next.action }
+        let name = same.count == lights.count && lights.count > 1 ? "All" : next.name
+        let parser = DateFormatter()
+        parser.locale = Locale(identifier: "en_US_POSIX")
+        parser.dateFormat = "yyyy-MM-dd'T'HH:mm"
+        guard let date = parser.date(from: next.at) else { return nil }
+        let time = DateFormatter()
+        if Calendar.current.isDateInToday(date) {
+            time.timeStyle = .short
+        } else {
+            time.setLocalizedDateFormatFromTemplate("EEEjm")
+        }
+        return "Next: \(name) \(next.action) at \(time.string(from: date))"
+    }
+
+    @discardableResult
+    private func addMenuItem(_ menu: NSMenu, _ title: String, _ symbol: String? = nil, _ action: Selector? = nil) -> NSMenuItem {
+        let row = NSMenuItem(title: title, action: action, keyEquivalent: "")
+        row.target = self
+        if let symbol = symbol {
+            row.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
+                .withSymbolConfiguration(.init(pointSize: 13, weight: .regular))
+            #if compiler(>=6.4)
+            if #available(macOS 27.0, *) { row.preferredImageVisibility = .visible }
+            #endif
+        }
+        if action == nil {
+            let font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize, weight: symbol == nil ? .semibold : .regular)
+            row.attributedTitle = NSAttributedString(string: title, attributes: [.font: font, .foregroundColor: NSColor.secondaryLabelColor])
+            row.isEnabled = false
+        }
+        menu.addItem(row)
+        return row
+    }
+
+    @objc private func setPower(_ row: NSMenuItem) {
+        guard let id = row.representedObject as? String, let base = apiURL else { return }
+        let on = id == "all" ? row.tag == 1 : row.state != .on
+        var request = URLRequest(url: base.appendingPathComponent("api/set"), timeoutInterval: 5)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try? JSONSerialization.data(withJSONObject: ["light": id, "settings": ["on": on]])
+        URLSession.shared.dataTask(with: request) { _, response, _ in
+            if (response as? HTTPURLResponse)?.statusCode != 200 {
+                DispatchQueue.main.async { NSSound.beep() }
+            }
+        }.resume()
+    }
+
+    @objc private func openLights() {
+        let wasClosed = !window.isVisible && !window.isMiniaturized
+        NSApp.setActivationPolicy(.regular)
+        if window.isMiniaturized { window.deminiaturize(nil) }
+        window.makeKeyAndOrderFront(nil)
+        if #available(macOS 14.0, *) { NSApp.activate() }
+        else { NSApp.activate(ignoringOtherApps: true) }
+        if wasClosed || serverURL == nil { load() }
+    }
+
+    @objc private func openOnPhone() {
+        wantsPhoneQR = true
+        openLights()
+        showPhoneQRIfReady()
+    }
+
+    private func showPhoneQRIfReady() {
+        guard wantsPhoneQR, !web.isLoading, let serverURL = serverURL, let page = web.url,
+              page.host == serverURL.host, page.port == serverURL.port, page.scheme == serverURL.scheme else { return }
+        wantsPhoneQR = false
+        web.evaluateJavaScript("if (typeof showQR === 'function' && !document.getElementById('qrBox')?.open) showQR()")
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { showPhoneQRIfReady() }
+    @objc private func quit() { NSApp.terminate(nil) }
+
     // The page's light/dark toggle can differ from the Mac's; the title bar and window color follow the page.
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
         guard let mode = message.body as? String else { return }
@@ -81,13 +282,16 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate
             let destination = url
             DispatchQueue.main.async {
                 self.loading = false
-                if let destination = destination {
-                    self.web.load(URLRequest(url: destination))
-                    self.window.makeKeyAndOrderFront(nil)
-                    NSApp.activate(ignoringOtherApps: true)
+                if let destination = destination, destination.scheme == "http", destination.port != nil,
+                   destination.host == "localhost" || destination.host == "127.0.0.1" {
+                    if self.serverURL != destination {
+                        self.serverURL = destination
+                        self.web.load(URLRequest(url: destination))
+                    }
                 }
                 else {
                     self.web.evaluateJavaScript("failed()")
+                    guard self.window.isVisible else { return }
                     let alert = NSAlert()
                     alert.messageText = "Lights could not start"
                     alert.informativeText = "Open lights.log in your govee-lights folder for details, or run the installer again."
@@ -119,18 +323,21 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate
     </script></body></html>
     """
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        window.makeKeyAndOrderFront(nil)
-        load()
+        openLights()
         return true
     }
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+    func windowWillClose(_ notification: Notification) {
+        wantsPhoneQR = false
+        NSApp.setActivationPolicy(.accessory)
+    }
     // First close or quit only: say the lights keep going (the server is a separate LaunchAgent), like Signal's "still running" note.
     func tellOnce(then done: @escaping () -> Void) -> Bool {
         guard !UserDefaults.standard.bool(forKey: "toldKeepsRunning"), window.isVisible else { return false }
         UserDefaults.standard.set(true, forKey: "toldKeepsRunning")
         let alert = NSAlert()
         alert.messageText = "Your lights keep going"
-        alert.informativeText = "Closing this window does not stop your lights or timers."
+        alert.informativeText = "Closing this window keeps your lights and timers running. Use the menu bar icon to control your lights or reopen the window."
         alert.addButton(withTitle: "Got it")
         alert.beginSheetModal(for: window) { _ in done() }
         return true
@@ -145,6 +352,32 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate
         if let url = navigationAction.request.url { NSWorkspace.shared.open(url) }
         return nil
     }
+
+    #if DEBUG
+    func inspectDryMenu(toggle: Bool) -> Int32 {
+        serverURL = URL(string: "http://127.0.0.1:8782")
+        let menu = NSMenu()
+        menuNeedsUpdate(menu)
+        for row in menu.items {
+            print(row.isSeparatorItem ? "---" : "\(row.state.rawValue)\t\(row.isEnabled)\t\(row.title)")
+        }
+        guard toggle else { return 0 }
+        guard let row = menu.items.first(where: { $0.representedObject is String && ($0.representedObject as? String) != "all" }),
+              let action = row.action, NSApp.sendAction(action, to: row.target, from: row) else { return 1 }
+        let original = row.state
+        let id = row.representedObject as? String
+        let deadline = Date().addingTimeInterval(5)
+        repeat {
+            menuNeedsUpdate(menu)
+            if let updated = menu.items.first(where: { ($0.representedObject as? String) == id }), updated.state != original {
+                print("Toggled \(row.title): \(original.rawValue) → \(updated.state.rawValue)")
+                return 0
+            }
+            Thread.sleep(forTimeInterval: 0.05)
+        } while Date() < deadline
+        return 1
+    }
+    #endif
 }
 // The LaunchAgent runs this mode so macOS grants Local Network access to Govee Lights; a bare python agent is silently denied.
 let server = Process()
@@ -157,6 +390,13 @@ if CommandLine.arguments.contains("--server") {
     exit(server.terminationStatus)
 }
 let delegate = App()
+#if DEBUG
+if CommandLine.arguments.contains("--inspect-menu") {
+    guard ProcessInfo.processInfo.environment["GOVEE_DRY"] == "1" else { exit(2) }
+    _ = NSApplication.shared
+    exit(delegate.inspectDryMenu(toggle: CommandLine.arguments.contains("--toggle-first-light")))
+}
+#endif
 NSApplication.shared.delegate = delegate
 NSApplication.shared.setActivationPolicy(.regular)
 NSApplication.shared.run()
