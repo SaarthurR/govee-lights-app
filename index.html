@@ -320,6 +320,8 @@
   .setrow:not(:has(> .switch)) { flex-wrap:wrap; }
   .setrow .btn { min-height:36px; padding:.28em 16px; border-radius:var(--r-sm); font-size:0.875rem; }
   .setrow > .field { max-width:100%; width:auto; }
+  #sliderTicks { gap:8px; }
+  #sliderTicks button { padding-inline:10px; white-space:nowrap; }
   .setrow .btn::after { content:""; position:absolute; inset:-4px 0; }  /* 44px hit area */
   .card h2 + :is(.setrow, details) { margin-top:-8px; }
   :is(.setrow, details) + :is(.setrow, details) { border-top:1px solid var(--line); }
@@ -1089,6 +1091,8 @@
     <div class="setrow"><label for="extraDim"><span>Extra dim<small>White and Govee scenes stop at 1%.</small></span></label><input type="checkbox" class="switch" role="switch" id="extraDim" onchange="setFlag('extra_dim', this.checked)"></div>
     <div class="setrow"><label for="pingOn"><span>Share anonymous usage<small>Shares the app version once a day</small></span></label><input type="checkbox" class="switch" role="switch" id="pingOn" onchange="setFlag('ping', this.checked)"></div>
     <label class="setrow" for="themePick"><span>Appearance</span><select class="field" id="themePick" onchange="setTheme(this.value)"><option value="system">Match system</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+    <div class="setrow" id="hapticsRow" hidden><label for="hapticsOn">Haptics</label><input type="checkbox" class="switch" role="switch" id="hapticsOn" checked></div>
+    <div class="setrow" id="sliderTicks" hidden><span id="sliderTicksLabel">Slider ticks</span><div class="seg" role="group" aria-labelledby="sliderTicksLabel"><button type="button" data-ticks="steps">Steps</button><button type="button" data-ticks="percent">Every 1%</button></div></div>
   </div>
   </section>
   </div>
@@ -1165,6 +1169,8 @@
 let govee = {connected:false, devices:[]}, sceneRead = 0;
 let N = 0, light = '', state = null, sel = new Set(), last = null, clips = [];
 const $ = id => document.getElementById(id);
+const kept = k => { try { return localStorage[k]; } catch (_) {} };
+const keep = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage[k] = v; } catch (_) {} };
 const visibleCanvases = new WeakSet();
 const watchCanvas = new IntersectionObserver(entries => {
   for (const {target, isIntersecting} of entries) {
@@ -1196,7 +1202,12 @@ document.addEventListener('touchstart', () => {}, {passive: true});  // iOS Safa
 // on a <label> tied to an <input type=checkbox switch> (port of tijnjh/ios-haptics, MIT), so on iPhone only taps on tapHaptic() targets buzz.
 const IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const coarse = matchMedia('(pointer: coarse)');
-function buzz(pattern = 8) { if (!IOS && coarse.matches) try { navigator.vibrate?.(pattern); } catch (_) {} }
+const touchHaptics = matchMedia('(any-pointer: coarse)');
+const hapticsOn = $('hapticsOn');
+let percentTicks = kept('sliderTicks') === 'percent';
+hapticsOn.checked = kept('haptics') !== 'off';
+const hapticsEnabled = () => (IOS || touchHaptics.matches) && hapticsOn.checked;
+function buzz(pattern = 8) { if (!IOS && hapticsEnabled()) try { navigator.vibrate?.(pattern); } catch (_) {} }
 function tapHaptic(el) {
   const checkbox = el.matches('input[type=checkbox]');
   if (!IOS) {
@@ -1205,12 +1216,40 @@ function tapHaptic(el) {
     });
     return;
   }
+  el.dataset.tapHaptic = '';
+  if (hapticsEnabled()) addHapticLabel(el);
+}
+function addHapticLabel(el) {
+  const checkbox = el.matches('input[type=checkbox]');
   const target = checkbox ? el.parentElement : el;
   target.classList.add('has-haptic');
   const l = document.createElement('label'); l.className = 'haptic'; l.htmlFor = 'hapticSwitch'; l.setAttribute('aria-hidden', 'true');
   if (checkbox) l.onclick = () => el.click();
   target.append(l);
 }
+function syncHaptics() {
+  $('hapticsRow').hidden = $('sliderTicks').hidden = !(IOS || touchHaptics.matches);
+  $('sliderTicks').querySelectorAll('button').forEach(b => {
+    const on = (b.dataset.ticks === 'percent') === percentTicks;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', on);
+    b.disabled = !hapticsOn.checked;
+  });
+}
+hapticsOn.onchange = () => {
+  keep('haptics', hapticsOn.checked ? null : 'off');
+  if (hapticsEnabled()) document.querySelectorAll('[data-tap-haptic]').forEach(addHapticLabel);
+  else document.querySelectorAll('label.haptic').forEach(label => label.remove());
+  syncHaptics();
+};
+$('sliderTicks').onclick = e => {
+  if (!e.target.dataset.ticks) return;
+  percentTicks = e.target.dataset.ticks === 'percent';
+  keep('sliderTicks', percentTicks ? 'percent' : null);
+  syncHaptics();
+};
+touchHaptics.addEventListener('change', syncHaptics);
+syncHaptics();
 $('hapticSwitch').addEventListener('click', e => e.stopPropagation());  // the label's forwarded click must not reach page handlers twice
 // Popups: WebKit drops a dialog's exit transition, so close() first slides or fades it out (.out), then really closes. Reopening mid-way cancels it.
 for (const d of document.querySelectorAll('#timerSheet, #askSheet, #updateSheet, #modelSheet, #qrBox, #homeSheet')) {
@@ -2031,6 +2070,24 @@ function slid(r) {
   const p = (r.value - r.min) / (r.max - r.min); r.style.setProperty('--p', p); r.parentElement.style.setProperty('--p', p); $(r.id + 'Val').textContent = t; r.setAttribute('aria-valuetext', t);
 }
 const rangeStarts = new WeakSet();
+let lastSliderTick = -Infinity;
+function sliderTick(r, before) {
+  const value = +r.value, min = +r.min, max = +r.max;
+  const end = value === min || value === max;
+  const notch = r.id === 'bright' && min < 0 && (before < 0) !== (value < 0);
+  let step = false;
+  if (['bright', 'speed', 'optSpeed', 'amount'].includes(r.id)) {
+    const percent = n => r.id === 'bright' ? Math.max(0, n) : r.id === 'amount' ? Math.round(n * 100) : (n - min) / (max - min) * 100;
+    const size = percentTicks ? 1 : 10;
+    const bucket = value > before ? Math.floor : Math.ceil;
+    step = bucket(percent(before) / size) !== bucket(percent(value) / size);
+  }
+  if (!end && !notch && !step) return;
+  const now = performance.now();
+  if (now - lastSliderTick < (percentTicks ? 25 : 40)) return;
+  lastSliderTick = now;
+  buzz(end ? 10 : notch ? 8 : 5);
+}
 function wireRange(r) {
   const row = r.parentElement; let start, timer, moved, target, x0, y0, aimed;
   const to = e => {
@@ -2040,7 +2097,7 @@ function wireRange(r) {
     r.value = +r.min + Math.min(1, Math.max(0, (e.clientX - b.left - t / 2) / (b.width - t))) * (r.max - r.min);
     if (before !== r.value) {
       moved = true; r.dispatchEvent(new Event('input'));
-      if (r.value === r.min || r.value === r.max) buzz(6);  // a tick at either end
+      if (e.pointerType === 'touch') sliderTick(r, +before);
     }
   };
   const end = keep => {  // keep = finger lifted; otherwise the page took the touch to scroll, so put the value back
@@ -2845,7 +2902,7 @@ $('tabs').onkeydown = e => {  // arrow keys move between lights, as in any tab l
   const d = {ArrowRight: 1, ArrowLeft: -1}[e.key], bs = [...$('tabs').children], i = bs.indexOf(e.target); if (!d || i < 0) return;
   const b = bs[(i + d + bs.length) % bs.length]; b.focus(); pickTab(b.dataset.k); e.preventDefault();
 };
-document.querySelectorAll('#power, #pages button, #favBtn, #timerSheet .seg button, #useSched, #timerFade, #timerOnce, [data-page=settings] input.switch').forEach(tapHaptic);
+document.querySelectorAll('#power, #pages button, #favBtn, #timerSheet .seg button, #useSched, #timerFade, #timerOnce, [data-page=settings] input.switch:not(#hapticsOn)').forEach(tapHaptic);
 $('power').onclick = () => { const on = !(cur() && cur().on); set({on}, `${where()} turned ${on ? 'on' : 'off'}`); };
 const whiteSettings = () => ({effect: 'white', kelvin: +$('kelvin').value, on: true});
 const setWhite = options => set(whiteSettings(), `White ${$('kelvin').value}K on ${where()}`, options);
@@ -3156,8 +3213,6 @@ function md(text) {
   return out;
 }
 // the update card: the server finds a release once a day; nothing installs until Update is pressed
-const kept = k => { try { return localStorage[k]; } catch (_) {} };
-const keep = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage[k] = v; } catch (_) {} };
 const versionName = u => u.name || (u.version || '').slice(0, 7);
 const UPD_PARTS = {updIcon: ['available'], updRing: ['downloading', 'installing'], updPct: ['downloading'], updDone: ['done'], updFail: ['error'],
   updVer: ['available', 'done'], updLine: ['error'], updNotesBox: ['available'], updGo: ['available'], updGitHub: ['available'],
