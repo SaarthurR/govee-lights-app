@@ -110,6 +110,45 @@ class SceneChecks(unittest.TestCase):
         app.scene_cache['H805D']['categories'][0]['scenes'][0]['param'] = 'AQ=='
         self.assertEqual(app.scenes_for_light('H805D')['palettes'], {})  # bytes that don't decode: no preview, not an empty bar
 
+    def test_scene_colors_in_control_undo_and_ask(self):
+        key = 'H805D'
+        previous = [[255, 0, 0], [0, 255, 0], [255, 255, 255]]
+        app.push(key, {'effect': 'wave', 'colors': previous}, tile='saved:Three colors')
+        app.play_scene([key], 'Forest')
+        palette = app.scene_palette(PARAM)
+        view = app.light_view(key)
+        self.assertEqual(view['scene_colors'], palette)
+        self.assertEqual(view['undo_look']['colors'], previous)
+        self.assertEqual(json.loads(app.ask_prompt([key], 'current look'))['lights'][key]['look']['colors'], palette)
+
+        edited = palette[:6]
+        edited[1] = [1, 2, 3]
+        app.push(key, {'effect': 'pattern', 'colors': edited})
+        self.assertEqual(app.light_view(key)['colors'], edited)
+        self.assertEqual(app.light_view(key)['undo_look']['scene_colors'], palette)
+        app.undo(key)
+        self.assertEqual(app.light_view(key)['scene_colors'], palette)
+        app.load()
+        app.undo(key, stop=True)
+        self.assertEqual(app.light_view(key)['colors'], previous)
+        self.assertEqual(app.light_view(key)['tile'], 'saved:Three colors')
+
+    def test_tap_again_fallback_and_identical_tiles(self):
+        key = 'H805D'
+        settings = {'effect': 'wave', 'colors': [[1, 2, 3], [4, 5, 6]]}
+        app.push(key, settings, tile='saved:Same')
+        app.push(key, settings, tile='preset:Same')
+        app.undo(key, stop=True)
+        self.assertEqual(app.light_view(key)['tile'], 'saved:Same')
+
+        app.play_scene([key], 'Forest')
+        app.st[key]['history'].clear()  # a legacy scene can have no Undo step
+        app.undo(key, stop=True)
+        self.assertEqual(app.st[key]['effect'], 'solid')
+        self.assertEqual(app.st[key]['colors'], settings['colors'])
+        self.assertNotIn(key, app.paused)
+        self.assertEqual(app.st[key]['history'], [])
+
     def test_dry_socket_and_saved_state(self):
         with patch.object(app, 'sock') as sock:
             app.play_scene(['H805D', 'UNKNOWN'], 'Forest')
