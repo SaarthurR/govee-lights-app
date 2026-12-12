@@ -58,33 +58,30 @@
   const issue = waiting && knownOff ? 'off' : stage;
   const heading = document.getElementById('title'), detail = document.getElementById('detail');
   const action = document.getElementById('action'), steps = document.getElementById('steps');
+  const scan = ['On the computer, open Lights and choose Open on phone.',
+    'Open Camera on your phone and point it at the QR code.', 'Tap the link that appears.'];
   const fixes = {
-    replaced: ['This link was replaced', 'Scan the new QR code in Lights on your computer.'],
-    'in-use': ['This link is in use', 'Ask for a new Lights link or ask the owner to allow more phones.'],
-    off: ['Phone access is off', 'Turn on Phone access from anywhere in Settings on your computer.'],
+    replaced: ['This link was replaced', 'Lights made a new link, so this one stopped working.', scan],
+    broken: ['This link didn’t work', 'It may be cut off or mistyped.', scan],
+    unlinked: ['This phone isn’t linked yet', 'Open Lights once from its QR code.', scan],
+    wait: ['Too many tries', 'Lights paused new links for a few seconds.', ['Wait 10 seconds.', 'Tap the link again.']],
+    'in-use': ['This link is in use', 'Another phone already uses it.',
+      ['On the computer, open Lights and choose Open on phone.', 'Turn on Share with more phones, or choose New link.', ...scan.slice(1)]],
+    off: ['Phone access is off', 'Lights on your computer isn’t sharing right now.',
+      ['On the computer, open Settings in Lights.', 'Turn on Phone access from anywhere.', 'Tap your Lights link again.']],
   };
   if (stage === 'off') {
     try { localStorage.phoneAccessOff = '1'; } catch (_) {}
   }
   if (fixes[issue]) {
-    [heading.textContent, detail.textContent] = fixes[issue];
-    document.getElementById('qrArt').toggleAttribute('hidden', issue === 'off');
-    action.textContent = issue === 'off' ? 'Show steps' : 'Show QR steps';
-    action.setAttribute('aria-expanded', 'false');
-    const instructions = [
-      issue === 'off' ? 'Open Settings in Lights and turn on Phone access from anywhere.' :
-        issue === 'in-use' ? 'Ask the owner to make a new link or allow more phones in Open on phone.' :
-          'On the computer, open Lights and choose Open on phone.',
-      'Open Camera on your phone and point it at the QR code.',
-      'Tap the link that appears.',
-    ];
+    const [title, line, instructions] = fixes[issue];
+    [heading.textContent, detail.textContent] = [title, line];
+    document.getElementById('qrArt').toggleAttribute('hidden', instructions !== scan && issue !== 'in-use');
+    action.hidden = true;
+    steps.hidden = false;
     for (const text of instructions) {
       const item = document.createElement('li'); item.textContent = text; steps.appendChild(item);
     }
-    action.onclick = () => {
-      steps.hidden = !steps.hidden;
-      action.setAttribute('aria-expanded', String(!steps.hidden));
-    };
   }
   if (waiting || issue === 'off') {
     const onlineMessage = [heading.textContent, detail.textContent];
@@ -92,8 +89,7 @@
       const phoneOffline = navigator.onLine === false;
       [heading.textContent, detail.textContent] = phoneOffline
         ? ['Your phone is offline', 'Check your Wi-Fi or cellular connection.'] : onlineMessage;
-      action.hidden = phoneOffline && issue === 'off';
-      if (action.hidden) { steps.hidden = true; action.setAttribute('aria-expanded', 'false'); }
+      if (issue === 'off') steps.hidden = phoneOffline;
     }
     let checking = false;
     async function retry() {

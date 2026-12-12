@@ -127,7 +127,7 @@ class AnywhereChecks(unittest.TestCase):
         self.assertEqual(self.call('/', cookie=cookie, headers=conditional)[0], 403)
 
     def test_first_device_and_multi_device_enrollment(self):
-        self.assertEqual(self.call(self.link, headers=['Sec-Purpose: prefetch'])[0], 403)
+        self.assertEqual(self.call(self.link, headers=['Sec-Purpose: prefetch'])[0], 503)
         self.assertFalse(server.phone_device)
         first = self.pair()
         self.assertEqual(self.call(self.link, cookie=first)[0], 200)
@@ -224,3 +224,55 @@ class AnywhereChecks(unittest.TestCase):
             self.assertEqual(self.call('/api/state', cookie=session)[0], 200)
         with patch.object(server.time, 'monotonic', return_value=111):
             self.assertIn(b'This link is in use', self.call(self.link)[2])
+
+    def reason(self, path, **kw):
+        status, _, body = self.call(path, **kw)
+        self.assertEqual(status, 403, path)
+        return body.split(b'data-status="', 1)[1].split(b'"', 1)[0].decode()
+
+    def test_prefetch_gets_no_page_then_the_real_tap_pairs(self):
+        for purpose in ('Sec-Purpose: prefetch', 'Sec-Purpose: prefetch;prerender', 'Purpose: prefetch'):
+            status, headers, body = self.call(self.link, headers=[purpose])
+            self.assertEqual((status, body), (503, b''))
+            self.assertEqual(headers['Cache-Control'], 'no-store')
+            self.assertNotIn('Set-Cookie', headers)
+        self.assertEqual(len(server.phone_failures), 0)
+        cookie = self.pair()
+        self.assertEqual(self.call('/api/state', cookie=cookie)[0], 200)
+
+    def test_each_failure_names_its_real_reason(self):
+        good = self.link
+        self.assertEqual(self.reason(good[:-5]), 'broken')  # a cut-off paste
+        self.assertEqual(self.reason('/phone/not-a-link'), 'broken')
+        self.assertEqual(self.reason('/'), 'unlinked')
+        cookie = self.pair()
+        self.assertEqual(self.reason(good), 'in-use')
+        server.set_phone_access({'rotate': True})
+        self.assertEqual(self.reason(good), 'replaced')
+        self.assertEqual(self.reason('/', cookie=cookie), 'replaced')
+        self.assertEqual(self.reason('/phone/other'), 'broken')
+        with patch.object(server.time, 'monotonic', return_value=500):
+            server.phone_failures.clear()
+            for _ in range(12):
+                self.call('/phone/wrong')
+            self.assertEqual(self.reason(self.link), 'wait')
+        server.set_phone_access({'enabled': False})
+        self.assertEqual(self.reason(self.link), 'off')
+
+    def test_replaced_link_survives_a_restart(self):
+        import tempfile, pathlib
+        old = self.link
+        server.set_phone_access({'rotate': True})
+        saved = {'_phone_access': {'enabled': True, 'secret': server.phone_secret, 'old': server.phone_old_link}}
+        with tempfile.TemporaryDirectory() as folder, patch.object(server, 'phone_old_link', ''):
+            self.assertEqual(self.reason(old), 'broken')
+            path = pathlib.Path(folder, 'state.json')
+            path.write_text(json.dumps(saved))
+            with patch.object(server, 'SAVE', path):
+                server.load()
+            self.assertEqual(self.reason(old), 'replaced')
+
+    def test_status_page_shows_steps_without_a_button(self):
+        page = server.phone_status_page('broken').decode()
+        self.assertNotIn('Show QR steps', page)
+        self.assertIn('steps.hidden = false', page)

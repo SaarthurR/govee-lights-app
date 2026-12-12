@@ -24,6 +24,7 @@ HERE = Path(__file__).parent
 SAVE = Path(os.environ.get("GOVEE_STATE", HERE / "state.json"))   # lights, last look + history per light, themes, schedule; survives restarts
 phone_enabled, phone_secret, phone_tunnel = False, "", None
 phone_multiple, phone_device, phone_seen = False, "", {}
+phone_old_link = ""  # sha256 of the last replaced invite, so an old link says "replaced"
 phone_failures, phone_asks = deque(), deque()
 PHONE_COOKIE = "__Host-lights-phone"
 DEVICE_KEY = re.compile(r"[a-zA-Z0-9_-]{22}")
@@ -731,7 +732,7 @@ def save():
     data["_model_ask"] = model_ask
     data["_lan_asked"] = lan_asked
     data["_phone_access"] = {"enabled": phone_enabled, "secret": phone_secret,
-                             "multiple": phone_multiple, "device": phone_device}
+                             "multiple": phone_multiple, "device": phone_device, "old": phone_old_link}
     tmp = SAVE.with_suffix(".tmp")
     try:
         tmp.touch(mode=0o600, exist_ok=True)
@@ -775,7 +776,7 @@ def load():
             return {}
         return value
     global location, govee_key, ask_on, lan_asked, try_untested, fav_scenes, model_ask, extra_dim, ping_on, pinged, install_id
-    global phone_enabled, phone_secret, phone_multiple, phone_device
+    global phone_enabled, phone_secret, phone_multiple, phone_device, phone_old_link
     phone = section("_phone_access")
     token = phone.get("secret")
     phone_secret = token if isinstance(token, str) and re.fullmatch(r"[a-zA-Z0-9_-]{43}", token) else ""
@@ -783,6 +784,8 @@ def load():
     phone_multiple = phone.get("multiple") is True
     device = phone.get("device")
     phone_device = device if isinstance(device, str) and DEVICE_KEY.fullmatch(device) else ""
+    old = phone.get("old")
+    phone_old_link = old if isinstance(old, str) and re.fullmatch(r"[0-9a-f]{64}", old) else ""
     govee_key = data.get("_govee_key", "")
     if not isinstance(govee_key, str):
         bad, govee_key = True, ""
@@ -2357,12 +2360,13 @@ def phone_address(ip):
 
 
 def set_phone_access(body):
-    global phone_enabled, phone_secret, phone_multiple, phone_device
+    global phone_enabled, phone_secret, phone_multiple, phone_device, phone_old_link
     with lock:
-        previous = phone_enabled, phone_secret, phone_multiple, phone_device
+        previous = phone_enabled, phone_secret, phone_multiple, phone_device, phone_old_link
         if body.get("rotate") is True:
             if not phone_enabled:
                 raise ValueError("Turn on phone access first.")
+            phone_old_link = sha256(invite_secret(phone_secret).encode("ascii")).hexdigest()
             phone_secret = secrets.token_urlsafe(32)
             phone_device = ""
         elif type(body.get("multiple")) is bool:
@@ -2374,7 +2378,7 @@ def set_phone_access(body):
         else:
             raise ValueError("Choose a phone access setting.")
         if not save():
-            phone_enabled, phone_secret, phone_multiple, phone_device = previous
+            phone_enabled, phone_secret, phone_multiple, phone_device, phone_old_link = previous
             raise ValueError("Couldn’t save phone access. Try again.")
         if body.get("rotate") is True or not phone_enabled:
             phone_seen.clear()
@@ -2431,6 +2435,9 @@ def pair_phone(device, token):
             phone_device = ""
             return ""
     return phone_cookie(token, device)
+
+
+PHONE_REASONS = ("off", "in-use", "replaced", "broken", "unlinked", "wait")
 
 
 def phone_status_page(reason):
@@ -2567,8 +2574,11 @@ class H(BaseHTTPRequestHandler):
             return True
         self.close_connection = True
         route = self.path.split("?")[0]
-        if self.command == "GET" and (route in ("/", "/index.html") or route.startswith("/phone/")):
-            reason = status if status in ("off", "in-use") else "replaced"
+        if status == "prefetch":
+            # No page: Safari must not keep this answer for the real tap, which then pairs.
+            self.reply(503, b"", "text/plain")
+        elif self.command == "GET" and (route in ("/", "/index.html") or route.startswith("/phone/")):
+            reason = status if status in PHONE_REASONS else "broken"
             self.reply(403, phone_status_page(reason), "text/html; charset=utf-8")
         else:
             self.reply(403, {"error": "Open the current link from Lights."})
@@ -2592,8 +2602,10 @@ class H(BaseHTTPRequestHandler):
             prefix = "/phone/"
             if self.command == "GET" and self.path.startswith(prefix):
                 purpose = self.headers.get("Sec-Purpose", self.headers.get("Purpose", ""))
-                if "prefetch" in purpose.lower() or (not paired and len(phone_failures) >= 12):
-                    return "denied"
+                if "prefetch" in purpose.lower():
+                    return "prefetch"
+                if not paired and len(phone_failures) >= 12:
+                    return "wait"
                 candidate = self.path[len(prefix):].encode("latin-1")
                 if compare_digest(candidate, invite_secret(phone_secret).encode("ascii")):
                     if phone_device and not (phone_multiple or paired):
@@ -2602,12 +2614,16 @@ class H(BaseHTTPRequestHandler):
                     if self.phone_session:
                         self.phone_bootstrap = True
                         paired = True
-                else:
-                    paired = False  # an old link must fail even with a newer cookie
+                else:  # an old link must fail even with a newer cookie
                     if len(phone_failures) < 12:
                         phone_failures.append(now)
+                    old = sha256(candidate).hexdigest()
+                    return "replaced" if phone_old_link and compare_digest(old, phone_old_link) else "broken"
             if not paired:
-                return "denied"
+                if device:
+                    return "in-use"
+                # A Lights cookie that no longer checks out was signed by a link that has since been replaced.
+                return "replaced" if PHONE_COOKIE + "=" in self.headers.get("Cookie", "") else "unlinked"
             if self.command == "GET" and self.path.split("?")[0] == "/api/state":
                 if len(phone_seen) >= 100 and device not in phone_seen:
                     phone_seen.pop(min(phone_seen, key=phone_seen.get))
