@@ -2006,7 +2006,7 @@ function slid(r) {
   const p = (r.value - r.min) / (r.max - r.min); r.style.setProperty('--p', p); r.parentElement.style.setProperty('--p', p); $(r.id + 'Val').textContent = t; r.setAttribute('aria-valuetext', t);
 }
 function wireRange(r) {
-  const row = r.parentElement; let start, timer, moved, target;
+  const row = r.parentElement; let start, timer, moved, target, x0, y0, aimed;
   const to = e => {
     if (target !== light) { moved = false; start = undefined; r.classList.remove('drag'); clearTimeout(timer); return; }
     const b = r.getBoundingClientRect(), t = parseFloat(getComputedStyle(r).getPropertyValue('--t'));
@@ -2028,10 +2028,19 @@ function wireRange(r) {
   };
   row.addEventListener('pointerdown', e => {
     if (e.target !== row || r.disabled) return;
-    row.setPointerCapture(e.pointerId); start = r.value; target = light;
+    row.setPointerCapture(e.pointerId); start = r.value; target = light; x0 = e.clientX; y0 = e.clientY; aimed = e.pointerType !== 'touch';
     timer = setTimeout(() => r.classList.add('drag'), e.pointerType === 'touch' ? 100 : 0);  // no flash when a swipe turns into a scroll
   });
-  row.addEventListener('pointermove', e => { if (start !== undefined) { r.classList.add('drag'); to(e); } });
+  row.addEventListener('pointermove', e => {
+    if (start === undefined) return;
+    if (!aimed) {  // a finger moves the value only once it goes sideways; a page scroll that starts on a slider leaves it alone
+      const dx = Math.abs(e.clientX - x0), dy = Math.abs(e.clientY - y0);
+      if (dx < 8 && dy < 8) return;
+      if (dy >= dx) { end(false); return; }
+      aimed = true;
+    }
+    r.classList.add('drag'); to(e);
+  });
   row.addEventListener('pointerup', e => { if (start !== undefined) { to(e); end(true); } });
   row.addEventListener('pointercancel', () => end(false));
   r.addEventListener('input', () => slid(r));
