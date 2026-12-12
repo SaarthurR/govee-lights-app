@@ -16,7 +16,7 @@ const ctx = vm.createContext({
     return {ok: true, json: async () => url === '/api/previews' ? {groups: [], effects: {wave: []}} : {wave: colored}};
   },
   $: () => el, document: {querySelectorAll: () => el.firstElementChild ? [button] : []},
-  bootStep() {}, drawTimers() {}, tile() { el.firstElementChild = button; return button; },
+  bootStep() {}, drawTimers() {}, warmStripClips() {}, tile() { el.firstElementChild = button; return button; },
 });
 let adapting;
 ctx.syncControls = () => { adapting = vm.runInContext('adaptEffects()', ctx); };
