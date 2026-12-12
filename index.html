@@ -1170,6 +1170,7 @@ async function loadPreviews() {
       items.forEach(([name, s, frames]) => { const b = tile(g.lastChild, name, frames, () => playLook(name, s)); b.dataset.look = JSON.stringify(s); });
     });
     Object.entries(p.effects).forEach(([e, frames]) => { const b = tile($('effects'), NAMES[e] || e, frames, () => set({effect:e, on:true}, `${NAMES[e] || e} on ${where()}`)); b.dataset.e = e; });
+    fxKey = '';  // the state can land before these tiles (539 KB over the phone tunnel): color them now
     await loadThemes(); animate(); syncControls(); drawTimers();
     bootStep('themes');
   } catch (e) { setTimeout(loadPreviews, 2000); }
