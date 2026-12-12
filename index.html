@@ -962,7 +962,7 @@ const hex = h => [1,3,5].map(i => parseInt(h.slice(i,i+2),16));
 const toHex = c => '#' + c.map(x => Math.round(x).toString(16).padStart(2,'0')).join('');
 const NAMES = {wave:'Wave', smoothwave:'Smooth wave', shimmer:'Shimmer', twinkle:'Twinkle', comet:'Comet', fire:'Fire', aurora:'Aurora', solid:'Solid', pattern:'Pattern', chase:'Chase', march:'March', breathe:'Breathe', rainbow:'Rainbow'};
 const AMOUNT = {wave:'Delay between bulbs', smoothwave:'Delay between bulbs', shimmer:'Depth', twinkle:'How many sparkle', comet:'How close together', fire:'Flicker', aurora:'Band size', chase:'Block size'};
-const CHIPS = {control: ['Slower', 'Faster', 'More gold', 'More silver', 'Dimmer', 'Surprise me', 'Show me 3 options', 'Change it back'],
+const CHIPS = {control: ['Surprise me', 'Show me 3 options'],
   themes: ['Save this as …', 'Make a cozy theme', 'Make a party theme'], schedule: ['On at sunset', 'Off at midnight', 'Off at 11 on weekdays']};
 const ASKS = {control: 'Make it slower and more gold…', themes: 'Save this as movie night…', schedule: 'On at sunset, off at 11…'};
 const ids = () => state ? Object.keys(state.lights) : [];
