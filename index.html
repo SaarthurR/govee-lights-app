@@ -496,7 +496,7 @@
   .steps code { display:block; width:fit-content; margin-top:6px; padding:6px 10px; }
   .wstep:not([hidden]) { animation:fade 250ms var(--ease-out) both; }
   .scanning { animation:pulse 1.6s ease-in-out infinite; }
-  #qrBox { width:min(100% - 24px, 340px); }
+  #qrBox { width:min(100% - 24px, 21.25rem); }  /* rem: grows with the text size */
   #qrBox.out, #qrBox.out::backdrop { opacity:0; }  /* fades out before close(): WebKit drops a dialog's exit transition */
   #qrBox .card { text-align:center; padding:24px; }
   /* phones need the white quiet zone around the code to scan it, in dark mode too */
@@ -504,10 +504,10 @@
   #qr :is(img,canvas) { max-width:100%; height:auto; object-fit:contain; }
   #qrBox .setrow { text-align:left; gap:12px; margin-top:12px; }
   #qrBox .setrow span { font-size:0.875rem; }
-  #qrBox .row { justify-content:center; margin-top:12px; flex-wrap:wrap; }
+  #qrBox .row:not(#qrLinkRow) { margin-top:16px; flex-wrap:wrap; }
+  #qrBox .row:not(#qrLinkRow) > .btn { flex:1 1 0; }  /* equal halves; Done alone fills the row */
   #phoneSettingsRow { display:none; }
-  #phoneSteps { margin:12px auto 0; padding-left:1.4em; width:fit-content; text-align:left; color:var(--mute); font-size:.875rem; }
-  #phoneSteps li + li { margin-top:3px; }
+  #phoneSteps { margin:4px 0 16px; }
   #homeSheet { width:min(100% - 24px, 430px); }
   .home-guide { color:var(--ink); display:grid; gap:12px; padding:24px; font-size:max(16px, 1rem); }
   .guide-top { display:flex; flex-wrap:wrap; gap:4px 12px; align-items:center; justify-content:space-between; }
@@ -539,7 +539,10 @@
   [data-picture=menu] .guide-arrow { top:57px; right:max(12px, calc(50% - 116px)); transform:scaleX(-1); }
   @media (max-width:560px) { #phoneSteps { display:none; } }
   @media (max-height:460px) { .home-guide { gap:8px; } }
-  #qrLink { font-size:0.9375rem; word-break:break-all; color:var(--ink); }
+  #qrLinkRow { flex-wrap:nowrap; gap:8px; margin:0 0 4px; }
+  #qrLink { flex:1; min-width:0; font-size:0.9375rem; color:var(--ink); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; text-align:left; }
+  #copyLink { flex:none; min-height:36px; padding:0 12px; }
+  #homeGuide a { color:var(--ink); text-underline-offset:2px; }
   /* feel: press, hover, fades */
   button, .btn, .chip, .tile, .sw, .slot, .bulb { transition-property:scale, background-color, border-color, box-shadow, color; transition-duration:150ms; transition-timing-function:var(--ease-out); }
   button, .btn, .chip, .tile, .sw, .slot, .bulb { touch-action:manipulation; }
@@ -630,7 +633,11 @@
   }
   @media (max-width:560px) {
     :root { --nav-edge:var(--nav-height, calc(56px + env(safe-area-inset-bottom))); }
-    header { margin-bottom:16px; gap:8px 4px; }
+    header { display:grid; grid-template-columns:auto minmax(0, 1fr) auto; margin-bottom:16px; gap:8px 4px; }
+    header { container-type:inline-size; }
+    #addLights { justify-self:end; text-align:right; overflow-wrap:normal; }  /* break between words, never inside "Manage" */
+    @container (max-width:14rem) { h1 { font-size:1.375rem; } }
+    .head-right { grid-column:1 / -1; }
     h1 { font-size:1.625rem; margin-right:auto; }
     .head-right { order:1; }
     #askCard:not(.open) { bottom:calc(11px + var(--nav-edge)); }
@@ -648,9 +655,12 @@
     #chips::-webkit-scrollbar, .swatches::-webkit-scrollbar { display:none; }
     .chip, .sw { flex:none; }
     .lrow .lhead .field.bulbs { min-height:44px; }
-    .pages { position:fixed; left:0; right:0; bottom:0; z-index:10; flex-wrap:wrap; gap:0; margin:0; padding:0 max(8px, env(safe-area-inset-right)) env(safe-area-inset-bottom) max(8px, env(safe-area-inset-left)); border:0; border-top:1px solid var(--line); background:var(--card); }
-    .pages button { flex:1 0 auto; max-width:100%; flex-direction:column; justify-content:center; gap:3px; min-height:56px; padding:6px 4px 4px; font-size:0.6875rem; }
+    .pages { position:fixed; left:0; right:0; bottom:0; z-index:10; flex-wrap:nowrap; container-type:inline-size; gap:0; margin:0; padding:0 max(8px, env(safe-area-inset-right)) env(safe-area-inset-bottom) max(8px, env(safe-area-inset-left)); border:0; border-top:1px solid var(--line); background:var(--card); }
+    .pages button { flex:1 1 0; min-width:0; flex-direction:column; justify-content:center; gap:3px; min-height:56px; padding:6px 4px 4px; font-size:0.6875rem; }
     .pages button.on::after { display:none; }
+    .pages span { max-width:100%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    /* big text or zoom: 5 labels no longer fit one row, so show icons only (labels stay for screen readers) */
+    @container (max-width:18rem) { .pages span { position:absolute; width:1px; height:1px; clip-path:inset(50%); } }
     .pages .i { width:24px; height:24px; }
     main { padding-bottom:calc(32px + var(--nav-edge)); }
     #toast { bottom:calc(16px + var(--nav-edge)); }
@@ -680,16 +690,15 @@
   <dialog id="qrBox" aria-label="Open on phone" onclick="if(event.target===this)hideQR()">
     <div class="card">
       <h2 tabindex="-1">Open on phone</h2>
+      <p class="hint" id="phoneSteps">Scan with your phone’s camera<span id="homeGuide">, then <a href="#" onclick="showHomeGuide(); return false">add it to your Home Screen</a></span>.</p>
       <div id="qr" hidden></div>
-      <a id="qrLink" rel="noreferrer" hidden></a>
+      <div class="row" id="qrLinkRow" hidden><a id="qrLink" rel="noreferrer"></a><button class="btn" id="copyLink" onclick="copyPhoneLink()">Copy</button></div>
       <div class="hint" id="qrIP" hidden></div>
       <div class="hint" id="qrHint" role="status"></div>
-      <ol id="phoneSteps"><li>Scan this with your phone’s camera.</li><li>Tap the link.</li><li>Add to Home Screen.</li></ol>
-      <label class="setrow" id="phoneMultipleRow" for="phoneMultiple" hidden><span>Let more than one phone use this link<small id="phoneDeviceCount"></small></span><input class="switch" type="checkbox" role="switch" id="phoneMultiple" onchange="changePhoneAccess({multiple:this.checked})"></label>
+      <label class="setrow" id="phoneMultipleRow" for="phoneMultiple" hidden><span>Share with more phones<small id="phoneDeviceCount"></small></span><input class="switch" type="checkbox" role="switch" id="phoneMultiple" onchange="changePhoneAccess({multiple:this.checked})"></label>
       <div class="row">
         <button class="btn" id="newPhoneLink" onclick="newPhoneLink()" hidden>New link</button>
-        <button class="btn quiet" id="homeGuide" onclick="showHomeGuide()" hidden>Add to Home Screen</button>
-        <button class="btn dark" onclick="hideQR()">Done</button>
+        <button class="btn dark" id="qrDone" onclick="hideQR()">Done</button>
       </div>
     </div>
   </dialog>
@@ -825,11 +834,11 @@
 
   <div id="app">
   <nav class="pages" id="pages" aria-label="Pages">
-    <button data-p="control" class="on" aria-current="page"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h9M17 8h3M4 16h3M11 16h9"/><circle cx="15" cy="8" r="2"/><circle cx="9" cy="16" r="2"/></svg>Control</button>
-    <button data-p="themes"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4c.6 4.3 2.7 6.4 7 7-4.3.6-6.4 2.7-7 7-.6-4.3-2.7-6.4-7-7 4.3-.6 6.4-2.7 7-7z"/></svg>Themes</button>
-    <button data-p="scenes"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 11 7-11 7z"/></svg>Scenes</button>
-    <button data-p="schedule"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l2.5 2"/></svg>Schedule</button>
-    <button data-p="settings"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>Settings</button>
+    <button data-p="control" class="on" aria-current="page"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h9M17 8h3M4 16h3M11 16h9"/><circle cx="15" cy="8" r="2"/><circle cx="9" cy="16" r="2"/></svg><span>Control</span></button>
+    <button data-p="themes"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4c.6 4.3 2.7 6.4 7 7-4.3.6-6.4 2.7-7 7-.6-4.3-2.7-6.4-7-7 4.3-.6 6.4-2.7 7-7z"/></svg><span>Themes</span></button>
+    <button data-p="scenes"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 11 7-11 7z"/></svg><span>Scenes</span></button>
+    <button data-p="schedule"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l2.5 2"/></svg><span>Schedule</span></button>
+    <button data-p="settings"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg><span>Settings</span></button>
   </nav>
 
   <div class="card" id="noLights" hidden>
@@ -2414,7 +2423,7 @@ function syncPhone() {
     access.error || 'Keep the link private and this computer awake.';
   if (!$('qrBox').open) return;
   const url = access.enabled ? access.link : state?.phone || location.origin;
-  $('qrIP').hidden = !!access.enabled || !state?.phone_ip;
+  $('qrIP').hidden = !!access.enabled || !state?.phone_ip || !!url?.includes(state.phone_ip);  // no fallback line that repeats the link
   if (!$('qrIP').hidden) $('qrIP').textContent = 'IP fallback: ' + state.phone_ip;
   $('qrHint').textContent = access.enabled ?
     (url ? 'Keep this link private.' : access.error || 'Starting phone access…') : 'Use the same Wi-Fi.';
@@ -2426,7 +2435,7 @@ function syncPhone() {
   $('newPhoneLink').hidden = !access.enabled || !!access.remote;
   $('newPhoneLink').disabled = phoneChanging || !url;
   $('homeGuide').hidden = standalone();
-  $('qrLink').hidden = !url;
+  $('qrLinkRow').hidden = !url;
   $('qr').hidden = !url || !window.QRCode;
   if (url === $('qrLink').getAttribute('href')) return;
   $('qr').replaceChildren();
@@ -2462,6 +2471,14 @@ function feedbackURL() {
   const browser = /Edg/.test(ua) ? 'Edge' : /Firefox|FxiOS/.test(ua) ? 'Firefox' : /Chrome|CriOS/.test(ua) ? 'Chrome' : /Safari/.test(ua) ? 'Safari' : 'Other';
   const models = [...new Set([...Object.values(state?.lights || {}), ...(state?.found || [])].map(d => d.sku).filter(s => /^H[A-Z0-9]{4}$/.test(s)))].sort().join(', ') || 'None';
   return 'https://github.com/SaarthurR/govee-lights-app/issues/new?' + new URLSearchParams({labels:'feedback', title:'Lights feedback', body:`App: ${state?.version || 'Unknown'}\nOS: ${os}\nBrowser: ${browser}\nModels: ${models}\n\nWhat happened:\n\nWhat you expected:\n`});
+}
+async function copyPhoneLink() {
+  const url = $('qrLink').href;
+  try { await navigator.clipboard.writeText(url); }
+  catch {  // the Mac app's web view can refuse the clipboard API
+    const t = Object.assign(document.createElement('textarea'), {value:url}); document.body.append(t); t.select(); document.execCommand('copy'); t.remove();
+  }
+  $('copyLink').textContent = 'Copied'; setTimeout(() => $('copyLink').textContent = 'Copy', 1500);
 }
 function showQR() {
   $('qrBox').showModal(); syncPhone(); $('qrBox').querySelector('h2').focus();
