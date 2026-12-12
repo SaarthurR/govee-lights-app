@@ -123,9 +123,8 @@
   /* page tabs: underlined on wide screens, an icon tab bar on phones */
   .pages { display:flex; gap:4px; border-bottom:1px solid var(--line); margin-bottom:16px; }
   .pages button { position:relative; display:flex; align-items:center; gap:6px; min-height:44px; padding:0 12px; border:0; background:none; font:inherit; font-size:0.9375rem; font-weight:500; color:var(--mute); cursor:pointer; }
-  .pages button.on { color:var(--ink); font-weight:600; }
+  .pages button.on { color:var(--ink); }
   .pages button.on::after { content:""; position:absolute; left:12px; right:12px; bottom:-1px; height:2px; border-radius:1px; background:var(--ink); }
-  .pages button.on .i { stroke-width:2.1; }
   #toast { position:fixed; left:50%; bottom:calc(24px + env(safe-area-inset-bottom)); transform:translate(-50%, 20px); background:var(--ink); color:var(--on-ink); padding:12px 16px; border-radius:var(--r); font-size:0.875rem; max-width:calc(100% - 32px); opacity:0; pointer-events:none; transition:opacity 150ms var(--ease-out), transform 150ms var(--ease-out); z-index:20; box-shadow:var(--shadow-pop); }
   #toast.show { opacity:1; transform:translate(-50%, 0); transition-duration:200ms; }
   #toast.bad { background:var(--bad); }
@@ -233,7 +232,7 @@
   .sheet-acts { margin-top:4px; }
   #delTimer { margin-left:-12px; padding:0 12px; }
   .summary small { display:block; font-size:0.875rem; font-weight:400; color:var(--mute); margin-top:4px; }
-  body.basic [data-advanced] { display:none !important; }
+  :is(body.basic, .swipe-basic) [data-advanced] { display:none !important; }
   [hidden] { display:none !important; }
   .sub { font-weight:400; color:var(--mute); }
   .controls .ctl { min-width:0; }
@@ -277,9 +276,9 @@
   .bulb { min-width:0; width:100%; aspect-ratio:1; border-radius:50%; border:0; padding:0; background:var(--socket); box-shadow:inset 0 0 0 1px var(--ring-strong); cursor:pointer; outline-offset:2px; }
   .bulb.sel { outline:3px solid var(--ink); outline-offset:1px; }
   /* off Control the strip is a slim, read-only preview */
-  body:not([data-view=control]) .strip { grid-template-columns:repeat(var(--n), minmax(0, 1fr)); gap:0; height:10px; border-radius:99px; overflow:hidden; }
-  body:not([data-view=control]) .bulb { aspect-ratio:auto; height:100%; border-radius:0; box-shadow:none; }
-  body:not([data-view=control]) #liveCard .sub { display:none; }
+  :is(body:not([data-view=control]), .swipe-compact) .strip { grid-template-columns:repeat(var(--n), minmax(0, 1fr)); gap:0; height:10px; border-radius:99px; overflow:hidden; }
+  :is(body:not([data-view=control]), .swipe-compact) .bulb { aspect-ratio:auto; height:100%; border-radius:0; box-shadow:none; }
+  :is(body:not([data-view=control]), .swipe-compact) #liveCard .sub { display:none; }
   .ask { display:flex; gap:8px; }
   .ask input { flex:1; min-width:0; border:1px solid var(--line); border-radius:var(--r); padding:12px 16px; font:inherit; font-size:max(16px, 1rem); color:var(--ink); background:var(--soft); }
   .ask input:focus { outline:2px solid var(--ink); outline-offset:-1px; background:var(--field); }
@@ -320,9 +319,12 @@
   .setrow:not(:has(> .switch)) { flex-wrap:wrap; }
   .setrow .btn { min-height:36px; padding:.28em 16px; border-radius:var(--r-sm); font-size:0.875rem; }
   .setrow > .field { max-width:100%; width:auto; }
+  #sliderTicks { gap:8px; }
+  #sliderTicks button { padding-inline:10px; white-space:nowrap; }
   .setrow .btn::after { content:""; position:absolute; inset:-4px 0; }  /* 44px hit area */
   .card h2 + :is(.setrow, details) { margin-top:-8px; }
   :is(.setrow, details) + :is(.setrow, details) { border-top:1px solid var(--line); }
+  #versionRow[hidden] + .setrow { margin-top:-8px; border-top:0; }
   summary { display:flex; align-items:center; justify-content:space-between; gap:16px; min-height:56px; padding:8px 0; list-style:none; cursor:pointer; font-size:1rem; }
   summary::-webkit-details-marker { display:none; }
   summary::after { content:""; flex:none; width:7px; height:7px; margin-right:6px; border:solid var(--mute); border-width:0 1.8px 1.8px 0; rotate:45deg; translate:0 -2px; transition:rotate 200ms var(--ease-out), translate 200ms var(--ease-out); }
@@ -637,13 +639,19 @@
   #pageStack { display:contents; }
   @media (max-width:560px), (max-width:999px) and (max-height:560px) {
     main { touch-action:pan-y pinch-zoom; }
+    #versionRow { display:none; }
+    #versionRow + .setrow { margin-top:-8px; border-top:0; }
   }
   @media (max-width:999px) {
     #pageStack { display:flow-root; position:relative; }
+    html:has(#pageStack.swiping) { overflow-anchor:none; }
     main:has(#pageStack.swiping) { overflow-x:clip; }
     #pageStack > [data-page]:not([hidden]) { display:flow-root; }
     #pageStack.swiping > [data-page] { animation-duration:0s; will-change:transform; }
-    #pageStack.swiping > .swipe-staged { display:flow-root !important; position:absolute; inset-inline:0; overflow:clip; background:var(--bg); pointer-events:none; }
+    #pageStack.swiping > .swipe-staged { display:flow-root !important; position:absolute; inset-inline:0; z-index:7; overflow:clip; pointer-events:none; }
+    .swipe-chrome { position:absolute; z-index:6; background:var(--bg); overflow:clip; pointer-events:none; }
+    .swipe-chrome.swipe-copy { z-index:8; background:none; }
+    main:has(#pageStack.swiping) #paintFold { transition:none; }
     #pages.swiping button { transition:none; }
   }
   @media (hover:hover) and (pointer:fine) {
@@ -1046,35 +1054,35 @@
   <section data-page="settings" hidden>
   <div class="card">
     <h2>Lights</h2>
-    <div class="setrow"><span>Add, rename or remove</span><button class="btn" onclick="addLights()">Manage lights</button></div>
-    <div class="setrow"><span>Not responding?</span><button class="btn" onclick="reconnect(this)">Reconnect</button></div>
+    <div class="setrow"><span>Add, rename or remove lights</span><button class="btn" onclick="addLights()">Manage lights</button></div>
+    <div class="setrow"><span>Lights offline?</span><button class="btn" onclick="reconnect(this)">Reconnect</button></div>
     <details id="selfOn"><summary>Lights turn on by themselves?</summary>
-      <p class="hint">Timers saved in the Govee Home app run on the light itself, even when this app is closed. In Govee Home, open each light and delete its timers. Set your schedule here instead.</p>
+      <p class="hint">Delete old timers in Govee Home.</p>
       <ul class="list" id="outsideEvents"></ul>
     </details>
   </div>
   <div class="card">
     <h2>Location</h2>
-    <div class="setrow"><span id="sunText">Not set. Sunset timers need it.</span><button class="btn" id="geoBtn" onclick="useMyLocation()" hidden>Use my location</button></div>
-    <details id="locBox"><summary>Type it in</summary>
+    <div class="setrow"><span id="sunText">Set for sunset timers</span><button class="btn" id="geoBtn" onclick="useMyLocation()" hidden>Use my location</button></div>
+    <details id="locBox"><summary>Enter coordinates</summary>
       <form class="ask" id="locForm">
         <input id="loc" placeholder="37.77, -122.42" autocomplete="off" aria-label="Latitude, longitude" aria-describedby="locHint">
         <button class="btn dark">Save</button>
       </form>
-      <p class="hint" id="locHint">In a map app, press and hold your home, then copy the two numbers.</p>
+      <p class="hint" id="locHint">Copy coordinates from your map app.</p>
     </details>
   </div>
   <div class="card">
     <h2>Ask Claude</h2>
-    <div class="setrow"><label for="askUse"><span id="askState">Make looks and timers by typing</span></label><input type="checkbox" class="switch" role="switch" id="askUse" onchange="useAsk(this.checked)" hidden></div>
-    <p class="hint" id="askGet" style="margin:0 0 4px" hidden>Needs <a href="https://docs.anthropic.com/en/docs/claude-code" target="_blank" rel="noopener">Claude Code</a> on this computer.</p>
+    <div class="setrow"><label for="askUse"><span id="askState">Make looks and timers</span></label><input type="checkbox" class="switch" role="switch" id="askUse" onchange="useAsk(this.checked)" hidden></div>
+    <p class="hint" id="askGet" style="margin:0 0 4px" hidden>Install <a href="https://docs.anthropic.com/en/docs/claude-code" target="_blank" rel="noopener">Claude Code</a> on the host.</p>
   </div>
   <div class="card" id="account">
     <h2>Govee account <span class="sub">(optional)</span></h2>
     <form id="goveeForm">
       <label class="small" for="goveeKey">API key</label>
       <input class="field" id="goveeKey" type="password" autocomplete="off" spellcheck="false" maxlength="256" placeholder="Paste API key" aria-describedby="keyHint">
-      <p class="hint" id="keyHint">In Govee Home: Profile → Settings → Apply for API key. Read-only, kept on this computer.</p>
+      <p class="hint" id="keyHint">Govee Home → Profile → Settings → Apply for API key</p>
       <div class="row"><button class="btn dark" id="connectGovee">Connect Govee account</button>
       <button type="button" class="btn quiet" id="disconnectGovee" onclick="disconnectAccount()" hidden>Disconnect</button></div>
     </form>
@@ -1082,13 +1090,15 @@
   </div>
   <div class="card">
     <h2>App</h2>
-    <div class="setrow"><span>Version<small id="appVersion"></small></span><button class="btn" id="checkUpdate" onclick="checkUpdates()">Check for updates</button></div>
-    <div class="setrow"><label for="phoneAnywhere"><span>Phone access from anywhere<small id="phoneAccessHint">Keep the link private and this computer awake.</small></span></label><input type="checkbox" class="switch" role="switch" id="phoneAnywhere" onchange="changePhoneAccess({enabled:this.checked})"></div>
-    <div class="setrow" id="phoneSettingsRow"><span>Phone link</span><button class="btn" id="phoneSettings" onclick="showQR()">Open on phone</button></div>
-    <div class="setrow"><label for="tryUntested"><span>Try untested models<small>Per-bulb effects on lights nobody has confirmed yet</small></span></label><input type="checkbox" class="switch" role="switch" id="tryUntested" onchange="setFlag('untested', this.checked)"></div>
-    <div class="setrow"><label for="extraDim"><span>Extra dim<small>Brightness goes below 1% with darker colors. White and Govee scenes stop at 1%.</small></span></label><input type="checkbox" class="switch" role="switch" id="extraDim" onchange="setFlag('extra_dim', this.checked)"></div>
-    <div class="setrow"><label for="pingOn"><span>Share anonymous usage<small>One ping a day. Nothing about you or your lights.</small></span></label><input type="checkbox" class="switch" role="switch" id="pingOn" onchange="setFlag('ping', this.checked)"></div>
+    <div class="setrow" id="versionRow"><span>Version<small id="appVersion"></small></span><button class="btn" id="checkUpdate" onclick="checkUpdates()">Check for updates</button></div>
+    <div class="setrow"><label for="phoneAnywhere"><span>Phone access from anywhere<small id="phoneAccessHint"></small></span></label><input type="checkbox" class="switch" role="switch" id="phoneAnywhere" onchange="changePhoneAccess({enabled:this.checked})"></div>
+    <div class="setrow" id="phoneSettingsRow"><span>Phone link</span><button class="btn" id="phoneSettings" onclick="showQR()">View link</button></div>
+    <div class="setrow"><label for="tryUntested"><span>Try untested models<small>Per-bulb effects on untested lights</small></span></label><input type="checkbox" class="switch" role="switch" id="tryUntested" onchange="setFlag('untested', this.checked)"></div>
+    <div class="setrow"><label for="extraDim"><span>Extra dim<small>White and Govee scenes stop at 1%.</small></span></label><input type="checkbox" class="switch" role="switch" id="extraDim" onchange="setFlag('extra_dim', this.checked)"></div>
+    <div class="setrow"><label for="pingOn"><span>Share anonymous usage<small>Shares the app version once a day</small></span></label><input type="checkbox" class="switch" role="switch" id="pingOn" onchange="setFlag('ping', this.checked)"></div>
     <label class="setrow" for="themePick"><span>Appearance</span><select class="field" id="themePick" onchange="setTheme(this.value)"><option value="system">Match system</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+    <div class="setrow" id="hapticsRow" hidden><label for="hapticsOn">Haptics</label><input type="checkbox" class="switch" role="switch" id="hapticsOn" checked></div>
+    <div class="setrow" id="sliderTicks" hidden><span id="sliderTicksLabel">Slider ticks</span><div class="seg" role="group" aria-labelledby="sliderTicksLabel"><button type="button" data-ticks="steps">Steps</button><button type="button" data-ticks="percent">Every 1%</button></div></div>
   </div>
   </section>
   </div>
@@ -1165,6 +1175,8 @@
 let govee = {connected:false, devices:[]}, sceneRead = 0;
 let N = 0, light = '', state = null, sel = new Set(), last = null, clips = [];
 const $ = id => document.getElementById(id);
+const kept = k => { try { return localStorage[k]; } catch (_) {} };
+const keep = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage[k] = v; } catch (_) {} };
 const visibleCanvases = new WeakSet();
 const watchCanvas = new IntersectionObserver(entries => {
   for (const {target, isIntersecting} of entries) {
@@ -1196,7 +1208,12 @@ document.addEventListener('touchstart', () => {}, {passive: true});  // iOS Safa
 // on a <label> tied to an <input type=checkbox switch> (port of tijnjh/ios-haptics, MIT), so on iPhone only taps on tapHaptic() targets buzz.
 const IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const coarse = matchMedia('(pointer: coarse)');
-function buzz(pattern = 8) { if (!IOS && coarse.matches) try { navigator.vibrate?.(pattern); } catch (_) {} }
+const touchHaptics = matchMedia('(any-pointer: coarse)');
+const hapticsOn = $('hapticsOn');
+let percentTicks = kept('sliderTicks') === 'percent';
+hapticsOn.checked = kept('haptics') !== 'off';
+const hapticsEnabled = () => (IOS || touchHaptics.matches) && hapticsOn.checked;
+function buzz(pattern = 8) { if (!IOS && hapticsEnabled()) try { navigator.vibrate?.(pattern); } catch (_) {} }
 function tapHaptic(el) {
   const checkbox = el.matches('input[type=checkbox]');
   if (!IOS) {
@@ -1205,12 +1222,40 @@ function tapHaptic(el) {
     });
     return;
   }
+  el.dataset.tapHaptic = '';
+  if (hapticsEnabled()) addHapticLabel(el);
+}
+function addHapticLabel(el) {
+  const checkbox = el.matches('input[type=checkbox]');
   const target = checkbox ? el.parentElement : el;
   target.classList.add('has-haptic');
   const l = document.createElement('label'); l.className = 'haptic'; l.htmlFor = 'hapticSwitch'; l.setAttribute('aria-hidden', 'true');
   if (checkbox) l.onclick = () => el.click();
   target.append(l);
 }
+function syncHaptics() {
+  $('hapticsRow').hidden = $('sliderTicks').hidden = !(IOS || touchHaptics.matches);
+  $('sliderTicks').querySelectorAll('button').forEach(b => {
+    const on = (b.dataset.ticks === 'percent') === percentTicks;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', on);
+    b.disabled = !hapticsOn.checked;
+  });
+}
+hapticsOn.onchange = () => {
+  keep('haptics', hapticsOn.checked ? null : 'off');
+  if (hapticsEnabled()) document.querySelectorAll('[data-tap-haptic]').forEach(addHapticLabel);
+  else document.querySelectorAll('label.haptic').forEach(label => label.remove());
+  syncHaptics();
+};
+$('sliderTicks').onclick = e => {
+  if (!e.target.dataset.ticks) return;
+  percentTicks = e.target.dataset.ticks === 'percent';
+  keep('sliderTicks', percentTicks ? 'percent' : null);
+  syncHaptics();
+};
+touchHaptics.addEventListener('change', syncHaptics);
+syncHaptics();
 $('hapticSwitch').addEventListener('click', e => e.stopPropagation());  // the label's forwarded click must not reach page handlers twice
 // Popups: WebKit drops a dialog's exit transition, so close() first slides or fades it out (.out), then really closes. Reopening mid-way cancels it.
 for (const d of document.querySelectorAll('#timerSheet, #askSheet, #updateSheet, #modelSheet, #qrBox, #homeSheet')) {
@@ -1520,14 +1565,14 @@ function smooth(box, sel, render, mark = true) {
   const h1 = box.offsetHeight;
   if (!calm && h0 !== h1) box.animate([{height: h0 + 'px'}, {height: h1 + 'px'}], {duration: 450, easing: ease});
 }
-function ring(els) {
+function ring(els, scroll = true) {
   els.forEach(e => { e.classList.remove('fresh'); void e.offsetWidth; e.classList.add('fresh'); setTimeout(() => e.classList.remove('fresh'), 2700); });
-  els[0]?.scrollIntoView({block: 'nearest', behavior: stillMotion.matches ? 'auto' : 'smooth'});
+  if (scroll) els[0]?.scrollIntoView({block: 'nearest', behavior: stillMotion.matches ? 'auto' : 'smooth'});
 }
-function ringPending() {  // new themes or timers Claude made while the user was on another page
+function ringPending(scroll = true) {  // new themes or timers Claude made while the user was on another page
   for (const [box, sel] of [[$('mythemes'), '.wrap'], [$('timers'), '.timer']]) {
     if (!box.pending?.length || !box.offsetParent) continue;
-    ring([...box.querySelectorAll(sel)].filter(e => box.pending.includes(e.dataset.key))); box.pending = [];
+    ring([...box.querySelectorAll(sel)].filter(e => box.pending.includes(e.dataset.key)), scroll); box.pending = [];
   }
 }
 async function loadThemes() {
@@ -1720,7 +1765,7 @@ function drawTimers() {
   const full = keys.some(k => (sched[k] || {timers: []}).timers.length >= 10);
   $('addTimer').disabled = full || !ids().length; $('timerCap').hidden = !full;
 }
-let schedKey = '', scheduleEpoch = 0;
+let schedKey = '', scheduleEpoch = 0, scheduleReadFor;
 const scheduleWrites = [];
 const scheduleUse = k => scheduleWrites.findLast(w => w.keys.includes(k))?.use ?? sched[k]?.use;
 function drawScheduleUse() {
@@ -1731,13 +1776,14 @@ function drawScheduleUse() {
   $('schedFor').textContent = 'for ' + where();
 }
 async function loadSchedule() {
-  const epoch = scheduleEpoch;
+  const epoch = scheduleEpoch, target = light;
   try {
     const d = await (await fetch('/api/schedule')).json();
-    if (epoch !== scheduleEpoch) return;
+    if (epoch !== scheduleEpoch || target !== light) return;
+    scheduleReadFor = target;
     const key = JSON.stringify([light, d]); if (key === schedKey) return; schedKey = key;  // unchanged: keep the rows and focus
     drawOutside(d.outside || {}); sched = d; sunsetToday = d.sunset;
-    $('sunText').textContent = d.location ? (d.sunset ? `Sunset at ${fmt(d.sunset)}` : 'No sunset here today') : 'Not set. Sunset timers need it.';
+    $('sunText').textContent = d.location ? (d.sunset ? `Sunset at ${fmt(d.sunset)}` : 'No sunset here today') : 'Set for sunset timers';
     drawScheduleUse();
     drawTimers();
   } catch (e) {}
@@ -2043,6 +2089,24 @@ function slid(r) {
   const p = (r.value - r.min) / (r.max - r.min); r.style.setProperty('--p', p); r.parentElement.style.setProperty('--p', p); $(r.id + 'Val').textContent = t; r.setAttribute('aria-valuetext', t);
 }
 const rangeStarts = new WeakSet();
+let lastSliderTick = -Infinity;
+function sliderTick(r, before) {
+  const value = +r.value, min = +r.min, max = +r.max;
+  const end = value === min || value === max;
+  const notch = r.id === 'bright' && min < 0 && (before < 0) !== (value < 0);
+  let step = false;
+  if (['bright', 'speed', 'optSpeed', 'amount'].includes(r.id)) {
+    const percent = n => r.id === 'bright' ? Math.max(0, n) : r.id === 'amount' ? Math.round(n * 100) : (n - min) / (max - min) * 100;
+    const size = percentTicks ? 1 : 10;
+    const bucket = value > before ? Math.floor : Math.ceil;
+    step = bucket(percent(before) / size) !== bucket(percent(value) / size);
+  }
+  if (!end && !notch && !step) return;
+  const now = performance.now();
+  if (now - lastSliderTick < (percentTicks ? 25 : 40)) return;
+  lastSliderTick = now;
+  buzz(end ? 10 : notch ? 8 : 5);
+}
 function wireRange(r) {
   const row = r.parentElement; let start, timer, moved, target, x0, y0, aimed;
   const to = e => {
@@ -2052,7 +2116,7 @@ function wireRange(r) {
     r.value = +r.min + Math.min(1, Math.max(0, (e.clientX - b.left - t / 2) / (b.width - t))) * (r.max - r.min);
     if (before !== r.value) {
       moved = true; r.dispatchEvent(new Event('input'));
-      if (r.value === r.min || r.value === r.max) buzz(6);  // a tick at either end
+      if (e.pointerType === 'touch') sliderTick(r, +before);
     }
   };
   const end = keep => {  // keep = finger lifted; otherwise the page took the touch to scroll, so put the value back
@@ -2346,16 +2410,27 @@ function pickTab(k) {
   const switched = changed && !!light;
   if (changed) controlEpoch++;
   $('colorPicker').hidePopover(); light = k;
-  if ((compactControls.matches || page === 'scenes') && scenesFor !== light) loadOnlightScenes();
+  if ((compactControls.matches || page === 'scenes') && scenesFor !== light) preparePage('scenes', loadOnlightScenes());
   sel.clear(); last = null;
-  if ((page === 'themes' || compactControls.matches && govee.connected) && importedFor !== light) loadGoveeScenes();
-  fxKey = ''; loadSchedule();
+  if ((page === 'themes' || compactControls.matches && govee.connected) && importedFor !== light) preparePage('themes', loadGoveeScenes());
+  fxKey = ''; preparePage('schedule', loadSchedule());
   try { localStorage.light = k; } catch (_) {}
   markTabs(); showTab(); shownColors = ''; syncControls(); draw();
   if (switched) refresh(true);
 }
 let page = 'control', onlightRead = 0, scenesFor = '', importedFor = '';
-function showPage(p) {
+const pageReads = new Map();
+function preparePage(p, pending) {
+  pageReads.set(p, pending);
+  pending.finally(() => { if (pageReads.get(p) === pending) pageReads.delete(p); });
+}
+function readyToStage(p) {
+  if (p === 'themes' && (!bootSeen.has('themes') || !bootSeen.has('looks') || pageReads.has('account'))) return false;
+  if (p === 'control' && !bootSeen.has('looks')) return false;
+  if (p === 'settings' && pageReads.has('account')) return false;
+  return !pageReads.has(p === 'settings' ? 'schedule' : p);
+}
+function showPage(p, swiped = false) {
   page = document.body.dataset.view = p; $('strip').inert = p !== 'control';
   if (state) updatePicker();
   if (p !== 'control' && sel.size) { sel.clear(); draw(); }
@@ -2363,10 +2438,15 @@ function showPage(p) {
   document.querySelectorAll('[data-page]').forEach(x => x.hidden = x.dataset.page !== p);
   document.querySelectorAll('#pages button').forEach(b => { const on = b.dataset.p === p; b.classList.toggle('on', on); on ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'); });
   try { localStorage.page = p; } catch (_) {}
-  if (p === 'schedule' || p === 'settings') loadSchedule();
-  if (p === 'themes' && govee.connected && light && importedFor !== light) loadGoveeScenes();
-  if (p === 'scenes' && light && scenesFor !== light) loadOnlightScenes();
-  requestAnimationFrame(ringPending);
+  if (!swiped) {
+    if (p === 'schedule' || p === 'settings') {
+      const reading = loadSchedule();
+      if (scheduleReadFor !== light) preparePage('schedule', reading);
+    }
+    if (p === 'themes' && govee.connected && light && importedFor !== light) preparePage('themes', loadGoveeScenes());
+    if (p === 'scenes' && light && scenesFor !== light) preparePage('scenes', loadOnlightScenes());
+  }
+  requestAnimationFrame(() => ringPending(!swiped));
 }
 $('pages').onclick = e => { const b = e.target.closest('button'); if (b?.dataset.p === page) window.scrollTo({top:0, behavior:stillMotion.matches ? 'instant' : 'smooth'}); else if (b) showPage(b.dataset.p); };
 // The root still owns vertical scrolling. Only a locked horizontal touch takes over.
@@ -2375,12 +2455,15 @@ $('pages').onclick = e => { const b = e.target.closest('button'); if (b?.dataset
   const stack = $('pageStack'), nav = $('pages'), tabs = [...nav.querySelectorAll('[data-p]')];
   const panes = tabs.map(b => stack.querySelector(`[data-page="${b.dataset.p}"]`));
   const textField = 'input:not([type]), input:is([type=text], [type=search], [type=password], [type=email], [type=number], [type=tel], [type=url]), textarea, [contenteditable]:not([contenteditable=false])';
-  let touch, slide, frame = 0, skipClick = 0;
+  const main = stack.closest('main'), header = main.querySelector('header'), foot = main.querySelector('.foot');
+  const live = $('liveCard'), askDock = $('askCard'), picker = $('tabRow');
+  let touch, slide, frame = 0, skipClick = 0, chromeStyles;
   function reset() {
     cancelAnimationFrame(frame); frame = 0; clearTouch();
     if (!slide) return;
-    slide.source.style.transform = $('liveCard').style.transform = '';
-    for (const {pane} of slide.neighbors?.values() || []) {
+    slide.source.style.transform = live.style.transform = askDock.style.transform = '';
+    for (const {pane, chrome, backdrop} of slide.neighbors?.values() || []) {
+      chrome.remove(); backdrop.remove();
       pane.classList.remove('swipe-staged', 'swipe-incoming');
       pane.inert = false;
       pane.style.top = pane.style.maxHeight = pane.style.transform = '';
@@ -2390,25 +2473,74 @@ $('pages').onclick = e => { const b = e.target.closest('button'); if (b?.dataset
     slide = null;
   }
   function stageNeighbors() {
-    const {width, index} = slide;
-    const stackTop = stack.getBoundingClientRect().top;
-    const row = $('tabRow'), wasHidden = row.hidden;
+    const {width, index, source} = slide;
+    const stackBox = stack.getBoundingClientRect(), originalScroll = scrollY, height = innerHeight;
+    const headerMode = header.getAttribute('data-scroll'), wasHidden = picker.hidden;
+    const tabScroll = $('tabs').scrollLeft, paintOpen = $('paintFold').classList.contains('on');
+    const body = document.body, minHeight = body.style.minHeight;
+    // Keep the root scrollable while measuring a shorter destination in normal flow.
+    body.style.minHeight = document.scrollingElement.scrollHeight + 'px';
+    if (!chromeStyles) {
+      chromeStyles = new CSSStyleSheet();
+      chromeStyles.replaceSync(document.querySelector('head > style').textContent +
+        '\n* { transition:none !important; animation:none !important; }');
+    }
     slide.neighbors = new Map();
     for (const direction of [-1, 1]) {
       const pane = panes[index + direction];
       if (!pane) continue;
       const next = pane.dataset.page;
-      // Measure the destination with its shared Live card and picker, once per gesture.
-      document.body.dataset.view = next;
-      row.hidden = next === 'settings' || $('tabs').children.length < 2;
-      const nextTop = stack.getBoundingClientRect().top;
-      row.hidden = wasHidden; document.body.dataset.view = page;
-      const top = Math.max(0, nextTop);
-      pane.style.top = top - stackTop + 'px';
-      pane.style.maxHeight = Math.max(0, innerHeight - top) + 'px';
+      body.dataset.view = next;
+      source.style.position = 'absolute'; pane.hidden = false;
+      picker.hidden = next === 'settings' || $('tabs').children.length < 2;
+      if (wasHidden && !picker.hidden) showTab();
+      $('paintFold').classList.toggle('on', next === 'control' && paintOpen);
+      const measuredScroll = scrollY, nextTop = pane.getBoundingClientRect().top;
+      const maxScroll = main.getBoundingClientRect().bottom + measuredScroll - height;
+      const scroll = Math.max(0, Math.floor(Math.min(originalScroll, nextTop + measuredScroll, maxScroll)));
+      if (!scroll) delete header.dataset.scroll;
+      const shift = measuredScroll - scroll, top = nextTop + shift;
+      // The copies use the app styles without sharing IDs or hit targets with the real controls.
+      const chrome = document.createElement('div');
+      chrome.className = 'swipe-chrome'; chrome.inert = true; chrome.setAttribute('aria-hidden', 'true');
+      Object.assign(chrome.style, {top:-stackBox.top + 'px', left:-stackBox.left + 'px', width:width + 'px', height:height + 'px'});
+      const backdrop = chrome.cloneNode();
+      chrome.classList.add('swipe-copy');
+      const shadow = chrome.attachShadow({mode:'open'});
+      shadow.adoptedStyleSheets = [chromeStyles];
+      const layout = document.createElement('div');
+      layout.id = 'app';
+      layout.dataset.theme = document.documentElement.dataset.theme;
+      layout.classList.toggle('swipe-compact', next !== 'control');
+      layout.classList.toggle('swipe-basic', body.classList.contains('basic'));
+      shadow.append(layout);
+      for (const el of [header, $('noLights'), live, foot, askDock]) {
+        const rect = el.getBoundingClientRect();
+        const y = el === askDock ? rect.top : el === header && header.dataset.scroll ?
+          (header.dataset.scroll === 'pinned' ? 0 : -rect.height) : rect.top + shift;
+        if (!rect.height || y + rect.height <= 0 || y >= height) continue;
+        const copy = el.cloneNode(true);
+        if (el === askDock && ASKS[next]) copy.querySelector('#askText').placeholder = ASKS[next];
+        if (el === header) copy.style.zIndex = '2';
+        Object.assign(copy.style, {position:'absolute', inset:'auto', top:y + 'px', left:rect.left + 'px', width:rect.width + 'px', height:rect.height + 'px', margin:'0', transform:'none'});
+        layout.append(copy);
+      }
+      const pickerScroll = $('tabs').scrollLeft;
+      body.dataset.view = page;
+      picker.hidden = wasHidden; source.style.position = ''; pane.hidden = true;
+      $('tabs').scrollLeft = tabScroll;
+      $('paintFold').classList.toggle('on', paintOpen);
+      if (headerMode !== null) header.dataset.scroll = headerMode;
+      if (scrollY !== originalScroll) scrollTo({top:originalScroll, behavior:'instant'});
+      pane.style.top = top - stackBox.top + 'px';
+      pane.style.maxHeight = Math.max(0, height - top) + 'px';
       pane.style.transform = `translate3d(${direction * width}px, 0, 0)`;
       pane.inert = true; pane.classList.add('swipe-staged');
-      slide.neighbors.set(direction, {pane, scroll: nextTop < 0 ? Math.max(0, scrollY + nextTop) : null});
+      backdrop.style.transform = chrome.style.transform = pane.style.transform;
+      stack.append(backdrop, chrome);
+      const ghostTabs = shadow.getElementById('tabs');
+      if (ghostTabs) ghostTabs.scrollLeft = pickerScroll;
+      slide.neighbors.set(direction, {pane, chrome, backdrop, scroll, pickerScroll});
       // IntersectionObserver reports after the first visible frame. Seed the whole
       // viewport's worth of tiles so crossing another column doesn't reveal blanks.
       const f = Math.floor(performance.now() * .012);
@@ -2430,9 +2562,9 @@ $('pages').onclick = e => { const b = e.target.closest('button'); if (b?.dataset
     slide.offset = offset;
     const x = target ? offset : offset * .22 / (1 + Math.abs(offset) / width);
     source.style.transform = `translate3d(${x}px, 0, 0)`;
-    const liveChanges = page === 'control' || ['control', 'settings'].includes(target?.dataset.page);
-    $('liveCard').style.transform = liveChanges ? source.style.transform : '';
-    for (const [side, {pane}] of neighbors) pane.style.transform = `translate3d(${x + side * width}px, 0, 0)`;
+    live.style.transform = source.style.transform;
+    askDock.style.transform = source.style.transform;
+    for (const [side, {pane, chrome, backdrop}] of neighbors) backdrop.style.transform = chrome.style.transform = pane.style.transform = `translate3d(${x + side * width}px, 0, 0)`;
     const progress = target ? Math.min(1, Math.abs(x) / width) * 100 : 0;
     tabs.forEach((b, i) => {
       const ink = i === index ? 100 - progress : i === index + direction ? progress : 0;
@@ -2446,12 +2578,17 @@ $('pages').onclick = e => { const b = e.target.closest('button'); if (b?.dataset
     const rest = () => {
       if (commit) {
         // Keep the incoming pane in the same place when it returns to normal flow.
-        const incoming = slide.incoming;
-        showPage(tabs[index + direction].dataset.p);
+        const prepared = slide.neighbors?.get(direction), incoming = prepared?.pane;
+        showPage(tabs[index + direction].dataset.p, !!prepared);
         if (incoming) incoming.style.animationDuration = '0s';
-        const nextScroll = slide.neighbors?.get(direction)?.scroll;
+        if (prepared) void stack.offsetHeight;  // resolve the destination fold before restoring transitions
         reset();
-        if (nextScroll != null) scrollTo({top:nextScroll, behavior:'instant'});
+        if (prepared) {
+          if (!prepared.scroll) delete header.dataset.scroll;
+          scrollTo({top:prepared.scroll, behavior:'instant'});
+          header.dispatchEvent(new Event('swipe-handoff'));
+          $('tabs').scrollLeft = prepared.pickerScroll;
+        }
         if (incoming) setTimeout(() => { incoming.style.animationDuration = ''; }, 200);
       } else reset();
     };
@@ -2509,6 +2646,7 @@ $('pages').onclick = e => { const b = e.target.closest('button'); if (b?.dataset
       if (!horizontal(dx, dy) || blocked() || canScroll(touch.scrollers, dx)) {
         clearTouch(); release(false); return;
       }
+      if (!stillMotion.matches && !slide && [-1, 1].some(side => !readyToStage(panes[touch.index + side]?.dataset.page))) return;
       touch.locked = true;
       if (themePreview) previewTheme(null);
       if (!slide) {
@@ -2685,18 +2823,18 @@ async function loadGovee() {
     $('disconnectGovee').hidden = !govee.connected; $('goveeGroup').hidden = !govee.connected;
     $('connectGovee').textContent = govee.connected ? 'Refresh Govee' : 'Connect Govee account';
     $('goveeStatus').textContent = govee.connected ? 'Connected.' : '';
-    if (compactControls.matches && govee.connected && light && importedFor !== light) loadGoveeScenes();
+    if (compactControls.matches && govee.connected && light && importedFor !== light) preparePage('themes', loadGoveeScenes());
     if (setupOpen) drawSetup();
   } catch (_) { $('goveeStatus').textContent = OFFLINE; }
 }
-loadGovee();
+preparePage('account', loadGovee());
 $('goveeForm').onsubmit = async e => {
   e.preventDefault(); const key = $('goveeKey').value;
   const button = $('connectGovee'); button.disabled = true;
   $('goveeStatus').textContent = 'Reading Govee device names…';
   const j = await post('/api/govee/refresh', key ? {key} : {});
   button.disabled = false;
-  if (j && j.ok) { $('goveeKey').value = ''; await loadGovee(); $('goveeStatus').textContent = `Read ${j.count === 1 ? '1 Govee device' : j.count + ' Govee devices'}. New lights found on Wi-Fi get their Govee names.`; loadGoveeScenes(); }
+  if (j && j.ok) { $('goveeKey').value = ''; await loadGovee(); $('goveeStatus').textContent = `Read ${j.count} Govee ${j.count === 1 ? 'device' : 'devices'}.`; loadGoveeScenes(); }
   else $('goveeStatus').textContent = j?.error || OFFLINE;
 };
 async function disconnectAccount() {
@@ -2921,7 +3059,7 @@ $('tabs').onkeydown = e => {  // arrow keys move between lights, as in any tab l
   const d = {ArrowRight: 1, ArrowLeft: -1}[e.key], bs = [...$('tabs').children], i = bs.indexOf(e.target); if (!d || i < 0) return;
   const b = bs[(i + d + bs.length) % bs.length]; b.focus(); pickTab(b.dataset.k); e.preventDefault();
 };
-document.querySelectorAll('#power, #pages button, #favBtn, #timerSheet .seg button, #useSched, #timerFade, #timerOnce, [data-page=settings] input.switch').forEach(tapHaptic);
+document.querySelectorAll('#power, #pages button, #favBtn, #timerSheet .seg button, #useSched, #timerFade, #timerOnce, [data-page=settings] input.switch:not(#hapticsOn)').forEach(tapHaptic);
 $('power').onclick = () => { const on = !(cur() && cur().on); set({on}, `${where()} turned ${on ? 'on' : 'off'}`); };
 const whiteSettings = () => ({effect: 'white', kelvin: +$('kelvin').value, on: true});
 const setWhite = options => set(whiteSettings(), `White ${$('kelvin').value}K on ${where()}`, options);
@@ -3136,10 +3274,11 @@ function closeHomeGuide() { $('homeSheet').close(); }
 $('homeSheet').addEventListener('close', () => $('homeArrow').toggleAttribute('hidden', true));
 function syncPhone() {
   const access = state?.phone_access || {}, toggle = $('phoneAnywhere');
+  $('versionRow').hidden = !!access.remote;
   toggle.disabled = phoneChanging || !!access.remote;
   if (!phoneChanging) toggle.checked = !!access.enabled;
-  $('phoneAccessHint').textContent = access.remote ? 'Manage on your home network.' :
-    access.error || 'Keep the link private and this computer awake.';
+  $('phoneAccessHint').textContent = access.remote ? 'Manage on your home Wi-Fi.' :
+    access.error || 'Keep the computer awake and link private.';
   if (!$('qrBox').open) return;
   const url = access.enabled ? access.link : state?.phone || location.origin;
   $('qrIP').hidden = !!access.enabled || !state?.phone_ip || !!url?.includes(state.phone_ip);  // no fallback line that repeats the link
@@ -3231,8 +3370,6 @@ function md(text) {
   return out;
 }
 // the update card: the server finds a release once a day; nothing installs until Update is pressed
-const kept = k => { try { return localStorage[k]; } catch (_) {} };
-const keep = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage[k] = v; } catch (_) {} };
 const versionName = u => u.name || (u.version || '').slice(0, 7);
 const UPD_PARTS = {updIcon: ['available'], updRing: ['downloading', 'installing'], updPct: ['downloading'], updDone: ['done'], updFail: ['error'],
   updVer: ['available', 'done'], updLine: ['error'], updNotesBox: ['available'], updGo: ['available'], updGitHub: ['available'],
@@ -3485,6 +3622,7 @@ if (document.documentElement.dataset.shell) {
     previous = y;
   }
   window.addEventListener('scroll', () => { frame ||= requestAnimationFrame(trackHeader); }, {passive: true});
+  header.addEventListener('swipe-handoff', () => { previous = turn = scrollY; });
   header.addEventListener('focusin', e => {
     if (window.scrollY > 0 && e.target.matches(':focus-visible')) {
       header.dataset.scroll = 'pinned';
