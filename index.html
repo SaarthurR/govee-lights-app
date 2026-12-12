@@ -2793,7 +2793,7 @@ function markLooks() {
   const tiles = [...document.querySelectorAll('[data-tile]')];
   const visible = tiles.filter(b => !b.hidden && !b.closest('.wrap[hidden]'));
   const matches = selected().map(k => {
-    const s = state?.lights[k]; if (!s) return null;
+    const s = state?.lights[k]; if (!s?.on) return null;  // off: nothing is playing, so a tap turns the look on instead of stopping it
     return visible.find(b => b.dataset.tile === s.tile)
       || visible.find(b => b.dataset.look && Object.entries(JSON.parse(b.dataset.look)).every(([f, value]) => same(value, s[f])))
       || visible.find(b => b.dataset.e === s.effect);
@@ -2931,7 +2931,7 @@ function sceneBtn(name) {
 function markOnlightScene() {
   const keys = light === 'all' ? ids() : [light], favs = (state?.fav_scenes || []).filter(n => sceneNames.has(n));
   if (favs.join('\n') !== favKey) { favKey = favs.join('\n'); $('sceneFavs').hidden = !favs.length; $('sceneFavRow').replaceChildren(...favs.map(sceneBtn)); }
-  const playing = keys.length > 0 && keys.every(k => state?.lights[k]?.effect === 'scene' && state.lights[k].scene === state.lights[keys[0]].scene) ? state.lights[keys[0]].scene : '';
+  const playing = keys.length > 0 && keys.every(k => state?.lights[k]?.on && state.lights[k].effect === 'scene' && state.lights[k].scene === state.lights[keys[0]].scene) ? state.lights[keys[0]].scene : '';
   document.querySelectorAll('[data-scene]').forEach(b => markLookTile(b, b.dataset.scene === playing));
   const fav = (state?.fav_scenes || []).includes(playing), fb = $('favBtn');
   fb.hidden = !sceneNames.has(playing);
