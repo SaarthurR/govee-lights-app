@@ -709,7 +709,10 @@
     main:has(#askCard:not([hidden])) { padding-bottom:calc(84px + env(safe-area-inset-bottom)); }
   }
   @media (max-width:560px) {
-    :root { --nav-row:56px; --nav-edge:calc(var(--nav-row) + 1px + env(safe-area-inset-bottom)); }
+    :root { --nav-row:56px; --nav-edge:calc(var(--nav-row) + 1px + env(safe-area-inset-bottom)); --dock-bottom:0px; }
+    /* The Home Screen scroll surface needs to fill the window even on an empty page. */
+    html[data-standalone] { --dock-bottom:calc(100% - 100dvh); }
+    html[data-standalone] main { min-height:100dvh; }
     header { display:grid; grid-template-columns:auto minmax(0, 1fr) auto; gap:8px 4px; }
     header { container-type:inline-size; }
     #addLights { justify-self:end; text-align:right; overflow-wrap:normal; }  /* break between words, never inside "Manage" */
@@ -717,7 +720,7 @@
     .head-right { grid-column:1 / -1; }
     h1 { font-size:1.625rem; margin-right:auto; }
     .head-right { order:1; }
-    #askCard:not(.open) { bottom:calc(11px + var(--nav-edge)); }
+    #askCard:not(.open) { bottom:calc(var(--dock-bottom) + 11px + var(--nav-edge)); }
     body:not([data-view=settings]):has(#app:not([hidden]) #askCard:not([hidden])) main { padding-bottom:calc(80px + var(--nav-edge)); }
     body:not([data-view=settings]):has(#app:not([hidden]) #askCard:not([hidden])) #toast { bottom:calc(72px + var(--nav-edge)); }
     .head-right > .btn { display:none; }
@@ -740,7 +743,7 @@
     @container (max-width:16rem) { #tabs button { flex-basis:calc((100% - 8px) / 2) !important; } }
     @container (max-width:10.5rem) { #tabs button { flex-basis:100% !important; } }
     .lrow .lhead .field.bulbs { min-height:44px; }
-    .pages { position:fixed; left:0; right:0; bottom:0; z-index:10; flex-wrap:nowrap; container-type:inline-size; gap:0; margin:0; padding:0 max(8px, env(safe-area-inset-right)) env(safe-area-inset-bottom) max(8px, env(safe-area-inset-left)); border:0; border-top:1px solid var(--line); background:var(--card); }
+    .pages { position:fixed; left:0; right:0; bottom:var(--dock-bottom); z-index:10; flex-wrap:nowrap; container-type:inline-size; gap:0; margin:0; padding:0 max(8px, env(safe-area-inset-right)) env(safe-area-inset-bottom) max(8px, env(safe-area-inset-left)); border:0; border-top:1px solid var(--line); background:var(--card); }
     .pages button { flex:1 1 0; min-width:0; flex-direction:column; justify-content:center; gap:3px; height:var(--nav-row); padding:6px 4px 4px; font-size:0.6875rem; }
     .pages button.on::after { display:none; }
     .pages span { max-width:100%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
