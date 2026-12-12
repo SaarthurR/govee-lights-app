@@ -2435,7 +2435,10 @@ function showPage(p, swiped = false) {
   if (state) updatePicker();
   if (p !== 'control' && sel.size) { sel.clear(); draw(); }
   drawChips(p);
-  document.querySelectorAll('[data-page]').forEach(x => x.hidden = x.dataset.page !== p);
+  document.querySelectorAll('[data-page]').forEach(x => {
+    x.hidden = x.dataset.page !== p;
+    x.style.marginTop = '';
+  });
   document.querySelectorAll('#pages button').forEach(b => { const on = b.dataset.p === p; b.classList.toggle('on', on); on ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'); });
   try { localStorage.page = p; } catch (_) {}
   if (!swiped) {
@@ -2497,9 +2500,12 @@ $('pages').onclick = e => { const b = e.target.closest('button'); if (b?.dataset
       $('paintFold').classList.toggle('on', next === 'control' && paintOpen);
       const measuredScroll = scrollY, nextTop = pane.getBoundingClientRect().top;
       const maxScroll = main.getBoundingClientRect().bottom + measuredScroll - height;
-      const scroll = Math.max(0, Math.floor(Math.min(originalScroll, nextTop + measuredScroll, maxScroll)));
+      const anchor = nextTop + measuredScroll;
+      const scroll = Math.max(0, Math.floor(Math.min(originalScroll, anchor, maxScroll)));
+      // Root scrolling uses whole pixels. Keep the fractional part in the page layout when it lands at the top.
+      const inset = anchor <= originalScroll && anchor <= maxScroll ? anchor - scroll : 0;
       if (!scroll) delete header.dataset.scroll;
-      const shift = measuredScroll - scroll, top = nextTop + shift;
+      const shift = measuredScroll - scroll, top = nextTop + shift - inset;
       // The copies use the app styles without sharing IDs or hit targets with the real controls.
       const chrome = document.createElement('div');
       chrome.className = 'swipe-chrome'; chrome.inert = true; chrome.setAttribute('aria-hidden', 'true');
@@ -2517,7 +2523,7 @@ $('pages').onclick = e => { const b = e.target.closest('button'); if (b?.dataset
       for (const el of [header, $('noLights'), live, foot, askDock]) {
         const rect = el.getBoundingClientRect();
         const y = el === askDock ? rect.top : el === header && header.dataset.scroll ?
-          (header.dataset.scroll === 'pinned' ? 0 : -rect.height) : rect.top + shift;
+          (header.dataset.scroll === 'pinned' ? 0 : -rect.height) : rect.top + shift - (el === foot ? inset : 0);
         if (!rect.height || y + rect.height <= 0 || y >= height) continue;
         const copy = el.cloneNode(true);
         if (el === askDock && ASKS[next]) copy.querySelector('#askText').placeholder = ASKS[next];
@@ -2540,7 +2546,7 @@ $('pages').onclick = e => { const b = e.target.closest('button'); if (b?.dataset
       stack.append(backdrop, chrome);
       const ghostTabs = shadow.getElementById('tabs');
       if (ghostTabs) ghostTabs.scrollLeft = pickerScroll;
-      slide.neighbors.set(direction, {pane, chrome, backdrop, scroll, pickerScroll});
+      slide.neighbors.set(direction, {pane, chrome, backdrop, scroll, inset, pickerScroll});
       // IntersectionObserver reports after the first visible frame. Seed the whole
       // viewport's worth of tiles so crossing another column doesn't reveal blanks.
       const f = Math.floor(performance.now() * .012);
@@ -2584,6 +2590,7 @@ $('pages').onclick = e => { const b = e.target.closest('button'); if (b?.dataset
         if (prepared) void stack.offsetHeight;  // resolve the destination fold before restoring transitions
         reset();
         if (prepared) {
+          if (prepared.inset) incoming.style.marginTop = -prepared.inset + 'px';
           if (!prepared.scroll) delete header.dataset.scroll;
           scrollTo({top:prepared.scroll, behavior:'instant'});
           header.dispatchEvent(new Event('swipe-handoff'));
