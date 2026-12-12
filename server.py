@@ -113,7 +113,7 @@ PRESETS = [
     ("Candy cane", {"effect": "chase", "colors": [[255, 20, 20], SILVER], "speed": 0.6, "amount": 0.3}),
     ("Ocean", {"effect": "smoothwave", "colors": [[20, 80, 255], [0, 200, 200]], "speed": 0.6, "amount": 0.5}),
     ("Rainbow", {"effect": "rainbow", "colors": [SILVER], "speed": 1, "amount": 0.5}),
-    ("Rainbow march", {"effect": "march", "colors": [[255, 0, 0], [255, 120, 0], [255, 220, 0], [0, 200, 0], [0, 80, 255], [75, 0, 200], [160, 0, 255]], "speed": 1, "amount": 0.5}),
+    ("Rainbow march", {"effect": "march", "colors": [[255, 0, 0], [255, 120, 0], [255, 220, 0], [0, 200, 0], [0, 80, 255], [160, 0, 255]], "speed": 1, "amount": 0.5}),
 ]
 BUILTIN = dict(PRESETS)
 MAX_BODY, MAX_THEMES, MAX_NAME = 65536, 60, 30
@@ -1968,11 +1968,11 @@ def flash(dev, step=0.35):
         flashing.discard(dev)
 
 
-def clip(p, most=240, n=72, fade=18):
-    """Small preview that loops with no jump, rendered by the same code that drives the lights (12 fps, 24 bulbs).
+def clip(p, most=240, n=72, fade=18, bulbs=24):
+    """Small preview that loops with no jump, rendered by the same code that drives the lights (12 fps, 24 bulbs for tiles, the light's own count for the strip).
     A repeating effect gets exactly one repeat (up to 20 s); a random one (fire, twinkle) fades its last 1.5 s into its start."""
     p = dict(DEFAULT, **p)
-    fr = [[[int(v) for v in c] for c in render(p, f / 12, 24)] for f in range(most + 12)]
+    fr = [[[int(v) for v in c] for c in render(p, f / 12, bulbs)] for f in range(most + 12)]
     same = lambda a, b: all(abs(x - y) <= 2 for ca, cb in zip(a, b) for x, y in zip(ca, cb))
     for size in range(1, most + 1):
         if all(same(fr[size + k], fr[k]) for k in range(len(fr) - size)):  # the whole render repeats, not only its start
@@ -2882,7 +2882,10 @@ class H(BaseHTTPRequestHandler):
             if self.path == "/api/govee/scenes":
                 return self.reply(200, imported_scenes(body.get("light")))
             if self.path == "/api/clip":  # one look's preview, e.g. an option card after its speed changes
-                return self.reply(200, {"frames": clip({k: v for k, v in clean(dict(body.get("settings") or {})).items() if k not in ("on", "brightness")})})
+                bulbs = body.get("bulbs", 24)
+                if type(bulbs) is not int or not 1 <= bulbs <= N:
+                    raise ValueError("Invalid bulb count.")
+                return self.reply(200, {"frames": clip({k: v for k, v in clean(dict(body.get("settings") or {})).items() if k not in ("on", "brightness")}, bulbs=bulbs)})
             if self.path == "/api/effect-previews":  # effect clips in the colors the user picked
                 p = clean({k: v for k, v in body.items() if k in ("colors", "speed", "amount")})
                 clips = {e: clip(dict(p, effect=e)) for e in EFFECTS if e not in ("paint", "custom")}

@@ -1457,25 +1457,54 @@ function previewTheme(tile, frames) {
   }
   paintStrip();
 }
+// The strip shows the look at the light's real bulb count: tile clips have 24 bulbs, and stretching them made one bulb light up as 5.
+const stripClips = new Map();
+function stripFrames(tile, frames) {
+  if (!N || !frames?.length || frames[0].length === N) return frames;
+  const look = tile.dataset.look ? JSON.parse(tile.dataset.look) : tile.dataset.e ? {...fxApplied, effect: tile.dataset.e} : null;
+  if (tile.dataset.scene || look?.effect === 'scene') {  // drawn like a playing scene: each color covers 6 bulbs (previewFrame)
+    const pal = frames[0]; return [Array.from({length:N}, (_, i) => pal[Math.floor(i / 6) % pal.length])];
+  }
+  if (!look) return frames;
+  const key = JSON.stringify([look, N]);
+  if (!stripClips.has(key)) stripClips.set(key, fetch('/api/clip', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({settings: look, bulbs: N})})
+    .then(r => r.ok ? r.json() : Promise.reject()).then(r => r.frames).catch(() => { stripClips.delete(key); return frames; }));
+  return stripClips.get(key);
+}
+let warming = false;
+async function warmStripClips() {  // a mouse can hover any tile at once: render them all ahead, one at a time
+  if (warming || !matchMedia('(any-hover:hover)').matches) return;
+  warming = true;
+  for (const c of clips.slice()) {
+    const t = c.cv.closest('.tile');
+    if (t?.isConnected) await stripFrames(t, c.frames);
+  }
+  warming = false;
+}
+async function startPreview(tile, frames) {
+  tile.wantPreview = true;
+  const fitted = await stripFrames(tile, frames);
+  if (tile.wantPreview) previewTheme(tile, fitted);
+}
 function themePreviewGestures(tile, frames) {
   let hold = 0, pointer, x, y, suppressTap = false;
   const stop = () => {
-    clearTimeout(hold); pointer = null; tile.classList.remove('holding');
+    clearTimeout(hold); pointer = null; tile.classList.remove('holding'); tile.wantPreview = false;
     if (themePreview?.tile === tile) previewTheme(null);
   };
   tile.addEventListener('contextmenu', e => { if (coarse.matches && e.pointerType !== 'mouse') e.preventDefault(); });
   tile.addEventListener('pointerenter', e => {
-    if (e.pointerType === 'mouse' && matchMedia('(any-hover:hover)').matches) previewTheme(tile, frames());
+    if (e.pointerType === 'mouse' && matchMedia('(any-hover:hover)').matches) startPreview(tile, frames());
   });
   tile.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse' && themePreview?.tile === tile) stop(); });
   tile.addEventListener('pointerdown', e => {
     suppressTap = false;
     if (!e.isPrimary || e.pointerType !== 'touch') return;
     pointer = e.pointerId; x = e.clientX; y = e.clientY;
-    tile.classList.add('holding');
+    tile.classList.add('holding'); stripFrames(tile, frames());
     hold = setTimeout(() => {
       if (!tile.isConnected || !tile.closest('[data-page]:not([hidden])')) return stop();
-      suppressTap = true; previewTheme(tile, frames()); buzz(6);
+      suppressTap = true; startPreview(tile, frames()); buzz(6);
     }, 400);
   });
   tile.addEventListener('pointermove', e => {
@@ -1545,7 +1574,7 @@ async function loadPreviews() {
       const b = tile($('effects'), NAMES[e] || e, frames, () => set({effect:e, on:true}, `${NAMES[e] || e} on ${where()}`, {tile:id}), blendedEffects.has(e));
       b.dataset.e = e; b.dataset.tile = id;
     });
-    fxKey = ''; syncControls(); drawTimers();
+    fxKey = ''; syncControls(); drawTimers(); setTimeout(warmStripClips, 1500);
   } catch (e) { setTimeout(loadPreviews, 2000); }
 }
 let themesKey = '', savedThemes = {}, selectedThemes = {};
@@ -1965,6 +1994,7 @@ async function adaptEffects() {  // re-render effect previews in the current col
     if (key !== fxKey) return;
     fxApplied = {colors, speed:s.speed, amount:s.amount};
     document.querySelectorAll('#effects .tile').forEach(b => { const c = clips.find(c => c.cv === b.querySelector('canvas')); if (c && clipsBy[b.dataset.e]) c.frames = clipsBy[b.dataset.e]; });
+    warmStripClips();
   } catch (e) { if (key === fxKey) fxKey = ''; }
 }
 async function reconnect(b) {  // takes ~3 s while the server looks for the lights
