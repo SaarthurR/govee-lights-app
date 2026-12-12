@@ -177,7 +177,7 @@
   html.booted #boot { opacity:0; pointer-events:none; }
   html { -webkit-text-size-adjust:100%; text-size-adjust:100%; scrollbar-gutter:stable both-edges; background:var(--bg); }
   @media (pointer:coarse) { html { font:-apple-system-body; } }
-  html[data-standalone] { overscroll-behavior:none; }
+  html[data-standalone] { overscroll-behavior-y:contain; }  /* keep the native edge bounce and contain pull-to-refresh */
   html:not(.booted):has(#boot), html:has(dialog[open]) { overflow:hidden; }
   .upd { display:flex; flex-direction:column; align-items:center; gap:8px; padding:24px; text-align:center; }
   .card.upd h2 { margin:8px 0 0; }
@@ -277,7 +277,7 @@
   .foot small { display:block; margin-top:4px; text-wrap:pretty; }
   .foot .tip { margin-top:10px; font-size:0.9375rem; }
   .foot .tip a { color:var(--ink); font-size:inherit; font-weight:500; }
-  .foot .tip a:hover { color:var(--ink); }
+  @media (hover:hover) and (pointer:fine) { .foot .tip a:hover { color:var(--ink); } }
   .fav { margin:2px 0 0 -8px; }
   .fav[aria-pressed=true] .i { fill:currentColor; }
   .i { width:20px; height:20px; flex:none; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
@@ -398,6 +398,9 @@
   .tile { border:1px solid var(--line); background:var(--card); border-radius:var(--r); padding:8px; text-align:left; font:inherit; color:var(--ink); cursor:pointer; }
   .tile.on { border-color:var(--ink); box-shadow:inset 0 0 0 1px var(--ink); }
   .tile canvas { width:100%; height:26px; display:block; border-radius:6px; background:#141414; margin-bottom:8px; }
+  [data-page=themes] .tile { -webkit-touch-callout:none; -webkit-user-select:none; user-select:none; }
+  .tile.previewing:not(.on) { border-color:var(--line-strong); box-shadow:var(--shadow-sm); }
+  @media (prefers-reduced-motion:no-preference) { .tile.holding { scale:.97; } }
   .tile span { font-size:0.875rem; font-weight:500; }
   .group-title { font-size:0.9375rem; font-weight:600; color:var(--ink); margin:0 0 8px; }
   .group + .group { margin-top:24px; }
@@ -597,6 +600,17 @@
   @keyframes fade { from { opacity:0; } }
   @keyframes pop { from { opacity:0; scale:.95; } }
   [data-page]:not([hidden]) { animation:fade 200ms var(--ease-out) both; }
+  #pageStack { display:contents; }
+  @media (max-width:560px), (max-width:999px) and (max-height:560px) {
+    #pageStack, #liveCard { touch-action:pan-y pinch-zoom; }
+  }
+  @media (max-width:999px) {
+    #pageStack { display:flow-root; position:relative; }
+    main:has(#pageStack.swiping) { overflow-x:clip; }
+    #pageStack.swiping > [data-page] { animation-duration:0s; }
+    #pageStack.swiping > .swipe-incoming { display:block !important; position:absolute; inset-inline:0; background:var(--bg); pointer-events:none; }
+    #pages.swiping button { transition:none; }
+  }
   @media (hover:hover) and (pointer:fine) {
     .btn:not(:disabled):hover, .chip:hover, :is(.tabs, .seg) button:not(.on):hover { border-color:var(--line-strong); }
     .btn.quiet:not(:disabled):hover, .linkbtn:not(:disabled):hover, .days button[aria-pressed=false]:hover { background:var(--hover); border-color:transparent; }
@@ -654,21 +668,29 @@
   }
   /* narrower: Ask Claude is a bar docked at the bottom of every page that opens into a sheet */
   @media (max-width:999px) {
-    #askCard { position:fixed; z-index:12; left:0; right:0; bottom:calc(12px + var(--kb, 0px) + env(safe-area-inset-bottom)); width:min(100% - 24px, 560px); margin:0 auto;
-      display:flex; flex-direction:column; max-height:calc(100dvh - 24px - var(--kb, 0px) - env(safe-area-inset-top) - env(safe-area-inset-bottom)); box-shadow:var(--shadow-pop); }
+    #askCard { position:fixed; z-index:12; left:0; right:0; bottom:calc(12px + env(safe-area-inset-bottom)); width:min(100% - 24px, 560px); margin:0 auto;
+      display:flex; flex-direction:column; max-height:calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); box-shadow:var(--shadow-pop); }
     #askCard > * { flex:none; }
     #askCard .logbox { flex-shrink:1; min-height:0; max-height:none; }
     #askCard.open .composer { order:1; margin-top:16px; }
-    #askCard.open { top:var(--chat-top, 0px); bottom:auto; width:100%; height:var(--chat-height, 100dvh); max-height:none; border:0; border-radius:0; padding:calc(16px + env(safe-area-inset-top)) 16px 16px; background:var(--card); animation:fade 150ms var(--ease-out) both; }
+    #askCard.open { top:var(--chat-top, 0px); bottom:auto; width:100%; height:var(--chat-height, 100dvh); max-height:none; border:0; border-radius:0;
+      padding:calc(16px + env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) calc(16px + var(--chat-safe-bottom, env(safe-area-inset-bottom))) max(16px, env(safe-area-inset-left));
+      background:var(--card); box-shadow:none; overflow:hidden; overscroll-behavior:contain; animation:none; }
+    #askCard.open #chips { flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none; overscroll-behavior-x:contain; }
+    #askCard.open .chip { flex:none; }
+    @media (max-height:460px) { #askCard.open .composer { margin-top:8px; } }
     #askCard.open .logbox { flex:1; }
     #askCard.open .logbox:not(:has(> .log:not([hidden]))) { display:none; }
-    #askCard.open .chat-empty { flex:1; display:grid; place-items:center; text-align:center; padding:24px; }
+    #askCard.open .chat-empty { flex:1; min-height:0; overflow:hidden; display:grid; place-items:center; text-align:center; margin:0; padding-inline:24px; }
     #askCard.open .logbox:has(> .log:not([hidden])) + .chat-empty { display:none; }
     #askCard:not(.open) { padding:0; border:0; background:none; box-shadow:none; }
     #askCard:not(.open) > :not(.composer) { display:none; }
     #askCard:not(.open) .composer { background:var(--card); border-color:var(--line); box-shadow:var(--shadow-pop); }
-    body:has(#app:not([hidden]) #askCard.open:not([hidden])) { overflow:hidden; }
-    body:has(#app:not([hidden]) #askCard.open:not([hidden]))::after { content:""; position:fixed; inset:0; z-index:11; background:var(--card); }
+    /* iOS can expose layout-viewport pixels under its floating keyboard toolbar. */
+    html:has(#app:not([hidden]) #askCard.open:not([hidden])) { overflow:hidden; background:var(--card); }
+    body:has(#app:not([hidden]) #askCard.open:not([hidden])) { background:var(--card); }
+    main:has(#app:not([hidden]) #askCard.open:not([hidden])) { visibility:hidden; }
+    #app:not([hidden]) #askCard.open:not([hidden]), body:has(#askCard.open:not([hidden])) #toast { visibility:visible; }
     body:has(#askCard.open:not([hidden])) #toast { bottom:auto; top:calc(12px + env(safe-area-inset-top)); }
     main:has(#askCard:not([hidden])) { padding-bottom:calc(84px + env(safe-area-inset-bottom)); }
   }
@@ -909,6 +931,7 @@
   </div>
   </div>
 
+  <div id="pageStack">
   <section data-page="control">
   <div class="card" id="colorCard">
     <h2>Colors</h2>
@@ -1027,6 +1050,7 @@
     <label class="setrow" for="themePick"><span>Appearance</span><select class="field" id="themePick" onchange="setTheme(this.value)"><option value="system">Match system</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
   </div>
   </section>
+  </div>
   <footer class="foot"><a id="feedback" href="https://github.com/SaarthurR/govee-lights-app/issues/new?labels=feedback" target="_blank" rel="noopener noreferrer">Report a problem</a><small class="tip">Free and open source. Like it? <a href="https://ko-fi.com/saarthr" target="_blank" rel="noopener noreferrer">☕ Buy me a coffee</a></small></footer>
   </div>
   <dialog id="askSheet" aria-labelledby="sheetTitle"><div class="card">
@@ -1251,7 +1275,43 @@ function tile(box, name, frames, onclick, blend = false) {
   const cv = document.createElement('canvas'); cv.width = 240; cv.height = 26;
   const s = document.createElement('span'); s.textContent = name;
   b.append(cv, s); b.onclick = onclick; box.appendChild(b);
+  if (box.closest('[data-page=themes]')) themePreviewGestures(b, frames);
   clips.push({cv, frames, blend}); watchCanvas.observe(cv); return b;
+}
+function previewTheme(tile, frames) {
+  themePreview?.tile.classList.remove('previewing');
+  themePreview = tile && frames?.length ? {tile, frames} : null;
+  themePreview?.tile.classList.add('previewing');
+  paintStrip();
+}
+function themePreviewGestures(tile, frames) {
+  let hold = 0, pointer, x, y, suppressTap = false;
+  const stop = () => {
+    clearTimeout(hold); pointer = null; tile.classList.remove('holding');
+    if (themePreview?.tile === tile) previewTheme(null);
+  };
+  tile.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse') previewTheme(tile, frames); });
+  tile.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse' && themePreview?.tile === tile) stop(); });
+  tile.addEventListener('pointerdown', e => {
+    suppressTap = false;
+    if (!e.isPrimary || e.pointerType !== 'touch') return;
+    pointer = e.pointerId; x = e.clientX; y = e.clientY;
+    tile.classList.add('holding');
+    hold = setTimeout(() => {
+      if (!tile.isConnected || !tile.closest('[data-page]:not([hidden])')) return stop();
+      suppressTap = true; previewTheme(tile, frames);
+    }, 400);
+  });
+  tile.addEventListener('pointermove', e => {
+    if (pointer === e.pointerId && Math.hypot(e.clientX - x, e.clientY - y) > 8) { suppressTap = true; stop(); }
+  });
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+    tile.addEventListener(type, e => { if (pointer === e.pointerId) stop(); });
+  }
+  tile.addEventListener('click', e => {
+    if (suppressTap && e.detail) { e.preventDefault(); e.stopImmediatePropagation(); }
+    else if (themePreview?.tile === tile) previewTheme(null);
+  }, true);
 }
 function animate(ts) {
   const time = ts * .012, f = Math.floor(time), fraction = time - f;
@@ -1275,6 +1335,14 @@ function animate(ts) {
       if (glow) { ctx.shadowColor = `rgba(${c},.9)`; ctx.shadowBlur = r * 1.6; }
       ctx.beginPath(); ctx.arc(w * i + w / 2, y, r, 0, 7); ctx.fill();
     });
+  }
+  if (themePreview) {
+    const {tile, frames, frame} = themePreview;
+    if (!tile.isConnected || tile.closest('[hidden]')) previewTheme(null);
+    else {
+      const next = frames[(stillMotion.matches ? 0 : f) % frames.length];
+      if (next !== frame) { themePreview.frame = next; paintStrip(); }
+    }
   }
   requestAnimationFrame(animate);
 }
@@ -1994,6 +2062,7 @@ function draw() {
   paintStrip();
 }
 // a new look runs down the preview one bulb at a time, like a painter; the light itself already changed at once
+let themePreview = null;
 const SWEEP_MS = 600;
 let lookKey = '', lookLight = '', onStrip = [], swept = null, sweepRaf = 0;
 const lookOf = s => s ? JSON.stringify(['on', 'effect', 'colors', 'scene', 'animation', 'kelvin', 'bulbs'].map(k => s[k])) : '';
@@ -2001,6 +2070,12 @@ const sweepFront = (ms, n) => Math.floor(ms / SWEEP_MS * n);  // bulbs before th
 function paintStrip() {
   const s = cur(), f = s?.on ? s.frame || previewFrame(s) : null;
   const bulbs = $('strip').querySelectorAll('.bulb'), k = lookOf(s);
+  const preview = themePreview?.frame;
+  if (preview?.length) {
+    $('strip').classList.remove('sweeping');
+    bulbs.forEach((b, i) => { b.style.background = `rgb(${preview[Math.floor(i * preview.length / bulbs.length)]})`; });
+    return;
+  }
   if (k !== lookKey) {  // a light switch or the first draw shows at once; dragging in the color picker would restart the sweep every poll
     swept = lookKey && light === lookLight && !controlWrites.length && !colorDragging && !$('colorPicker').matches(':popover-open') && !matchMedia('(prefers-reduced-motion: reduce)').matches && onStrip.length === bulbs.length ? {t0: performance.now(), old: onStrip.slice()} : null;
     lookKey = k; lookLight = light;
@@ -2109,13 +2184,161 @@ function showPage(p) {
   if (p === 'scenes') loadOnlightScenes();
   requestAnimationFrame(ringPending);
 }
-$('pages').onclick = e => { const b = e.target.closest('button'); if (b) showPage(b.dataset.p); };
+$('pages').onclick = e => { const b = e.target.closest('button'); if (b?.dataset.p === page) window.scrollTo({top:0, behavior:stillMotion.matches ? 'instant' : 'smooth'}); else if (b) showPage(b.dataset.p); };
+// The root still owns vertical scrolling. Only a locked horizontal touch takes over.
+{
+  const phoneSwipe = matchMedia('(max-width:560px), (max-width:999px) and (max-height:560px)');
+  const stack = $('pageStack'), nav = $('pages'), tabs = [...nav.querySelectorAll('[data-p]')];
+  const panes = tabs.map(b => stack.querySelector(`[data-page="${b.dataset.p}"]`));
+  const excluded = '#pages, #tabRow, #chips, .swatches, #colors, #askCard, #strip, .wheel, .ctl:has(input[type=range]), label:has(input), input, textarea, select, [contenteditable], dialog, [popover]';
+  let touch, slide, frame = 0, skipClick = 0;
+  function reset() {
+    cancelAnimationFrame(frame); frame = 0; touch = null;
+    if (!slide) return;
+    slide.source.style.transform = $('liveCard').style.transform = '';
+    clearIncoming();
+    stack.classList.remove('swiping'); nav.classList.remove('swiping');
+    tabs.forEach(b => { b.style.color = ''; });
+    slide = null;
+  }
+  function clearIncoming() {
+    const incoming = slide.incoming;
+    if (!incoming) return;
+    incoming.classList.remove('swipe-incoming'); incoming.inert = false;
+    incoming.style.top = incoming.style.transform = '';
+    slide.incoming = null;
+  }
+  function track(offset) {
+    const {index, width, source} = slide;
+    const direction = -Math.sign(offset), target = direction ? (panes[index + direction] ?? null) : null;
+    if (target !== slide.incoming) {
+      clearIncoming();
+      if (target) {
+        // The shared Live card and picker have different heights on Control and Settings.
+        const row = $('tabRow'), wasHidden = row.hidden, next = target.dataset.page;
+        const stackTop = stack.getBoundingClientRect().top;
+        document.body.dataset.view = next;
+        row.hidden = next === 'settings' || $('tabs').children.length < 2;
+        const nextTop = stack.getBoundingClientRect().top;
+        row.hidden = wasHidden; document.body.dataset.view = page;
+        slide.incoming = target; target.inert = true;
+        slide.nextScroll = nextTop < 0 ? Math.max(0, scrollY + nextTop) : null;
+        target.style.top = Math.max(0, nextTop) - stackTop + 'px';
+        target.classList.add('swipe-incoming');
+      }
+    }
+    slide.offset = offset;
+    const x = target ? offset : offset * .22 / (1 + Math.abs(offset) / width);
+    source.style.transform = `translate3d(${x}px, 0, 0)`;
+    const liveChanges = page === 'control' || ['control', 'settings'].includes(target?.dataset.page);
+    $('liveCard').style.transform = liveChanges ? source.style.transform : '';
+    if (target) target.style.transform = `translate3d(${x + direction * width}px, 0, 0)`;
+    const progress = target ? Math.min(1, Math.abs(x) / width) * 100 : 0;
+    tabs.forEach((b, i) => {
+      const ink = i === index ? 100 - progress : i === index + direction ? progress : 0;
+      b.style.color = `color-mix(in srgb, var(--ink) ${ink}%, var(--mute))`;
+    });
+  }
+  function release(commit, velocity = 0) {
+    if (!slide) return;
+    const {offset, width, index} = slide;
+    const direction = -Math.sign(offset), dest = commit ? -direction * width : 0;
+    const rest = () => {
+      if (commit) {
+        // Keep the incoming pane in the same place when it returns to normal flow.
+        const incoming = slide.incoming;
+        clearIncoming();
+        showPage(tabs[index + direction].dataset.p);
+        if (incoming) incoming.style.animationDuration = '0s';
+        if (slide.nextScroll != null) scrollTo({top:slide.nextScroll, behavior:'instant'});
+        reset();
+        if (incoming) setTimeout(() => { incoming.style.animationDuration = ''; }, 200);
+      } else reset();
+    };
+    if (stillMotion.matches || Math.abs(offset - dest) < 1) return rest();
+    const start = performance.now();
+    const step = now => {
+      const t = Math.max(0, now - start), delta = offset - dest, damping = .022;
+      // Velocity-seeded, critically damped spring. Keep the overshoot at the edges.
+      const x = dest + (delta + (velocity + damping * delta) * t) * Math.exp(-damping * t);
+      if (t > 320 || (t > 100 && Math.abs(x - dest) < .8)) return rest();
+      track(commit ? direction < 0 ? Math.min(x, dest) : Math.max(x, dest) : x);
+      frame = requestAnimationFrame(step);
+    };
+    frame = requestAnimationFrame(step);
+  }
+  const blocked = () => document.querySelector('dialog[open], :popover-open, #askCard.open:not([hidden])') || $('app').hidden;
+  document.addEventListener('pointerdown', e => {
+    skipClick = 0;
+    if (e.pointerType !== 'touch') return;
+    if (!e.isPrimary) { touch = null; if (!frame) release(false); return; }
+    if (!phoneSwipe.matches || blocked() || !e.target.closest('#pageStack, #liveCard') || e.target.closest(excluded)) return;
+    const {clientX: x, clientY: y, pointerId: id} = e;
+    if (!standalone() && Math.min(x, innerWidth - x) < 24) return;  // Safari's history gesture
+    for (let el = e.target; el && el !== stack; el = el.parentElement) {
+      if (el.scrollWidth > el.clientWidth + 1 && /auto|scroll/.test(getComputedStyle(el).overflowX)) return;
+    }
+    const index = tabs.findIndex(b => b.dataset.p === page);
+    // Catch a settling pane without snapping to the rest position.
+    if (slide?.index !== index) reset();
+    const offset = slide?.offset ?? 0;
+    if (slide && frame) { cancelAnimationFrame(frame); frame = 0; }
+    touch = {x, y, id, index, offset, lastX:x, lastAt:e.timeStamp, speed:0, locked:false};
+  });
+  document.addEventListener('pointermove', e => {
+    if (!touch || e.pointerId !== touch.id) return;
+    const x = e.clientX, dx = x - touch.x, dy = e.clientY - touch.y;
+    if (!touch.locked) {
+      if (Math.hypot(dx, dy) < 10) return;
+      if (Math.abs(dx) <= Math.abs(dy) * 1.15 || blocked()) {
+        touch = null; release(false); return;
+      }
+      touch.locked = true;
+      if (themePreview) previewTheme(null);
+      if (!slide) {
+        const source = panes[touch.index];
+        slide = {source, index:touch.index, width:innerWidth, offset:0};
+      }
+      if (!stillMotion.matches) { stack.classList.add('swiping'); nav.classList.add('swiping'); }
+    }
+    if (e.cancelable) e.preventDefault();
+    const dt = e.timeStamp - touch.lastAt;
+    if (dt > 0) touch.speed = Math.max(-2, Math.min(2, (x - touch.lastX) / dt));
+    touch.lastX = x; touch.lastAt = e.timeStamp;
+    const offset = Math.max(-slide.width, Math.min(slide.width, dx + touch.offset));
+    if (stillMotion.matches) slide.offset = offset; else track(offset);
+  });
+  const end = e => {
+    if (!touch || e.pointerId !== touch.id) return;
+    const {locked, lastAt, speed} = touch; touch = null;
+    if (!locked) { release(false); return; }
+    skipClick = performance.now() + 450;
+    const velocity = e.timeStamp - lastAt < 90 ? speed : 0;
+    const {offset, width, index} = slide;
+    const commit = e.type === 'pointerup' && panes[index - Math.sign(offset)] &&
+      (Math.abs(offset) >= width * .30 || (Math.abs(offset) > 32 && Math.sign(offset) * velocity > .40));
+    release(commit, velocity);
+  };
+  document.addEventListener('pointerup', end);
+  document.addEventListener('pointercancel', end);
+  document.addEventListener('lostpointercapture', end);
+  document.addEventListener('click', e => {
+    if (performance.now() < skipClick && e.detail && e.pointerType !== 'mouse') {
+      e.preventDefault(); e.stopImmediatePropagation();
+    }
+  }, true);
+  nav.addEventListener('click', reset, true);
+  window.addEventListener('resize', reset);
+}
 let savedPage; try { savedPage = localStorage.page; } catch (_) {}
 showPage(!standalone() && ['themes', 'scenes', 'schedule', 'settings'].includes(savedPage) ? savedPage : 'control');
 // below 1000px Ask Claude is a docked bar: focusing it opens the chat sheet; the dimmed page behind closes it
 function chatViewport() {
-  $('askCard').style.setProperty('--chat-height', (window.visualViewport?.height || innerHeight) + 'px');
-  $('askCard').style.setProperty('--chat-top', (window.visualViewport?.offsetTop || 0) + 'px');
+  const vv = window.visualViewport, height = vv?.height ?? innerHeight, top = vv?.offsetTop ?? 0;
+  const card = $('askCard');
+  card.style.setProperty('--chat-height', height + 'px');
+  card.style.setProperty('--chat-top', top + 'px');
+  card.style.setProperty('--chat-safe-bottom', innerHeight - height - top > 1 ? '0px' : 'env(safe-area-inset-bottom)');
 }
 // Two tiles can have the same settings. Keep the ring on the one the user picked.
 function markLooks() {
@@ -2135,12 +2358,9 @@ function askOpen(on) {
 }
 $('askText').addEventListener('focus', () => askOpen(true));
 document.body.addEventListener('click', e => { if (e.target === document.body) askOpen(false); });
-// iOS leaves fixed elements behind the keyboard; lift the sheet by the part of the window the keyboard covers
-if (window.visualViewport) for (const ev of ['resize', 'scroll']) visualViewport.addEventListener(ev, () => {
-  chatViewport();
-  const kb = document.activeElement === $('askText') ? Math.max(0, innerHeight - visualViewport.height - visualViewport.offsetTop) : 0;
-  document.documentElement.style.setProperty('--kb', kb + 'px');
-});
+// The suggestions row and viewport panning can each move the keyboard boundary.
+window.addEventListener('resize', chatViewport);
+if (window.visualViewport) for (const ev of ['resize', 'scroll']) visualViewport.addEventListener(ev, chatViewport);
 // light picker: one tab per saved light, plus "All" when there are 2 or more
 let tabsKey = '';
 function drawTabs() {
