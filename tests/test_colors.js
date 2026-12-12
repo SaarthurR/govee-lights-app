@@ -91,5 +91,10 @@ const settle = () => new Promise(resolve => setImmediate(resolve));
   show(); run('queuePickerColor("#123456")'); await settle(); show();
   run('queuePickerColor("#234567")'); await settle();
   assert.deepEqual(look.animation.frames[0].pattern, [[35, 69, 103], blue, [35, 69, 103]]);
+
+  look = {effect: 'scene', colors: [red], scene_colors: [blue, green]};
+  context.cs = copy(look.scene_colors); run('shown = {cs, anim:null}; picked = 1;');
+  run('setColor([1, 2, 3], "Color updated")');
+  assert.deepEqual(writes.at(-1), {effect:'pattern', colors:[blue, [1, 2, 3]], animation:null, bulbs:null});
   console.log('Colors: reorder, stale-state rejection, animation preservation, per-color removal, live edit grouping passed.');
 })().catch(error => { console.error(error); process.exitCode = 1; });

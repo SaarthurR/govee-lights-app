@@ -20,11 +20,14 @@ const context = {$, state, setTimeout, clearTimeout, light:'all', ids:()=>Object
     posts.push({path,body,message});
     if (context.reject) return {error:'Theme write failed'};
     if (path === '/api/set') {
-      const entity = Object.fromEntries(context.selected().map(k => [k, {...state.lights[k], ...copy(body.settings)}]));
+      const entity = Object.fromEntries(context.selected().map(k => [k, {
+        ...state.lights[k], ...copy(body.settings), ...(body.tile ? {tile:body.tile} : {}),
+      }]));
       context.updatedTheme = {...copy(run('savedThemes')[body.theme] || {}), ...body.settings};
       return {ok:true, lights:entity, ...(body.theme ? {theme:body.theme,saved:context.updatedTheme} : {})};
     }
-    context.updatedTheme = copy(context.cur()); delete context.updatedTheme.on; return {ok:true};
+    context.updatedTheme = Object.fromEntries(Object.keys(theme).map(k => [k, copy(context.cur()[k])]));
+    return {ok:true};
   },
   loadThemes:async () => vm.runInContext('savedThemes.Ocean = updatedTheme', context),
 };

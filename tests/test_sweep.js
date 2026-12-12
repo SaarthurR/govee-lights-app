@@ -14,5 +14,5 @@ assert.equal(sweepFront(0, 132), 0);
 assert.equal(sweepFront(SWEEP_MS / 2, 132), 66, 'half way, half the bulbs');
 assert.equal(sweepFront(SWEEP_MS, 132), 132, 'done at the end');
 assert.ok(SWEEP_MS <= 600, 'quick');
-assert.ok(html.includes("!matchMedia('(prefers-reduced-motion: reduce)').matches && onStrip.length"), 'reduced motion shows at once');
+assert.ok(html.includes('!stillMotion.matches && onStrip.length'), 'reduced motion shows at once');
 console.log('Sweep: a new look runs down the preview bulb by bulb; sliders and reduced motion do not sweep.');

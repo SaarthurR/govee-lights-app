@@ -437,7 +437,7 @@ def scenes_for_light(dev):
             "offline": any(cat["offline"] for cat in catalogs)}
 
 
-def play_scene(keys, name, *, remember=True, persist=True):
+def play_scene(keys, name, *, remember=True, persist=True, settings=None, tile=None):
     if not isinstance(name, str):
         raise ValueError("Pick a scene")
     commands = {}
@@ -451,13 +451,15 @@ def play_scene(keys, name, *, remember=True, persist=True):
         for key, packets in commands.items():
             paused.add(key)
             try:
+                if settings:
+                    power(key, settings)
                 send(key, "ptReal", {"command": packets})
                 error = None
             except OSError as e:  # unreachable: keep the new look; reconnect_tick plays it when the light is back
                 error = f"send: {e}"
             if remember:
-                st[key]["history"] = (st[key]["history"] + [look(st[key])])[-HISTORY:]
-            st[key].update(effect="scene", scene=name, error=error)
+                st[key]["history"] = (st[key]["history"] + [look_snapshot(st[key])])[-HISTORY:]
+            st[key].update(settings or {}, effect="scene", scene=name, tile=tile or None, error=error)
             if persist:
                 save()
     return True
@@ -477,11 +479,16 @@ def scene_palette(param):
         return []
 
 
-def scene_frame(key):
-    """Preview bulbs for a playing scene: its colors in bands of 6. The motion runs on the light and can't be shown."""
+def scene_colors(key, name):
     catalog = scene_catalog(lights[key]["sku"])
-    scene = next((s for c in catalog["categories"] for s in c["scenes"] if s["name"] == st[key]["scene"]), None)
-    colors = scene_palette(scene["param"]) if scene else []
+    scene = next((s for c in catalog["categories"] for s in c["scenes"] if s["name"] == name), None)
+    return scene_palette(scene["param"]) if scene else []
+
+
+def scene_frame(key, colors=None):
+    """Preview bulbs in bands of six. The light runs the motion in firmware."""
+    if colors is None:
+        colors = scene_colors(key, st[key]["scene"])
     return [colors[i // 6 % len(colors)] for i in range(capability(key)["bulbs"])] if colors else None
 
 
@@ -714,9 +721,20 @@ def look(s):
     return {k: s.get(k) for k in KEYS}
 
 
+def look_snapshot(s):
+    return look(s) | ({"tile": s["tile"]} if s.get("tile") else {})
+
+
+def tile_id(value):
+    if isinstance(value, str) and 0 < len(value) <= 64:
+        kind, _, name = value.partition(":")
+        if kind in ("saved", "preset", "effect") and name:
+            return value
+
+
 def save():
     global themes_revision, saved_themes
-    data = {k: {"look": look(s), "history": s["history"]} for k, s in st.items()}
+    data = {k: {"look": look_snapshot(s), "history": s["history"]} for k, s in st.items()}
     data["_lights"] = lights
     data["_themes"] = themes
     data["_schedule"] = schedule
@@ -856,6 +874,8 @@ def load():
                 if not isinstance(h, dict):
                     raise ValueError("Invalid saved history")
                 item = clean(dict(DEFAULT, **h)) | ({"woke": True} if h.get("woke") is True else {})
+                if tile := tile_id(h.get("tile")):
+                    item["tile"] = tile
                 valid.append(item)
             except (ValueError, TypeError, OverflowError):
                 bad = True
@@ -870,7 +890,7 @@ def load():
                 current = light_settings(k, dict(previous, effect="solid", animation=None))
                 if not capability(k).get("drawing"):
                     valid.append(previous)
-            st[k].update(current)
+            st[k].update(current, tile=tile_id(raw.get("tile")) if current["effect"] == previous["effect"] else None)
         except (ValueError, TypeError, OverflowError):
             bad = True
             st[k]["on"] = False  # a corrupt look must not turn a light on at startup
@@ -935,12 +955,16 @@ def clean(p, n=N):
     return p
 
 
-def push(key, p, remember=True, *, persist=True):
+def push(key, p, remember=True, *, persist=True, tile=None, group_tile=False):
     """Send settings to the light, then save them. If the light can't be reached the look is still saved with an error,
     and reconnect_tick sends it when the light is back (the user never has to ask twice)."""
+    s = st[key]
+    if tile and tile.startswith("effect:") and s["effect"] == "scene" and "colors" not in p:
+        if colors := scene_colors(key, s["scene"])[:6]:
+            p = p | {"colors": colors, "animation": None, "bulbs": None}
     p = light_settings(key, p)
     if p.get("effect") == "scene":
-        return play_scene([key], p["scene"], remember=remember, persist=persist)
+        return play_scene([key], p["scene"], remember=remember, persist=persist, settings=p, tile=tile)
     if st[key]["effect"] == "scene" and not any(k in p for k in ("effect", "colors", "bulbs", "animation")):
         try:
             power(key, p)
@@ -969,10 +993,13 @@ def push(key, p, remember=True, *, persist=True):
         failed = f"send: {e}"
     with lock:
         s = st[key]
-        before = look(s)
+        before = look_snapshot(s)
         s.update(p)
         s["frame"] = [[int(v) for v in c] for c in render(s, time.time(), capability(key)["bulbs"])]
-        added = remember and any(s[k] != before[k] for k in KEYS if k not in ("on", "brightness"))
+        changed = any(s[k] != before[k] for k in KEYS if k not in ("on", "brightness"))
+        if tile is not None or changed:
+            s["tile"] = tile or None
+        added = remember and (changed or s.get("tile") != before.get("tile") or group_tile)
         if added:  # only looks go in undo, not on/off taps; a look that also turned the light on (or off) undoes that too
             s["history"] = (s["history"] + [before | ({"woke": True} if before["on"] != s["on"] else {})])[-HISTORY:]
         s["error"] = failed
@@ -1018,12 +1045,22 @@ def undo_look(last):
         {"on": last["on"]} if last.get("woke") else {})
 
 
-def undo(key, *, persist=True):
+def undo_settings(key, stop=False):
+    s = st[key]
+    if s["history"]:
+        return undo_look(s["history"][-1])
+    if stop:
+        return {"effect": "solid", "colors": s["colors"], "animation": None, "bulbs": None}
+    raise ValueError("Nothing to undo.")
+
+
+def undo(key, *, persist=True, stop=False):
     with lock:
-        if not st[key]["history"]:
-            raise ValueError("Nothing to undo.")
-        push(key, undo_look(st[key]["history"][-1]), remember=False, persist=persist)
-        st[key]["history"].pop()
+        settings = undo_settings(key, stop)
+        tile = settings.pop("tile", "")
+        push(key, settings, remember=False, persist=False, tile=tile)
+        if st[key]["history"]:
+            st[key]["history"].pop()
         if persist:
             save()
 
@@ -2057,12 +2094,16 @@ def chat_view():
 def ask_prompt(keys, text):
     bulbs = any(w in text.lower() for w in ("bulb", "paint", "pixel"))
     def small(p):  # a leftover animation on a non-custom effect is unused; showing it made Claude misread the look
-        return {k: v for k, v in p.items() if (k != "bulbs" or bulbs) and (k != "animation" or p.get("effect") == "custom") and v is not None}
+        return {k: v for k, v in p.items() if k != "tile" and (k != "bulbs" or bulbs) and (k != "animation" or p.get("effect") == "custom") and v is not None}
+    def playing(key, p):
+        if p["effect"] == "scene":
+            return small(p | {"colors": scene_colors(key, p["scene"]), "bulbs": None})
+        return small(p)
     with lock:
-        data = {"selected": keys, "lights": {k: {"name": lights[k]["name"], "look": small(look(v)),
+        data = {"selected": keys, "lights": {k: {"name": lights[k]["name"], "look": playing(k, look(v)),
                 "capabilities": capability(k), "schedule": schedule[k]} for k, v in st.items()}, "presets": BUILTIN, "extra_dim": extra_dim,
                 "themes": {k: small(v) for k, v in themes.items()},
-                "history": {k: [small(h) for h in st[k]["history"][-3:]] for k in keys},
+                "history": {k: [playing(k, h) for h in st[k]["history"][-3:]] for k in keys},
                 "location_set": location is not None, "now": dt.datetime.now().strftime("%a %H:%M"), "found": [{"id": k, "sku": d["sku"]} for k, d in found.items() if k not in lights],
                 "chat": chat_view()["turns"], "request": text[:500]}
         return json.dumps(data, separators=(",", ":"))
@@ -2494,10 +2535,14 @@ def light_view(key, frame=True, device=None):
     s = st[key].copy()
     history = s.pop("history")[:]
     view = s if frame else {k: v for k, v in s.items() if k != "frame"}
-    if frame and history:
-        view["undo_look"] = undo_look(history[-1])
-    if frame and s["effect"] == "scene":
-        view["frame"] = scene_frame(key)
+    if history:
+        last = view["undo_look"] = undo_look(history[-1])
+        if last["effect"] == "scene":
+            last["scene_colors"] = scene_colors(key, last["scene"])
+    if s["effect"] == "scene":
+        view["scene_colors"] = scene_colors(key, s["scene"])
+        if frame:
+            view["frame"] = scene_frame(key, view["scene_colors"])
     elif frame and s["effect"] == "white":
         view["frame"] = render(s, 0, capability(key)["bulbs"])
         view["before_white"] = next((h["effect"] for h in reversed(history) if h.get("effect") not in ("white", "scene")), "solid")
@@ -2937,6 +2982,9 @@ class H(BaseHTTPRequestHandler):
             if self.path == "/api/set":
                 settings = dict(body.get("settings", {}))
                 theme = body.get("theme")
+                tile = tile_id(body.get("tile"))
+                if "tile" in body and tile is None:
+                    raise ValueError("Invalid look tile.")
                 with lock:
                     if body.get("toggle") is True:
                         if body.get("light") == "all" or settings or theme is not None:
@@ -2954,18 +3002,19 @@ class H(BaseHTTPRequestHandler):
                             raise ValueError("Only speed, amount and brightness can be auto-saved.")
                         updated = clean(dict(themes[theme], **{f: settings[f] for f in fields}))
                     for k, p in changes.items():  # again: another option card tried, so one Undo goes back to before the first
-                        push(k, p, body.get("again") is not True, persist=theme is None)
+                        push(k, p, body.get("again") is not True, persist=theme is None,
+                             tile=tile if tile else st[k].get("tile") if theme else None,
+                             group_tile=tile is not None and len(keys) > 1)
                     if theme is not None:
                         save_theme(theme, updated)
                     return self.live_json({"ok": True, "lights": {k: light_view(k) for k in keys}} | ({"theme": theme, "saved": themes[theme]} if theme is not None else {}), preview_light)
             if self.path == "/api/undo":
+                stop = body.get("stop") is True
                 with lock:
-                    if any(not st[k]["history"] for k in keys):
-                        raise ValueError("Nothing to undo.")
                     for k in keys:
-                        light_settings(k, st[k]["history"][-1])
+                        light_settings(k, undo_settings(k, stop))
                     for k in keys:
-                        undo(k)
+                        undo(k, stop=stop)
                     return self.live_json({"ok": True, "lights": {k: light_view(k) for k in keys}}, preview_light)
             if self.path == "/api/schedule":  # {"light", "add": [timer], "edit": [{"id", ...changes}], "delete": [id]}
                 with lock:

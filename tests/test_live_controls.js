@@ -14,11 +14,13 @@ const context = vm.createContext({
   light:'a', state:{lights:{a:light(true), b:light(true)}}, ids:()=>['a', 'b'], where:()=>context.light,
   lead:()=>context.light, performance,
   fetch: (path, init) => init?.method === 'POST'
-    ? new Promise(resolve => writes.push({body:JSON.parse(init.body), resolve})) : waiting(reads),
+    ? new Promise(resolve => writes.push({path, body:JSON.parse(init.body), resolve})) : waiting(reads),
   toast: (...args) => toasts.push(args),
   setTimeout: f => { const key = timers.size + 1; timers.set(key, f); return key; },
   clearTimeout: key => timers.delete(key),
   $: () => ({classList:{toggle() {}}}), lookOf: s => String(s.on), markTabs() {}, syncControls() {}, draw() {}, bootStep() {},
+  same:(a, b) => JSON.stringify(a) === JSON.stringify(b), previewFrame() {},
+  scenePalettes:{Forest:[[1, 2, 3]]}, selectedThemes:{},
   feedbackURL() {}, drawUpdate() {}, modelAsk() {}, needLan() {}, refreshPhone() {}, fixLight() {}, drawTabs() {},
   setupOpen:false, welcomeDone:true, page:'control',
 });
@@ -82,5 +84,27 @@ run('confirmedLights = state.lights');
   switched.resolve(json({ok:true, lights:{b:light(false)}}));
   await other;
   assert.equal(context.state.lights.b.on, false);
-  console.log('Live controls: stale and out-of-order polls, server reconciliation, rollback, throttled edits and target isolation passed.');
+
+  const original = {...light(true), effect:'wave', colors:[[20, 40, 60]], tile:'saved:Ocean', undo:0};
+  const playing = {...original, effect:'scene', scene:'Forest', scene_colors:[[1, 2, 3]], tile:null, undo:1,
+    undo_look:{effect:original.effect, colors:original.colors, tile:original.tile}};
+  context.original = original; context.light = 'all';
+  run('confirmedLights = {a: original, b: original}; drawControls()');
+  const scene = run('queueControl("/api/play-scene", {scene:"Forest"}, "", {patch:{effect:"scene", scene:"Forest"}})');
+  assert.deepEqual(context.state.lights.a.scene_colors, [[1, 2, 3]]);
+  assert.equal(context.state.lights.b.undo_look.tile, 'saved:Ocean');
+  const stopped = run('stopLook()');
+  for (const current of Object.values(context.state.lights)) {
+    assert.equal(current.effect, 'wave');
+    assert.equal(current.tile, 'saved:Ocean');
+    assert.equal(current.undo, 0);
+  }
+  writes.shift().resolve(json({ok:true, lights:{a:playing, b:playing}})); await scene;
+  const restore = writes.shift();
+  assert.equal(restore.path, '/api/undo');
+  assert.equal(restore.body.light, 'all');
+  assert.equal(restore.body.stop, true);
+  restore.resolve(json({ok:true, lights:{a:original, b:original}})); await stopped;
+  assert.equal(context.state.lights.a.tile, 'saved:Ocean');
+  console.log('Live controls: stale polls, reconciliation, rollback, throttled edits, target isolation and queued scene restore on All passed.');
 })().catch(error => { console.error(error); process.exitCode = 1; });
