@@ -175,6 +175,7 @@ fav_scenes = []  # Govee scene names the user starred on the Scenes page
 model_ask = {}  # new-model popup per untested model: {"asks": times shown, "uses": looks set since, "done": reported}
 MODEL_USES = 3  # looks set on a new model before the app asks how it went
 extra_dim = False  # Settings: brightness under 1% darkens the streamed colors (the light's own brightness stops at 1)
+used = ""  # last day a light was changed by hand (use_tick)
 ping_on, pinged, install_id = True, "", os.urandom(8).hex()  # install_id: random, made once, so the daily count is installs, not pings; Settings: one anonymous daily count (ping_tick); last day sent
 try_untested = False  # Settings: also stream per-bulb to models whose count nobody has confirmed (UNTESTED)
 
@@ -1346,20 +1347,35 @@ PING = "https://us.i.posthog.com/i/v0/e/"
 PING_KEY = "phc_uUqzxV3xpsTFSgt3J8BQzSNw873NjX5kEWQKScPCj9qH"  # a write-only project key: it can send events, never read them
 
 
+def send_event(event):
+    body = json.dumps({"api_key": PING_KEY, "event": event, "distinct_id": install_id,
+                       "properties": {"$process_person_profile": False, "$geoip_disable": True, "version": APP_VERSION}}).encode()
+    try:
+        request.urlopen(request.Request(PING, body, {"Content-Type": "application/json"}), timeout=10).close()
+        return True
+    except OSError:
+        return False
+
+
 def ping_tick(today):
     """Once a day per install, one anonymous event: a random id made once for this install (not tied to you or your lights), the app version, nothing else. Settings can turn it off."""
     global pinged
     if not ping_on or pinged == today or DRY:
         return
-    body = json.dumps({"api_key": PING_KEY, "event": "govee lights daily", "distinct_id": install_id,
-                       "properties": {"$process_person_profile": False, "$geoip_disable": True, "version": APP_VERSION}}).encode()
-    try:
-        request.urlopen(request.Request(PING, body, {"Content-Type": "application/json"}), timeout=10).close()
-    except OSError:
+    if not send_event("govee lights daily"):
         return  # offline: try again next hour
     with lock:
         pinged = today
         save()
+
+
+def use_tick(today):
+    """The same anonymous event, sent the first time each day someone changes a light, so daily users are not just Macs left on."""
+    global used
+    if not ping_on or used == today or DRY:
+        return
+    used = today  # shortcut: offline means that day is not counted, and a restart can send twice (same id, counted once)
+    threading.Thread(target=send_event, args=("govee lights used",), daemon=True).start()
 
 
 def ping_loop():
@@ -2821,6 +2837,8 @@ class H(BaseHTTPRequestHandler):
             body = json.loads(raw or "{}")
             if not isinstance(body, dict):
                 raise ValueError("send a JSON object")
+            if self.path in ("/api/set", "/api/play-scene", "/api/ask", "/api/undo"):
+                use_tick(dt.date.today().isoformat())
             if self.path == "/api/phone-access":
                 if self.public:
                     return self.reply(403, {"error": "Manage phone access on your home network."})
