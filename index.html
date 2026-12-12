@@ -293,7 +293,8 @@
   .list { margin:8px 0 0; padding-left:20px; font-size:0.875rem; line-height:1.5; }
   /* settings rows: label left, one control right, hairlines between */
   .setrow { display:flex; align-items:center; justify-content:space-between; gap:16px; min-height:56px; padding:8px 0; font-size:1rem; }
-  label.setrow { cursor:pointer; }
+  label.setrow, .setrow > label, .sheetrow > label[for] { cursor:pointer; }
+  .setrow > label { flex:1; min-width:0; text-wrap:pretty; }
   .setrow > span:first-child { min-width:0; text-wrap:pretty; }
   :is(.setrow, .sheetrow) small { display:block; margin-top:2px; font-size:0.8125rem; color:var(--mute); }
   .setrow:not(:has(> .switch)) { flex-wrap:wrap; }
@@ -597,7 +598,10 @@
   /* haptic tap target (iPhone): an invisible label over the control, tied to the hidden switch */
   .haptic { position:absolute; inset:0; z-index:1; border-radius:inherit; touch-action:manipulation; -webkit-tap-highlight-color:transparent; }
   #hapticSwitch { position:fixed; top:0; left:0; width:1px; height:1px; margin:0; visibility:hidden; pointer-events:none; }
-  .tile { position:relative; }
+  .tile, .has-haptic { position:relative; }
+  .has-haptic:has(> .switch:is(:disabled, [hidden])) > .haptic { display:none; }
+  .has-haptic:has(> .haptic:active) > .switch::after { width:28px; }
+  .has-haptic:has(> .haptic:active) > .switch:checked::after { transform:translateX(18px); }
   .bulb { transition:background-color 150ms linear, scale 150ms var(--ease-out); }
   #strip.sweeping .bulb { transition:background-color 320ms var(--ease-out), scale 150ms var(--ease-out); }  /* each bulb fades into the new look as the sweep reaches it */
   .btn.dark:disabled { opacity:1; background:var(--soft); color:var(--mute); border-color:var(--soft); }
@@ -1004,7 +1008,7 @@
   <section data-page="schedule" hidden>
   <div class="card">
     <h2>Schedule <span class="sub" id="schedFor"></span></h2>
-    <label class="setrow" for="useSched"><span>Use this app's schedule<small id="schedOffNote">Timers below turn your lights on and off</small></span><button class="power" id="useSched" aria-describedby="schedOffNote"></button></label>
+    <div class="setrow"><label for="useSched"><span>Use this app's schedule<small id="schedOffNote">Timers below turn your lights on and off</small></span></label><button class="power" id="useSched" aria-describedby="schedOffNote"></button></div>
     <div class="fold" id="schedFold"><div>
     <fieldset id="schedBody">
     <div id="outsideWarnings" role="status"></div>
@@ -1038,7 +1042,7 @@
   </div>
   <div class="card">
     <h2>Ask Claude</h2>
-    <label class="setrow" for="askUse"><span id="askState">Make looks and timers by typing</span><input type="checkbox" class="switch" role="switch" id="askUse" onchange="useAsk(this.checked)" hidden></label>
+    <div class="setrow"><label for="askUse"><span id="askState">Make looks and timers by typing</span></label><input type="checkbox" class="switch" role="switch" id="askUse" onchange="useAsk(this.checked)" hidden></div>
     <p class="hint" id="askGet" style="margin:0 0 4px" hidden>Needs <a href="https://docs.anthropic.com/en/docs/claude-code" target="_blank" rel="noopener">Claude Code</a> on this computer.</p>
   </div>
   <div class="card" id="account">
@@ -1055,11 +1059,11 @@
   <div class="card">
     <h2>App</h2>
     <div class="setrow"><span>Version<small id="appVersion"></small></span><button class="btn" id="checkUpdate" onclick="checkUpdates()">Check for updates</button></div>
-    <label class="setrow" for="phoneAnywhere"><span>Phone access from anywhere<small id="phoneAccessHint">Keep the link private and this computer awake.</small></span><input type="checkbox" class="switch" role="switch" id="phoneAnywhere" onchange="changePhoneAccess({enabled:this.checked})"></label>
+    <div class="setrow"><label for="phoneAnywhere"><span>Phone access from anywhere<small id="phoneAccessHint">Keep the link private and this computer awake.</small></span></label><input type="checkbox" class="switch" role="switch" id="phoneAnywhere" onchange="changePhoneAccess({enabled:this.checked})"></div>
     <div class="setrow" id="phoneSettingsRow"><span>Phone link</span><button class="btn" id="phoneSettings" onclick="showQR()">Open on phone</button></div>
-    <label class="setrow" for="tryUntested"><span>Try untested models<small>Per-bulb effects on lights nobody has confirmed yet</small></span><input type="checkbox" class="switch" role="switch" id="tryUntested" onchange="setFlag('untested', this.checked)"></label>
-    <label class="setrow" for="extraDim"><span>Extra dim<small>Brightness goes below 1% with darker colors. White and Govee scenes stop at 1%.</small></span><input type="checkbox" class="switch" role="switch" id="extraDim" onchange="setFlag('extra_dim', this.checked)"></label>
-    <label class="setrow" for="pingOn"><span>Share anonymous usage<small>One ping a day. Nothing about you or your lights.</small></span><input type="checkbox" class="switch" role="switch" id="pingOn" onchange="setFlag('ping', this.checked)"></label>
+    <div class="setrow"><label for="tryUntested"><span>Try untested models<small>Per-bulb effects on lights nobody has confirmed yet</small></span></label><input type="checkbox" class="switch" role="switch" id="tryUntested" onchange="setFlag('untested', this.checked)"></div>
+    <div class="setrow"><label for="extraDim"><span>Extra dim<small>Brightness goes below 1% with darker colors. White and Govee scenes stop at 1%.</small></span></label><input type="checkbox" class="switch" role="switch" id="extraDim" onchange="setFlag('extra_dim', this.checked)"></div>
+    <div class="setrow"><label for="pingOn"><span>Share anonymous usage<small>One ping a day. Nothing about you or your lights.</small></span></label><input type="checkbox" class="switch" role="switch" id="pingOn" onchange="setFlag('ping', this.checked)"></div>
     <label class="setrow" for="themePick"><span>Appearance</span><select class="field" id="themePick" onchange="setTheme(this.value)"><option value="system">Match system</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
   </div>
   </section>
@@ -1079,8 +1083,8 @@
     <div class="ctl" id="offsetRow"><label class="small" for="offset"><b id="offsetVal" aria-hidden="true"></b></label><input type="range" id="offset" min="-120" max="120" step="5" value="0"></div>
     <p class="hint" id="noSun">Sunset needs your location. <button type="button" class="linkbtn" onclick="$('timerSheet').close(); showPage('settings')">Set it in Settings</button></p>
     <div class="sheetrow" id="lookRow"><label for="timerLook">Look</label><select class="field" id="timerLook"></select></div>
-    <label class="sheetrow" for="timerFade"><span>Fade slowly<small id="fadeNote"></small></span><input type="checkbox" class="switch" role="switch" id="timerFade"></label>
-    <label class="sheetrow" for="timerOnce"><span>Just once<small>Runs at the next time, then goes away</small></span><input type="checkbox" class="switch" role="switch" id="timerOnce"></label>
+    <div class="sheetrow"><label for="timerFade"><span>Fade slowly<small id="fadeNote"></small></span></label><input type="checkbox" class="switch" role="switch" id="timerFade"></div>
+    <div class="sheetrow"><label for="timerOnce"><span>Just once<small>Runs at the next time, then goes away</small></span></label><input type="checkbox" class="switch" role="switch" id="timerOnce"></div>
     <div id="repeatBox">
       <div class="sheetrow"><span class="group-title" id="tDaysTitle">Repeat</span><div class="chips" id="dayQuick"></div></div>
       <div class="days" id="days" role="group" aria-labelledby="tDaysTitle"></div>
@@ -1170,8 +1174,18 @@ const IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform 
 const coarse = matchMedia('(pointer: coarse)');
 function buzz(pattern = 8) { if (!IOS && coarse.matches) try { navigator.vibrate?.(pattern); } catch (_) {} }
 function tapHaptic(el) {
-  if (!IOS || el.querySelector(':scope > .haptic')) return;
-  const l = document.createElement('label'); l.className = 'haptic'; l.htmlFor = 'hapticSwitch'; l.setAttribute('aria-hidden', 'true'); el.append(l);
+  const checkbox = el.matches('input[type=checkbox]');
+  if (!IOS) {
+    el.addEventListener(checkbox ? 'change' : 'click', e => {
+      if (e.isTrusted && (checkbox || e.detail)) buzz();
+    });
+    return;
+  }
+  const target = checkbox ? el.parentElement : el;
+  target.classList.add('has-haptic');
+  const l = document.createElement('label'); l.className = 'haptic'; l.htmlFor = 'hapticSwitch'; l.setAttribute('aria-hidden', 'true');
+  if (checkbox) l.onclick = () => el.click();
+  target.append(l);
 }
 $('hapticSwitch').addEventListener('click', e => e.stopPropagation());  // the label's forwarded click must not reach page handlers twice
 // Popups: WebKit drops a dialog's exit transition, so close() first slides or fades it out (.out), then really closes. Reopening mid-way cancels it.
@@ -1314,7 +1328,8 @@ function tile(box, name, frames, onclick, blend = false) {
   const cv = document.createElement('canvas'); cv.width = 240; cv.height = 26;
   const s = document.createElement('span'); s.textContent = name;
   b.append(cv, s); b.onclick = onclick; box.appendChild(b);
-  if (box.closest('[data-page=themes]')) { themePreviewGestures(b, frames); tapHaptic(b); b.addEventListener('click', () => buzz()); }
+  if (box.closest('[data-page=themes]')) themePreviewGestures(b, frames);
+  tapHaptic(b);
   clips.push({cv, frames, blend}); watchCanvas.observe(cv); return b;
 }
 function previewTheme(tile, frames) {
@@ -1640,7 +1655,7 @@ function timerRow(k, t, ts, twins) {
   sw.setAttribute('aria-label', `Use timer ${what} ${dayWords(t.days)}`);
   const change = x => ({edit: [{id: x.id, enabled: !t.enabled}]}), msg = `Timer ${t.enabled ? 'off' : 'on'}`;
   sw.onclick = () => twins ? saveEach(twins, change, msg) : saveTimers(k, change(t), msg);
-  r.append(b, sw); return r;
+  tapHaptic(sw); r.append(b, sw); return r;
 }
 let timersFor = '';  // which lights the timer list showed; switching lights redraws without rings
 function drawTimers() {
@@ -1756,9 +1771,9 @@ async function deleteTimer() {
   if (j && j.ok) $('timerSheet').close();
 }
 $('timerSheet').onclick = e => { if (e.target === $('timerSheet')) $('timerSheet').close(); };  // tap outside the card
-$('actSeg').onclick = e => { const v = e.target.dataset.v; if (v) { draft.action = v; drawSheet(); } };
+$('actSeg').onclick = e => { const v = e.target.closest('button')?.dataset.v; if (v) { draft.action = v; drawSheet(); } };
 $('whenSeg').onclick = e => {
-  const v = e.target.dataset.v, sun = draft.time.startsWith('sunset'); if (!v || (v === 'sunset') === sun) return;
+  const v = e.target.closest('button')?.dataset.v, sun = draft.time.startsWith('sunset'); if (!v || (v === 'sunset') === sun) return;
   draft.time = v === 'sunset' ? 'sunset' : timeOf(draft.time) || '18:00'; drawSheet();
 };
 $('offset').addEventListener('input', () => { draft.time = sunsetSpec(+$('offset').value); drawSheet(); });
@@ -1797,10 +1812,10 @@ const wheel = makeWheel($('timeWheel'), v => { draft.time = v; drawSheet(); });
 DAYS.forEach(([d, letter, name]) => {
   const b = document.createElement('button'); b.textContent = letter; b.dataset.d = d; b.setAttribute('aria-label', name);
   b.onclick = () => { draft.days = draft.days.includes(d) ? draft.days.filter(x => x !== d) : [...draft.days, d].sort(); drawSheet(); };
-  $('days').appendChild(b);
+  tapHaptic(b); $('days').appendChild(b);
 });
 [['Every day', EVERY], ['Weekdays', [0, 1, 2, 3, 4]], ['Weekends', [5, 6]]]
-  .forEach(([label, days]) => { const c = document.createElement('button'); c.className = 'chip'; c.textContent = label; c.onclick = () => { draft.days = [...days]; drawSheet(); }; $('dayQuick').appendChild(c); });
+  .forEach(([label, days]) => { const c = document.createElement('button'); c.className = 'chip'; c.textContent = label; c.onclick = () => { draft.days = [...days]; drawSheet(); }; tapHaptic(c); $('dayQuick').appendChild(c); });
 $('useSched').onclick = async () => {
   if (scheduleUse(lead()) === undefined) return;
   const use = !scheduleUse(lead()), item = {use, keys: selected()};
@@ -2209,7 +2224,7 @@ $('strip').addEventListener('pointerover', e => { const b = sweep && e.target.cl
 SWATCHES.forEach(([name, c]) => {
   const b = document.createElement('button'); b.className = 'sw'; b.style.background = b.dataset.c = toHex(c); b.title = name; b.setAttribute('aria-label', name);
   b.onclick = () => setColor(c, `Changed to ${name}`);
-  $('swatches').appendChild(b);
+  tapHaptic(b); $('swatches').appendChild(b);
 });
 function drawChips(p) {  // a chip ending in … fills the box for you to finish; the others ask right away
   if (!CHIPS[p]) return;  // Settings has no Ask Claude
@@ -2476,7 +2491,7 @@ let tabsKey = '';
 function drawTabs() {
   const tabs = ids().map(k => [k, nameOf(k)]); if (tabs.length > 1) tabs.push(['all', 'All']);
   const key = JSON.stringify(tabs), fresh = key !== tabsKey;
-  if (fresh) { tabsKey = key; $('tabs').replaceChildren(...tabs.map(([k, n]) => { const b = document.createElement('button'); b.dataset.k = k; b.textContent = b.title = n; b.setAttribute('role', 'tab'); return b; })); }
+  if (fresh) { tabsKey = key; $('tabs').replaceChildren(...tabs.map(([k, n]) => { const b = document.createElement('button'); b.dataset.k = k; b.textContent = b.title = n; b.setAttribute('role', 'tab'); tapHaptic(b); return b; })); }
   markTabs(); updatePicker(fresh);
 }
 function updatePicker(rebuilt = false) {
@@ -2586,7 +2601,7 @@ function sceneBtn(name) {
   const pal = scenePalettes[name];  // no palette: no strip. The first color closes the loop
   if (pal) { b.classList.add('pal'); b.style.setProperty('--pal', `linear-gradient(90deg, ${[...pal, pal[0]].map(c => `rgb(${c})`).join(', ')})`); }
   b.onclick = () => queueControl('/api/play-scene', {scene:name}, `Playing ${name} on ${where()}`, {patch:{effect:'scene', scene:name}});
-  return b;
+  tapHaptic(b); return b;
 }
 function markOnlightScene() {
   const keys = light === 'all' ? ids() : [light], favs = (state?.fav_scenes || []).filter(n => sceneNames.has(n));
@@ -2595,7 +2610,7 @@ function markOnlightScene() {
   document.querySelectorAll('[data-scene]').forEach(b => { const on = b.dataset.scene === playing; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
   const fav = (state?.fav_scenes || []).includes(playing), fb = $('favBtn');
   fb.hidden = !sceneNames.has(playing);
-  fb.setAttribute('aria-pressed', fav); fb.lastChild.textContent = fav ? `${playing} is in Favorites` : `Add ${playing} to Favorites`;
+  fb.setAttribute('aria-pressed', fav); fb.querySelector('span').textContent = fav ? `${playing} is in Favorites` : `Add ${playing} to Favorites`;
   fb.onclick = async () => { await post('/api/fav-scene', {scene:playing, on:!fav}, fav ? `Removed ${playing} from Favorites` : `Added ${playing} to Favorites`); };
 }
 async function loadOnlightScenes() {
@@ -2788,7 +2803,7 @@ async function forget(id) {
   const j = await post('/api/light/forget', {id}, `Forgot “${n}”`);
   if (j && j.ok) delete typed[id];
 }
-$('tabs').onclick = e => { if (e.target.dataset.k) pickTab(e.target.dataset.k); };
+$('tabs').onclick = e => { const k = e.target.closest('button')?.dataset.k; if (k) pickTab(k); };
 $('tabs').onkeydown = e => {  // arrow keys move between lights, as in any tab list
   const k = e.target.dataset.k;
   if (e.key.toLowerCase() === 'p' && !e.altKey && !e.ctrlKey && !e.metaKey && canPin(k)) {
@@ -2797,8 +2812,8 @@ $('tabs').onkeydown = e => {  // arrow keys move between lights, as in any tab l
   const d = {ArrowRight: 1, ArrowLeft: -1}[e.key], bs = [...$('tabs').children], i = bs.indexOf(e.target); if (!d || i < 0) return;
   const b = bs[(i + d + bs.length) % bs.length]; b.focus(); pickTab(b.dataset.k); e.preventDefault();
 };
-tapHaptic($('power'));
-$('power').onclick = () => { buzz(); const on = !(cur() && cur().on); set({on}, `${where()} turned ${on ? 'on' : 'off'}`); };
+document.querySelectorAll('#power, #pages button, #favBtn, #timerSheet .seg button, #useSched, #timerFade, #timerOnce, [data-page=settings] input.switch').forEach(tapHaptic);
+$('power').onclick = () => { const on = !(cur() && cur().on); set({on}, `${where()} turned ${on ? 'on' : 'off'}`); };
 const whiteSettings = () => ({effect: 'white', kelvin: +$('kelvin').value, on: true});
 const setWhite = options => set(whiteSettings(), `White ${$('kelvin').value}K on ${where()}`, options);
 // White off goes back to the effect from before white.
