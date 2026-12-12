@@ -20,7 +20,9 @@ const ctx = vm.createContext({
 });
 let adapting;
 ctx.syncControls = () => { adapting = vm.runInContext('adaptEffects()', ctx); };
-vm.runInContext(grab(/let fxKey = [^;]*;\r?\nasync function adaptEffects\(\) \{[\s\S]*?\r?\n\}/) + '\n' + grab(/async function loadPreviews\(\) \{[\s\S]*?\r?\n\}/), ctx);
+vm.runInContext(grab(/const blendedEffects = .*;/) + '\n' +
+  grab(/let fxKey = [^;]*;\r?\nasync function adaptEffects\(\) \{[\s\S]*?\r?\n\}/) + '\n' +
+  grab(/async function loadPreviews\(\) \{[\s\S]*?\r?\n\}/), ctx);
 (async () => {
   await vm.runInContext('adaptEffects()', ctx);  // the first state poll: no tiles yet
   assert.deepEqual(posts, []);

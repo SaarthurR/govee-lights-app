@@ -45,7 +45,7 @@ context.theme = copy(theme); run('savedThemes.Ocean = theme; confirmedLights = s
   assert.equal($('themeSaveBtn').hidden,true); assert.equal($('themeSaveHint').textContent,'Saved to “Ocean”');
   posts = [];
   await run('adjustSetting({speed:.6}, "speed")');
-  assert.deepEqual(copy(posts[0]),{path:'/api/set',body:{light:'all',settings:{speed:.6},theme:'Ocean'},message:'Saved speed to “Ocean”'});
+  assert.deepEqual(copy(posts[0]),{path:'/api/set',body:{light:'all',preview_light:'a',settings:{speed:.6},theme:'Ocean'},message:'Saved speed to “Ocean”'});
   assert.equal(run('savedThemes.Ocean.speed'),.6);
   assert.equal($('themeSaveBtn').hidden,true);
   await run('playLook("Ocean", theme, true)'); // an old tile callback must use the newly saved speed

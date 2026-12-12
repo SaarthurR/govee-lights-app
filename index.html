@@ -623,6 +623,7 @@
   .has-haptic:has(> .haptic:active) > .switch::after { width:28px; }
   .has-haptic:has(> .haptic:active) > .switch:checked::after { transform:translateX(18px); }
   .bulb { transition:background-color 150ms linear, scale 150ms var(--ease-out); }
+  #strip.playing .bulb { transition-property:scale; }
   #strip.sweeping .bulb { transition:background-color 320ms var(--ease-out), scale 150ms var(--ease-out); }  /* each bulb fades into the new look as the sweep reaches it */
   .btn.dark:disabled { opacity:1; background:var(--soft); color:var(--mute); border-color:var(--soft); }
   button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible, a:focus-visible { outline:2px solid var(--ink); outline-offset:2px; }
@@ -1252,8 +1253,10 @@ const where = () => light === 'all' ? 'all lights' : nameOf(light);
 const OFFLINE = 'Can’t reach the app. Check it’s still running on your computer.';
 async function post(path, body, okMsg, reconcile = true) {
   try {
+    const sent = performance.now();
     const r = await fetch(path, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({light, ...body})});
     const j = await r.json();
+    if (j.preview && j.preview.light === lead()) acceptPreview(j, sent, false);
     if (j.error) toast(j.error, true); else if (okMsg) toast(okMsg);
     if (reconcile) await refresh();
     return j;
@@ -1268,16 +1271,25 @@ const setFlag = (key, enabled) => queueControl(flagPaths[key], {enabled}, null, 
 
 function overlayControls() {
   const lights = {...confirmedLights};
-  for (const {keys, patch, frames} of controlWrites) {
-    if (!patch) continue;
+  for (const {keys, patch, frames, path, group} of controlWrites) {
     for (const k of keys) {
       const old = lights[k]; if (!old) continue;
-      const next = {...old, ...patch};
-      if (!('effect' in patch) && (old.effect === 'scene' || old.effect === 'white' && ('colors' in patch || 'animation' in patch))
-          && Object.keys(patch).some(f => f !== 'on' && f !== 'brightness')) next.effect = 'solid';
+      const undoing = path === '/api/undo';
+      const change = undoing ? old.undo_look : patch;
+      if (!change) continue;
+      const next = {...old, ...change};
+      const renderFields = Object.keys(change).filter(f => f !== 'on' && f !== 'brightness');
+      if (!('effect' in change) && (old.effect === 'scene' || old.effect === 'white' && ('colors' in change || 'animation' in change))
+          && renderFields.length) next.effect = 'solid';
       if (next.effect === 'white' && old.effect !== 'white') next.before_white = old.effect === 'scene' ? 'solid' : old.effect;
-      if (next.effect !== 'scene') { next.scene = null; next.paused = false; }
-      if (['effect', 'colors', 'speed', 'amount', 'kelvin', 'animation', 'bulbs'].some(f => f in patch)) next.frame = previewFrame(next, frames);
+      if (next.effect !== 'scene') { next.scene = null; if (next.effect !== 'white') next.paused = false; }
+      if (renderFields.length) next.frame = previewFrame(next, frames);
+      if (renderFields.length || next.on !== old.on || next.paused !== old.paused) next.preview = null;
+      if (undoing) next.undo_look = null;
+      else if (!group?.saved && renderFields.some(f => !same(old[f], next[f]))) {
+        next.undo_look = Object.fromEntries(['effect', 'colors', 'speed', 'amount', 'scene', 'kelvin', 'animation', 'bulbs'].map(f => [f, old[f]]));
+        if (next.on !== old.on && next.effect !== 'scene') next.undo_look.on = old.on;
+      }
       lights[k] = next;
     }
   }
@@ -1322,7 +1334,7 @@ async function writeControls() {
   writingControl = true;
   const item = controlWrites[0]; item.started = true;
   const body = item.group?.saved ? {...item.body, again:true} : item.body;
-  const result = await post(item.path, body, item.msg, false);
+  const result = await post(item.path, {...body, preview_light:lead()}, item.msg, false);
   if (result?.ok) {
     if (typeof item.group === 'object') item.group.saved = true;
     if (result.lights) Object.assign(confirmedLights, result.lights);
@@ -1346,6 +1358,7 @@ async function writeControls() {
 }
 
 // previews: tiny strips animated from frames the server rendered with the real effect code
+const blendedEffects = new Set(['wave', 'smoothwave', 'shimmer', 'aurora', 'breathe', 'rainbow']);
 function tile(box, name, frames, onclick, blend = false) {
   const b = document.createElement('button'); b.className = 'tile';
   const cv = document.createElement('canvas'); cv.width = 240; cv.height = 26;
@@ -1439,10 +1452,10 @@ async function loadPreviews() {
     p.groups.forEach(([title, items]) => {
       const g = document.createElement('div'); g.className = 'group';
       g.innerHTML = `<div class="group-title">${title}</div><div class="grid"></div>`; $('groups').appendChild(g);
-      items.forEach(([name, s, frames]) => { const b = tile(g.lastChild, name, frames, () => playLook(name, s)); b.dataset.look = JSON.stringify(s); });
+      items.forEach(([name, s, frames]) => { const b = tile(g.lastChild, name, frames, () => playLook(name, s), blendedEffects.has(s.effect)); b.dataset.look = JSON.stringify(s); });
     });
     Object.entries(p.effects).forEach(([e, frames]) => {
-      const b = tile($('effects'), NAMES[e] || e, frames, () => set({effect:e, on:true}, `${NAMES[e] || e} on ${where()}`), e === 'wave' || e === 'smoothwave');
+      const b = tile($('effects'), NAMES[e] || e, frames, () => set({effect:e, on:true}, `${NAMES[e] || e} on ${where()}`), blendedEffects.has(e));
       b.dataset.e = e;
     });
     fxKey = ''; syncControls(); drawTimers();
@@ -1530,7 +1543,7 @@ async function loadThemes() {
   $('themesHint').style.display = list.length ? 'none' : '';
   smooth($('mythemes'), '.wrap', () => { $('mythemes').innerHTML = ''; list.forEach(([name, s, frames]) => {
     const w = document.createElement('div'); w.className = 'wrap'; w.dataset.key = name; $('mythemes').appendChild(w);
-    const b = tile(w, name, frames, () => playLook(name, s, true)); b.dataset.look = JSON.stringify(s);
+    const b = tile(w, name, frames, () => playLook(name, s, true), blendedEffects.has(s.effect)); b.dataset.look = JSON.stringify(s);
     const more = document.createElement('button'); more.className = 'more'; more.dataset.theme = name;
     more.setAttribute('aria-label', `More for ${name}`); more.setAttribute('aria-haspopup', 'menu'); more.setAttribute('aria-expanded', 'false');
     more.innerHTML = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="18" cy="12" r="1.2"/></svg>';
@@ -2115,6 +2128,7 @@ function syncControls() {
   $('motionControls').style.display = full ? '' : 'none';
   if (N !== (full ? s.capabilities.bulbs : 0)) {
     N = full ? s.capabilities.bulbs : 0; sel.clear(); last = null; $('strip').replaceChildren();
+    onStrip = [];
     buildStrip();
   }
   $('power').classList.toggle('on', !!s.on); $('power').setAttribute('aria-pressed', !!s.on);
@@ -2162,15 +2176,69 @@ function draw() {
 // a new look runs down the preview one bulb at a time, like a painter; the light itself already changed at once
 let themePreview = null;
 const SWEEP_MS = 600;
-let lookKey = '', lookLight = '', onStrip = [], swept = null, sweepRaf = 0;
+let lookKey = '', lookLight = '', onStrip = [], swept = null, stripRaf = 0, stripVisible = false, previewingStrip = false;
 const lookOf = s => s ? JSON.stringify(['on', 'effect', 'colors', 'scene', 'animation', 'kelvin', 'bulbs'].map(k => s[k])) : '';
 const sweepFront = (ms, n) => Math.floor(ms / SWEEP_MS * n);  // bulbs before this index show the new look
+
+let clockOffset, clockTarget, clockAt, clockTime, shortestRtt = Infinity;
+function syncPreviewClock(serverAt, sent, received) {
+  const rtt = Math.max(1, received - sent);
+  const offset = serverAt - (sent + received) / 2;
+  shortestRtt = Math.min(shortestRtt, rtt);
+  if (clockOffset === undefined) clockOffset = clockTarget = offset;
+  else clockTarget += (offset - clockTarget) * .2 * (shortestRtt / rtt) ** 2;  // a stalled poll is a poor midpoint sample
+}
+function previewTime(now) {
+  const correction = Math.max(0, now - (clockAt ?? now)) * .15;
+  clockOffset += Math.max(-correction, Math.min(correction, clockTarget - clockOffset));
+  clockAt = now;
+  return clockTime = Math.max(clockTime ?? -Infinity, now + clockOffset);
+}
+function acceptPreview({preview, lights}, sent, sync = true) {
+  if (!preview || !lights[preview.light]) return;
+  if (sync || clockOffset === undefined) syncPreviewClock(preview.at, sent, performance.now());
+  const s = lights[preview.light], stride = s.capabilities.bulbs * 3;
+  const rgb = Uint8Array.from(atob(preview.rgb), c => c.charCodeAt(0));
+  const frames = [];
+  for (let i = 0; i < rgb.length; i += stride) frames.push(rgb.subarray(i, i + stride));
+  s.preview = {tick: preview.tick, fps: preview.fps, blend: preview.blend, frames};
+}
+const mixPreview = (a, b, fraction) => a.map((v, i) => Math.round(v + (b[i] - v) * fraction));
+let playback;
+function samplePreview(clip, key, now) {
+  if (!clip) { playback = null; return; }
+  const {tick, fps, frames, blend} = clip, last = frames.length - 1;
+  const at = Math.max(0, Math.min(last, previewTime(now) * fps / 1000 - tick));
+  const index = Math.floor(at), fraction = at - index;
+  let frame = blend && fraction ? mixPreview(frames[index], frames[index + 1], fraction) : frames[index];
+  if (playback?.key !== key) playback = {key};
+  if (playback.clip !== clip && playback.ended && at < last) {
+    playback.recovery = {from: playback.frame, start: now, nextTick: tick + index + 1};
+  }
+  if (playback.recovery) {
+    const progress = (now - playback.recovery.start) / 150;
+    if (blend && progress < 1) frame = mixPreview(playback.recovery.from, frame, progress);
+    else if (!blend && tick + index < playback.recovery.nextTick) frame = playback.recovery.from;
+    else playback.recovery = null;
+  }
+  Object.assign(playback, {clip, frame, ended: at === last});
+  return frame;
+}
+function scheduleStrip() {
+  if (!stripVisible || document.hidden) {
+    if (stripRaf) cancelAnimationFrame(stripRaf);
+    stripRaf = 0;
+  } else if (!stripRaf && (swept || cur()?.preview && !playback?.ended)) {
+    stripRaf = requestAnimationFrame(() => { stripRaf = 0; paintStrip(); });
+  }
+}
 function paintStrip() {
-  const s = cur(), f = s ? s.frame || previewFrame(s) : null;  // off shows the look dimmed, so the strip says what comes back
+  const s = cur(), now = performance.now();
   const bulbs = $('strip').querySelectorAll('.bulb'), k = lookOf(s);
   const preview = themePreview?.frame;
   if (preview?.length) {
-    $('strip').classList.remove('sweeping');
+    previewingStrip = true;
+    $('strip').classList.remove('playing', 'sweeping');
     bulbs.forEach((b, i) => { b.style.background = `rgb(${preview[Math.floor(i * preview.length / bulbs.length)]})`; });
     return;
   }
@@ -2178,17 +2246,23 @@ function paintStrip() {
     swept = lookKey && light === lookLight && !controlWrites.length && !colorDragging && !$('colorPicker').matches(':popover-open') && !matchMedia('(prefers-reduced-motion: reduce)').matches && onStrip.length === bulbs.length ? {t0: performance.now(), old: onStrip.slice()} : null;
     lookKey = k; lookLight = light;
   }
-  const front = swept ? sweepFront(performance.now() - swept.t0, bulbs.length) : Infinity;
+  const front = swept ? sweepFront(now - swept.t0, bulbs.length) : Infinity;
   if (front >= bulbs.length) swept = null;
   $('strip').classList.toggle('sweeping', !!swept);
+  $('strip').classList.toggle('playing', !!s?.preview || controlWrites.some(w => w.keys.includes(lead()) && (w.patch || w.path === '/api/undo')));
+  const buffered = samplePreview(s?.preview, s && `${lead()}|${s.speed}|${s.amount}|${bulbs.length}|${k}`, now);
+  const f = s && !buffered ? s.frame || previewFrame(s) : null;  // off shows the look dimmed, so the strip says what comes back
   const level = s?.brightness ?? 100;
   bulbs.forEach((b, i) => {
-    const rgb = f?.[i];
+    const rgb = buffered?.subarray(i * 3, i * 3 + 3) || f?.[i];
     const color = rgb ? `color-mix(in srgb, rgb(${rgb}) ${s.on ? 25 + .75 * level : 22}%, var(--socket))` : '';
-    b.style.background = onStrip[i] = i < front ? color : swept.old[i];
+    const next = i < front ? color : swept.old[i];
+    if (previewingStrip || onStrip[i] !== next) b.style.background = next;
+    onStrip[i] = next;
   });
+  previewingStrip = false;
   onStrip.length = bulbs.length;
-  if (swept && !sweepRaf) sweepRaf = requestAnimationFrame(() => { sweepRaf = 0; paintStrip(); });
+  scheduleStrip();
 }
 // Use the cached look clip or a lightweight frame while the app renders the real one.
 function previewFrame(s, frames) {
@@ -2268,7 +2342,9 @@ function drawChips(p) {  // a chip ending in … fills the box for you to finish
   $('askText').placeholder = ASKS[p];
 }
 function pickTab(k) {
-  if (light !== k) controlEpoch++;
+  const changed = light !== k;
+  const switched = changed && !!light;
+  if (changed) controlEpoch++;
   $('colorPicker').hidePopover(); light = k;
   if ((compactControls.matches || page === 'scenes') && scenesFor !== light) loadOnlightScenes();
   sel.clear(); last = null;
@@ -2276,6 +2352,7 @@ function pickTab(k) {
   fxKey = ''; loadSchedule();
   try { localStorage.light = k; } catch (_) {}
   markTabs(); showTab(); shownColors = ''; syncControls(); draw();
+  if (switched) refresh(true);
 }
 let page = 'control', onlightRead = 0, scenesFor = '', importedFor = '';
 function showPage(p) {
@@ -3258,6 +3335,7 @@ function modelDone(how) {
 let disconnected = false, serverVersion = '', downSince = 0, newSince = 0, restarting = false, reopeningPhone = false;
 async function refresh(quick) {  // quick = only the bulbs; the rest of the page syncs every 4th poll
   if (reopeningPhone) return;
+  const sent = performance.now();
   const read = ++stateRead, epoch = controlEpoch, target = light;
   const controller = state?.phone_access?.remote ? new AbortController() : null;
   const timeout = controller && setTimeout(() => controller.abort(), 6000);
@@ -3275,6 +3353,7 @@ async function refresh(quick) {  // quick = only the bulbs; the rest of the page
     const incoming = await response.json();
     if (epoch !== controlEpoch || read < stateApplied || target !== light) return;
     stateApplied = read;
+    if (incoming.preview) acceptPreview(incoming, sent);
     // Polls only include the selected light's bulbs. Keep a frame for the other tabs.
     for (const [k, s] of Object.entries(incoming.lights)) {
       const old = confirmedLights[k];
@@ -3320,14 +3399,16 @@ async function refresh(quick) {  // quick = only the bulbs; the rest of the page
   bootStep('lights');
   if (state.phone_access?.remote) bootEnd('Ready');
 }
-// the lights change 12 times a second; polling about twice per change shows every step, so the live strip does not stutter
+// A poll refreshes the look and forecast. Display refreshes play the buffered light ticks.
 let polls = 0, listsAt = -Infinity, chatAt = 0, readingSchedule = false, readingThemes = false, shownThemesRevision;
 async function poll() {
+  const sent = performance.now();
   try {  // one bad draw must not stop the page from updating
     await refresh(!state?.phone_access?.remote && polls++ % 4 > 0);  // WAN polls take longer, so each also updates the controls
     if (!document.hidden && performance.now() - listsAt > 850) { listsAt = performance.now(); refreshLists(); }
   } catch (e) { console.error(e); }
-  if (!reopeningPhone) setTimeout(poll, document.hidden ? 2000 : state?.phone_access?.remote ? 100 : 40);
+  const delay = state?.phone_access?.remote ? Math.max(150, 750 - (performance.now() - sent)) : 150;
+  if (!reopeningPhone) setTimeout(poll, document.hidden ? 2000 : delay);
 }
 function refreshLists() {  // other phones and Claude change these too; each redraws only when its data changed
   if (!readingSchedule && (page === 'schedule' || page === 'settings')) {
@@ -3411,6 +3492,10 @@ if (document.documentElement.dataset.shell) {
     }
   });
 }
+new IntersectionObserver(([entry]) => {
+  stripVisible = entry.isIntersecting; scheduleStrip();
+}).observe($('strip'));
+document.addEventListener('visibilitychange', scheduleStrip);
 requestAnimationFrame(animate);
 loadPreviews(); poll();
 </script>

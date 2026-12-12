@@ -5,6 +5,7 @@ const vm = require('node:vm');
 const html = fs.readFileSync(`${__dirname}/../index.html`, 'utf8');
 const extract = (start, end) => html.slice(html.indexOf(start), html.indexOf(end, html.indexOf(start)));
 const context = {
+  performance,
   light: '', page: 'control', state: {lights: {}}, localStorage: {light: 'forgotten'},
   ids() { return Object.keys(context.state.lights); },
   pickTab(k) { context.light = k; },
@@ -25,6 +26,7 @@ delete context.state.lights.b; context.fixLight(); assert.equal(context.light, '
 // A light switch can expose controls before its selected-frame poll arrives.
 const paintButton = {disabled: false};
 const drawContext = {
+  performance, controlWrites: [],
   light: 'a', state: {lights: {a: {frame: [[1, 2, 3]]}, b: {}}}, sel: new Set([0]),
   ids() { return Object.keys(drawContext.state.lights); }, cur: () => null, paintHex: () => '#ffffff', pickerFor: null,
   $: id => id === 'paintBtn' ? paintButton : {classList: {toggle() {}}, querySelectorAll: () => [], style: {}},
