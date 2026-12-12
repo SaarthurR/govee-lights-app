@@ -509,7 +509,13 @@
   #tabs:has(> :nth-child(4)) button { flex-shrink:0; }
   /* desktop: 2 lights + All until you point at the row (or tab into it), then it opens to every light */
   @media (min-width:561px) and (hover:hover) {
-    #tabs:has(> :nth-child(4)) button { transition:color 200ms var(--ease-out), max-width 300ms var(--ease-out), padding 300ms var(--ease-out), margin 300ms var(--ease-out), border-width 300ms var(--ease-out), opacity 200ms var(--ease-out); max-width:16em; overflow:hidden; white-space:nowrap; }
+    #tabs:has(> :nth-child(4)) button { transition:color 200ms var(--ease-out), max-width 300ms var(--ease-out), padding 300ms var(--ease-out), margin 300ms var(--ease-out), border-width 300ms var(--ease-out), opacity 200ms var(--ease-out); max-width:var(--w, 16em); overflow:hidden; white-space:nowrap; }  /* --w = its real width (sizeTabs), so it grows evenly */
+    #tabs:has(> :nth-child(4)) { flex-direction:row-reverse; justify-content:flex-start; }  /* laid out from the right (order set in markTabs), so opening grows left and the short row never moves */
+    #tabRow:has(> #tabs > :nth-child(4)) { gap:4px; align-items:center; }
+    #tabRow:has(> #tabs > :nth-child(4)) .tabArrow { display:grid; position:static; translate:none; flex:none; }
+    #tabRow:not(.more-l) .tabArrow.l, #tabRow:not(.more-r) .tabArrow.r { opacity:.35; cursor:default; }
+    #tabs:has(> :nth-child(4)) { margin-inline:0; padding-inline:6px; scroll-padding-inline:28px; }
+    #tabRow.more-l > #tabs { --fl:24px; } #tabRow.more-r > #tabs { --fr:24px; }
     #tabRow:not(:hover, :focus-within) #tabs:has(> :nth-child(4)) button.extra { max-width:0; padding-inline:0; border-width:0; margin-left:-8px; opacity:0; }  /* -8px eats its flex gap */
     #tabs button.pinned::after { content:""; display:inline-block; width:5px; height:5px; margin-inline-start:6px; border-radius:50%; background:currentColor; vertical-align:middle; }
   }
@@ -2884,12 +2890,20 @@ function updatePicker(rebuilt = false) {
   if (!row.hidden && (rebuilt || wasHidden)) showTab();  // ordinary polls leave the user's scroll alone
 }
 // the picker row scrolls sideways when the lights don't fit (prev/next as in Embla, no library)
+const tabOrder = () => { const bs = [...$('tabs').children], extra = b => b.classList.contains('extra'); return desktopPicker.matches && bs.length > 3 ? [...bs.filter(extra), ...bs.filter(b => !extra(b))] : bs; };  // as shown: on desktop the hidden lights sit left of the short row
+function sizeTabs() {  // each light's real width, so opening the row grows every tab evenly
+  const bs = [...$('tabs').children], ref = bs.find(b => !b.classList.contains('extra')); if (!ref) return;
+  const cs = getComputedStyle(ref), ctx = sizeTabs.ctx ||= document.createElement('canvas').getContext('2d'); ctx.font = cs.font;
+  const pad = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight) + 2 * parseFloat(cs.borderLeftWidth) + 2;
+  for (const b of bs) b.style.setProperty('--w', Math.ceil(ctx.measureText(b.textContent).width + pad + (b.classList.contains('pinned') ? 11 : 0)) + 'px');
+}
 function reveal(b, behavior, direction = 0) {  // scroll a light fully past the edge fades; never scrolls the page
   const t = $('tabs'), r = b.getBoundingClientRect(), q = t.getBoundingClientRect(), cs = getComputedStyle(t), pl = parseFloat(cs.scrollPaddingLeft) || 0, pr = parseFloat(cs.scrollPaddingRight) || 0;
   const left = Math.min(0, r.left - q.left - pl), right = Math.max(0, r.right - q.right + pr);
   // At either end, leave no fade or arrow for a few pixels of padding.
-  const d = direction <= 0 && b === t.firstElementChild ? -t.scrollLeft :
-    direction >= 0 && b === t.lastElementChild ? t.scrollWidth :
+  const order = tabOrder();
+  const d = direction <= 0 && b === order[0] ? -t.scrollWidth :
+    direction >= 0 && b === order.at(-1) ? t.scrollWidth :
     direction > 0 ? right : direction < 0 ? left : left || right;
   t.scrollBy({left: d, behavior});
 }
@@ -2904,19 +2918,22 @@ function pinTab(k) {  // right-click a light: keep it in the short row (2 at mos
 const showTab = () => { const b = $('tabs').querySelector('.on'); if (b) reveal(b, 'auto'); edges(); };
 function edges() {  // fade and arrow only on a side that has more lights
   const t = $('tabs'), w = $('tabRow'), a = document.activeElement;
-  w.classList.toggle('more-l', t.scrollLeft > 1); w.classList.toggle('more-r', t.scrollLeft < t.scrollWidth - t.clientWidth - 1);
+  const max = t.scrollWidth - t.clientWidth, x = getComputedStyle(t).flexDirection === 'row-reverse' ? max + t.scrollLeft : t.scrollLeft;  // row-reverse counts scrollLeft from the right, 0 down to -max
+  w.classList.toggle('more-l', x > 1); w.classList.toggle('more-r', x < max - 1);
   for (const [id, more] of [['tabPrev', w.classList.contains('more-l')], ['tabNext', w.classList.contains('more-r')]]) $(id).setAttribute('aria-disabled', !more);  // phones keep both arrows, dimmed at an end
   if (a?.classList.contains('tabArrow') && !a.offsetParent) $(a.id === 'tabNext' ? 'tabPrev' : 'tabNext').focus({preventScroll: true});  // its arrow just hid at the end: focus the other one
 }
 $('tabs').oncontextmenu = e => { const k = e.target.dataset.k; if (canPin(k)) { e.preventDefault(); pinTab(k); } };
-$('tabs').addEventListener('wheel', e => {  // a mouse wheel scrolls the row sideways; stops at the ends so the page still scrolls
+$('tabs').addEventListener('wheel', e => {  // a mouse wheel scrolls the row sideways; at an end it stays put instead of scrolling the page
   const t = $('tabs'), dy = e.deltaY * (e.deltaMode ? 16 : 1); if (Math.abs(dy) <= Math.abs(e.deltaX)) return;
-  if (dy < 0 ? t.scrollLeft <= 0 : t.scrollLeft >= t.scrollWidth - t.clientWidth - 1) return;
+  if (t.scrollWidth <= t.clientWidth + 1) return;  // nothing to scroll: the page scrolls as usual
   t.scrollLeft += dy; e.preventDefault();
 }, {passive: false});
-function stepTabs(d) {  // arrow buttons: the next light that is hidden or half hidden on that side
-  const t = $('tabs'), q = t.getBoundingClientRect(), bs = [...t.children], cs = getComputedStyle(t), pl = parseFloat(cs.scrollPaddingLeft) || 0, pr = parseFloat(cs.scrollPaddingRight) || 0;
-  const b = d > 0 ? bs.find(b => b.getBoundingClientRect().right > q.right - pr + 1) : bs.findLast(b => b.getBoundingClientRect().left < q.left + pl - 1);
+function stepTabs(d) {  // arrow buttons: the next fully hidden light on that side (so every click moves at least one light), else the half hidden one
+  const t = $('tabs'), q = t.getBoundingClientRect(), bs = tabOrder().filter(b => b.offsetWidth), cs = getComputedStyle(t), pl = parseFloat(cs.scrollPaddingLeft) || 0, pr = parseFloat(cs.scrollPaddingRight) || 0;
+  const L = q.left + pl, R = q.right - pr, box = b => b.getBoundingClientRect();
+  const b = d > 0 ? bs.find(b => box(b).left >= R - 1) || bs.findLast(b => box(b).right > R + 1)
+    : bs.findLast(b => box(b).right <= L + 1) || bs.find(b => box(b).left < L - 1);
   if (b) reveal(b, 'smooth', d);
 }
 $('tabs').addEventListener('scroll', edges, {passive: true});
@@ -2945,6 +2962,9 @@ function markTabs() {
       b.title = label;
     }
   });
+  const shown = tabOrder(), many = desktopPicker.matches && shown.length > 3;
+  shown.forEach((b, i) => { b.style.order = many ? shown.length - i : ''; });  // the row is row-reverse on desktop: reverse it back
+  if (desktopPicker.matches) sizeTabs();
 }
 desktopPicker.addEventListener('change', () => { if (state) markTabs(); });
 function fixLight() {  // keep the picked light valid when lights are added, renamed or forgotten
@@ -3194,7 +3214,7 @@ $('tabs').onkeydown = e => {  // arrow keys move between lights, as in any tab l
   if (e.key.toLowerCase() === 'p' && !e.altKey && !e.ctrlKey && !e.metaKey && canPin(k)) {
     e.preventDefault(); if (!e.repeat) pinTab(k); return;
   }
-  const d = {ArrowRight: 1, ArrowLeft: -1}[e.key], bs = [...$('tabs').children], i = bs.indexOf(e.target); if (!d || i < 0) return;
+  const d = {ArrowRight: 1, ArrowLeft: -1}[e.key], bs = tabOrder(), i = bs.indexOf(e.target); if (!d || i < 0) return;
   const b = bs[(i + d + bs.length) % bs.length]; b.focus(); pickTab(b.dataset.k); e.preventDefault();
 };
 document.querySelectorAll('#power, #pages button, #favBtn, #timerSheet .seg button, #useSched, #timerFade, #timerOnce, [data-page=settings] input.switch:not(#hapticsOn)').forEach(tapHaptic);
