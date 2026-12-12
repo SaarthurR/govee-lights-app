@@ -87,9 +87,18 @@
     };
   }
   if (waiting || issue === 'off') {
+    const onlineMessage = [heading.textContent, detail.textContent];
+    function showSide() {
+      const phoneOffline = navigator.onLine === false;
+      [heading.textContent, detail.textContent] = phoneOffline
+        ? ['Your phone is offline', 'Check your Wi-Fi or cellular connection.'] : onlineMessage;
+      action.hidden = phoneOffline && issue === 'off';
+      if (action.hidden) { steps.hidden = true; action.setAttribute('aria-expanded', 'false'); }
+    }
     let checking = false;
     async function retry() {
-      if (checking) return;
+      if (waiting) showSide();
+      if (navigator.onLine === false || checking) return;
       checking = true;
       const controller = new AbortController(), timeout = setTimeout(() => controller.abort(), 4500);
       try {
@@ -97,6 +106,11 @@
         if (response.headers.get('X-Lights-Response') === '1' && (issue !== 'off' || response.ok)) location.replace('/');
       } catch (_) {} finally { clearTimeout(timeout); checking = false; }
     }
+    if (waiting) {
+      showSide();
+      addEventListener('offline', showSide);
+    }
+    addEventListener('online', retry);
     if (issue === 'offline') action.onclick = retry;
     setInterval(retry, 4000);
   }

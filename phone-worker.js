@@ -1,5 +1,5 @@
 // The only stored response is the standalone phone status page.
-const offlineCache = 'lights-offline-v1';
+const offlineCache = 'lights-offline-v2';
 const offlineURL = '/phone-offline';
 
 self.addEventListener('install', event => {
@@ -25,7 +25,7 @@ self.addEventListener('fetch', event => {
   event.respondWith((async () => {
     const controller = new AbortController(), timeout = setTimeout(() => controller.abort(), 6000);
     try {
-      const response = await fetch(event.request, {cache:'no-store', signal:controller.signal});
+      const response = await fetch(event.request, {cache:'no-cache', signal:controller.signal});
       if (response.headers.get('X-Lights-Response') === '1') return response;
     } catch (_) {} finally { clearTimeout(timeout); }
     return (await (await caches.open(offlineCache)).match(offlineURL)) || Response.error();

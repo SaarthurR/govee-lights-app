@@ -166,7 +166,7 @@
   html { -webkit-text-size-adjust:100%; text-size-adjust:100%; scrollbar-gutter:stable both-edges; background:var(--bg); }
   @media (pointer:coarse) { html { font:-apple-system-body; } }
   html[data-standalone] { overscroll-behavior:none; }
-  html:has(#boot), html:has(dialog[open]) { overflow:hidden; }  /* the page behind a popup or the launch bar never scrolls */
+  html:not(.booted):has(#boot), html:has(dialog[open]) { overflow:hidden; }
   .upd { display:flex; flex-direction:column; align-items:center; gap:8px; padding:24px; text-align:center; }
   .card.upd h2 { margin:8px 0 0; }
   .upd-mark { display:grid; place-items:center; width:72px; height:72px; }
@@ -653,7 +653,7 @@
     main:has(#askCard:not([hidden])) { padding-bottom:calc(84px + env(safe-area-inset-bottom)); }
   }
   @media (max-width:560px) {
-    :root { --nav-edge:var(--nav-height, calc(56px + env(safe-area-inset-bottom))); }
+    :root { --nav-row:56px; --nav-edge:calc(var(--nav-row) + 1px + env(safe-area-inset-bottom)); }
     header { display:grid; grid-template-columns:auto minmax(0, 1fr) auto; margin-bottom:16px; gap:8px 4px; }
     header { container-type:inline-size; }
     #addLights { justify-self:end; text-align:right; overflow-wrap:normal; }  /* break between words, never inside "Manage" */
@@ -662,8 +662,8 @@
     h1 { font-size:1.625rem; margin-right:auto; }
     .head-right { order:1; }
     #askCard:not(.open) { bottom:calc(11px + var(--nav-edge)); }
-    main:has(#askCard:not([hidden])) { padding-bottom:calc(80px + var(--nav-edge)); }
-    body:has(#app:not([hidden]) #askCard:not([hidden])) #toast { bottom:calc(72px + var(--nav-edge)); }
+    body:not([data-view=settings]):has(#app:not([hidden]) #askCard:not([hidden])) main { padding-bottom:calc(80px + var(--nav-edge)); }
+    body:not([data-view=settings]):has(#app:not([hidden]) #askCard:not([hidden])) #toast { bottom:calc(72px + var(--nav-edge)); }
     .head-right > .btn { display:none; }
     #phoneSettingsRow { display:flex; }
     #addLights { margin-right:0; }
@@ -685,14 +685,18 @@
     @container (max-width:10.5rem) { #tabs button { flex-basis:100% !important; } }
     .lrow .lhead .field.bulbs { min-height:44px; }
     .pages { position:fixed; left:0; right:0; bottom:0; z-index:10; flex-wrap:nowrap; container-type:inline-size; gap:0; margin:0; padding:0 max(8px, env(safe-area-inset-right)) env(safe-area-inset-bottom) max(8px, env(safe-area-inset-left)); border:0; border-top:1px solid var(--line); background:var(--card); }
-    .pages button { flex:1 1 0; min-width:0; flex-direction:column; justify-content:center; gap:3px; min-height:56px; padding:6px 4px 4px; font-size:0.6875rem; }
+    .pages button { flex:1 1 0; min-width:0; flex-direction:column; justify-content:center; gap:3px; height:var(--nav-row); padding:6px 4px 4px; font-size:0.6875rem; }
     .pages button.on::after { display:none; }
     .pages span { max-width:100%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
     /* big text or zoom: 5 labels no longer fit one row, so show icons only (labels stay for screen readers) */
     @container (max-width:18rem) { .pages span { position:absolute; width:1px; height:1px; clip-path:inset(50%); } }
     .pages .i { width:24px; height:24px; }
-    main { padding-bottom:calc(32px + var(--nav-edge)); }
+    main, main:has(#askCard:not([hidden])) { padding-bottom:calc(32px + var(--nav-edge)); }
     #toast { bottom:calc(16px + var(--nav-edge)); }
+    #power { width:64px; height:44px; margin:4px 0; border-radius:22px; }
+    #power::after { top:4px; left:4px; width:36px; height:36px; }
+    #bright { height:52px; --h:8px; --t:34px; }
+    #bright.drag { --h:14px; }
     .head-right { flex-direction:column; align-items:stretch; }
     .tabs button { flex:1 1 auto; }
     .strip { grid-template-columns:repeat(12, minmax(0, 1fr)); gap:4px; }
@@ -1081,10 +1085,13 @@
 let govee = {connected:false, devices:[]}, sceneRead = 0;
 let N = 0, light = '', state = null, sel = new Set(), last = null, clips = [];
 const $ = id => document.getElementById(id);
-new ResizeObserver(() => {
-  const pages = $('pages');
-  document.documentElement.style.setProperty('--nav-height', pages.offsetHeight + 'px');
-}).observe($('pages'));
+const visibleCanvases = new WeakSet();
+const watchCanvas = new IntersectionObserver(entries => {
+  for (const {target, isIntersecting} of entries) {
+    if (isIntersecting) visibleCanvases.add(target);
+    else visibleCanvases.delete(target);
+  }
+});
 const hex = h => [1,3,5].map(i => parseInt(h.slice(i,i+2),16));
 const toHex = c => '#' + c.map(x => Math.round(x).toString(16).padStart(2,'0')).join('');
 const NAMES = {wave:'Wave', smoothwave:'Smooth wave', shimmer:'Shimmer', twinkle:'Twinkle', comet:'Comet', fire:'Fire', aurora:'Aurora', solid:'Solid', pattern:'Pattern', chase:'Chase', march:'March', breathe:'Breathe', rainbow:'Rainbow'};
@@ -1140,28 +1147,43 @@ const set = (s, msg) => post('/api/set', {settings: s}, msg || `Updated ${where(
 const undo = () => post('/api/undo', {}, 'Went back one step');
 
 // previews: tiny strips animated from frames the server rendered with the real effect code
-function tile(box, name, frames, onclick) {
+function tile(box, name, frames, onclick, blend = false) {
   const b = document.createElement('button'); b.className = 'tile';
   const cv = document.createElement('canvas'); cv.width = 240; cv.height = 26;
   const s = document.createElement('span'); s.textContent = name;
   b.append(cv, s); b.onclick = async e => { pressed = b; markLooks(); try { await onclick(e); } finally { if (pressed === b) pressed = null; markLooks(); } }; box.appendChild(b);
-  clips.push({cv, frames}); return b;
+  clips.push({cv, frames, blend}); watchCanvas.observe(cv); return b;
 }
-function animate() {
-  const f = Math.floor(performance.now() / 83);
-  clips = clips.filter(c => c.cv.isConnected);
-  for (const {cv, frames} of clips) {
-    if (!frames?.length) continue;
-    const ctx = cv.getContext('2d'), fr = frames[f % frames.length], w = cv.width / fr.length;
+function animate(ts) {
+  const time = ts * .012, f = Math.floor(time), fraction = time - f;
+  clips = clips.filter(c => {
+    if (c.cv.isConnected) return true;
+    watchCanvas.unobserve(c.cv); return false;
+  });
+  for (const clip of clips) {
+    const {cv, frames, blend} = clip;
+    if (!visibleCanvases.has(cv) || !frames?.length) continue;
+    const fr = frames[f % frames.length];
+    const next = blend && frames[(f + 1) % frames.length];
+    if ((!next || fr === next) && clip.drawn === fr) continue;
+    clip.drawn = fr;
+    const ctx = cv.getContext('2d'), w = cv.width / fr.length;
     ctx.clearRect(0, 0, cv.width, cv.height);
     const glow = cv.classList.contains('glow'), y = cv.height / 2, r = Math.min(w / 2 - 1.5, cv.height * .31);
-    fr.forEach((c, i) => { ctx.fillStyle = `rgb(${c})`; if (glow) { ctx.shadowColor = `rgba(${c},.9)`; ctx.shadowBlur = r * 1.6; } ctx.beginPath(); ctx.arc(w * i + w / 2, y, r, 0, 7); ctx.fill(); });
+    fr.forEach((color, i) => {
+      const c = next ? color.map((v, j) => Math.round(v + (next[i][j] - v) * fraction)) : color;
+      ctx.fillStyle = `rgb(${c})`;
+      if (glow) { ctx.shadowColor = `rgba(${c},.9)`; ctx.shadowBlur = r * 1.6; }
+      ctx.beginPath(); ctx.arc(w * i + w / 2, y, r, 0, 7); ctx.fill();
+    });
   }
   requestAnimationFrame(animate);
 }
 async function loadPreviews() {
   try {
-    const p = await (await fetch('/api/previews')).json();
+    const response = await fetch('/api/previews');
+    if (!response.ok) throw new Error('Previews unavailable');
+    const p = await response.json();
     bootStep('looks');
     $('groups').replaceChildren(); $('effects').replaceChildren();  // a retry after a failed loadThemes builds them again
     lookNames.presets = p.groups.flatMap(([, items]) => items.map(([name]) => name));
@@ -1170,9 +1192,11 @@ async function loadPreviews() {
       g.innerHTML = `<div class="group-title">${title}</div><div class="grid"></div>`; $('groups').appendChild(g);
       items.forEach(([name, s, frames]) => { const b = tile(g.lastChild, name, frames, () => playLook(name, s)); b.dataset.look = JSON.stringify(s); });
     });
-    Object.entries(p.effects).forEach(([e, frames]) => { const b = tile($('effects'), NAMES[e] || e, frames, () => set({effect:e, on:true}, `${NAMES[e] || e} on ${where()}`)); b.dataset.e = e; });
-    await loadThemes(); animate(); syncControls(); drawTimers();
-    bootStep('themes');
+    Object.entries(p.effects).forEach(([e, frames]) => {
+      const b = tile($('effects'), NAMES[e] || e, frames, () => set({effect:e, on:true}, `${NAMES[e] || e} on ${where()}`), e === 'wave' || e === 'smoothwave');
+      b.dataset.e = e;
+    });
+    fxKey = ''; syncControls(); drawTimers();
   } catch (e) { setTimeout(loadPreviews, 2000); }
 }
 let themesKey = '', savedThemes = {}, selectedThemes = {}, playedLook = {};  // playedLook: the tile name last played per tab
@@ -1243,6 +1267,7 @@ async function loadThemes() {
   const reading = ++themesRead, response = await fetch('/api/themes');
   if (!response.ok) throw new Error('Themes unavailable');
   const list = await response.json();
+  bootStep('themes');
   if (reading < themesApplied) return;
   themesApplied = reading;
   const key = JSON.stringify(list.map(([name, s]) => [name, s])); if (key === themesKey) return; themesKey = key;  // unchanged: keep the tiles and focus
@@ -1558,13 +1583,15 @@ $('useSched').onclick = async () => {
 };
 let fxKey = '';
 async function adaptEffects() {  // re-render effect previews in the current colors
-  const s = cur(); if (!s) return;
+  const s = cur(); if (!s || !$('effects').firstElementChild) return;
   const key = JSON.stringify([s.colors, s.speed, s.amount]); if (key === fxKey) return; fxKey = key;
   try {
     const r = await fetch('/api/effect-previews', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({colors:s.colors, speed:s.speed, amount:s.amount})});
+    if (!r.ok) throw new Error('Effect previews unavailable');
     const clipsBy = await r.json();
+    if (key !== fxKey) return;
     document.querySelectorAll('#effects .tile').forEach(b => { const c = clips.find(c => c.cv === b.querySelector('canvas')); if (c && clipsBy[b.dataset.e]) c.frames = clipsBy[b.dataset.e]; });
-  } catch (e) { fxKey = ''; }
+  } catch (e) { if (key === fxKey) fxKey = ''; }
 }
 async function reconnect(b) {  // takes ~3 s while the server looks for the lights
   const t = b.textContent, resume = t === 'Resume'; b.disabled = true; b.textContent = resume ? 'Resuming…' : 'Reconnecting…';
@@ -2356,7 +2383,7 @@ function optionCards(list) {
     const n = document.createElement('b'), m = document.createElement('small'); n.textContent = name; m.textContent = optMeta(s);
     const live = document.createElement('i'); live.className = 'opt-live'; live.textContent = 'On light';
     t.append(n, m); o.append(cv, live, t); box.appendChild(o);
-    o.look = {...s}; o.clip = {cv, frames}; clips.push(o.clip);
+    o.look = {...s}; o.clip = {cv, frames}; clips.push(o.clip); watchCanvas.observe(cv);
     o.onclick = () => tryOption(box, o, name);
   });
   $('log').appendChild(box); $('log').scrollTop = $('log').scrollHeight;
@@ -2698,10 +2725,15 @@ async function refresh(quick) {  // quick = only the bulbs; the rest of the page
   const timeout = controller && setTimeout(() => controller.abort(), 6000);
   try {
     const response = await fetch('/api/state?light=' + encodeURIComponent(light || 'all'), {signal:controller?.signal});
+    if (reopeningPhone) return;
     if (response.status === 403 && response.headers?.get('X-Lights-Response') === '1') {
       reopeningPhone = true; location.replace('/'); return;
     }
     if (!response.ok) throw new Error('State unavailable');
+    const shell = response.headers?.get('X-Lights-Shell');
+    if (shell && shell !== document.documentElement.dataset.shell) {
+      reopeningPhone = true; location.reload(); return;
+    }
     state = await response.json(); draw(); bootStep('state');
   }
   catch (e) { newSince = 0; downSince ||= Date.now();
@@ -2738,9 +2770,10 @@ async function refresh(quick) {  // quick = only the bulbs; the rest of the page
   if (page === 'scenes' && oldLight !== light) loadOnlightScenes();
   drawUpdate(); modelAsk(); refreshPhone();
   bootStep('lights');
+  if (state.phone_access?.remote) bootEnd('Ready', 0);
 }
 // the lights change 12 times a second; polling about twice per change shows every step, so the live strip does not stutter
-let polls = 0, listsAt = 0, chatAt = 0, readingSchedule = false, readingThemes = false, shownThemesRevision;
+let polls = 0, listsAt = -Infinity, chatAt = 0, readingSchedule = false, readingThemes = false, shownThemesRevision;
 async function poll() {
   try {  // one bad draw must not stop the page from updating
     await refresh(!state?.phone_access?.remote && polls++ % 4 > 0);  // WAN polls take longer, so each also updates the controls
@@ -2775,14 +2808,18 @@ function bootTick() {
   else if (bootI < BOOT.length) return bootFill(bootAt + (.2 + .7 * (bootI + 1) / BOOT.length - bootAt) * .1);
   else bootEnd('Ready');
 }
-function bootEnd(text) {
+function bootEnd(text, pause = 250) {
   if (!booting() || !bootTimer) return;
   clearInterval(bootTimer); bootTimer = 0; $('bootSay').textContent = text; bootFill(1);
-  setTimeout(() => { document.documentElement.classList.add('booted'); setTimeout(() => { $('boot')?.remove(); if (state) drawUpdate(); }, 350); }, 250);
+  setTimeout(() => { document.documentElement.classList.add('booted'); setTimeout(() => { $('boot')?.remove(); if (state) drawUpdate(); }, 350); }, pause);
 }
 if (location.protocol === 'https:' && navigator.serviceWorker) {
   navigator.serviceWorker.register('/phone-worker.js', {updateViaCache:'none'}).catch(() => {});
 }
+if (document.documentElement.dataset.shell) {
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
+}
+requestAnimationFrame(animate);
 loadPreviews(); poll();
 </script>
 </body>

@@ -2,7 +2,10 @@
 # Run: python3 server.py  → http://localhost:8765 (phone: http://<this computer's IP>:8765)
 # Needs "LAN Control" on in the Govee Home app for each light.
 import base64, datetime as dt, errno, ipaddress, json, math, os, random, shutil, signal, socket, subprocess, sys, tempfile, threading, time
+import gzip
 from collections import deque
+from functools import lru_cache
+from hashlib import sha256
 from hmac import compare_digest, digest
 from http.cookies import CookieError, SimpleCookie
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
@@ -1909,10 +1912,15 @@ def previews():
             "effects": {e: clip({"effect": e}) for e in EFFECTS if e not in ("paint", "custom")}}
 
 
-def theme_list():
+def theme_list(*, cached=False):
     with lock:
         items = list(themes.items())
-    return [[n, p, clip(p)] for n, p in items]
+    return [[n, p, theme_clip(json.dumps(p)) if cached else clip(p)] for n, p in items]
+
+
+@lru_cache(maxsize=MAX_THEMES)
+def theme_clip(settings):
+    return clip(json.loads(settings))
 
 
 LOOK = ("effect", "colors", "speed", "amount", "bulbs", "animation", "scene", "kelvin")
@@ -2429,6 +2437,24 @@ def phone_status_page(reason):
     return (HERE / "phone-status.html").read_bytes().replace(b"__PHONE_STATUS__", reason.encode("ascii"))
 
 
+def phone_shell():
+    return stamped_shell((HERE / "index.html").stat().st_mtime_ns)
+
+
+@lru_cache(maxsize=1)
+def stamped_shell(_mtime):
+    page = (HERE / "index.html").read_bytes()
+    revision = sha256(page).hexdigest()
+    return revision, page.replace(b'<html lang="en">', f'<html lang="en" data-shell="{revision}">'.encode(), 1)
+
+
+@lru_cache(maxsize=8)
+def encoded_asset(data, compress):
+    if compress:
+        data = gzip.compress(data, compresslevel=1, mtime=0)
+    return data, '"' + sha256(data).hexdigest() + '"'
+
+
 class Server(ThreadingHTTPServer):
     server_bind = TCPServer.server_bind  # skips HTTPServer's reverse-DNS lookup, which can stall startup ~30 s
     public = False
@@ -2440,12 +2466,15 @@ class PhoneServer(Server):
 
 class H(BaseHTTPRequestHandler):
     timeout = 30  # a client that never sends its body must not hold a thread forever
-    def reply(self, code, body, ctype="application/json"):
+    def reply(self, code, body, ctype="application/json", *, cache="no-store", headers=()):
         data = body if isinstance(body, bytes) else json.dumps(body).encode()
         self.send_response(code)
-        self.send_header("Content-Type", ctype)
-        self.send_header("Content-Length", str(len(data)))
-        self.send_header("Cache-Control", "no-store")
+        if code != 304:
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", cache)
+        for name, value in headers:
+            self.send_header(name, value)
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("X-Content-Type-Options", "nosniff")
         if self.public:
@@ -2453,6 +2482,8 @@ class H(BaseHTTPRequestHandler):
                 self.send_header("Connection", "close")
             self.send_header("Strict-Transport-Security", "max-age=31536000")
             self.send_header("X-Lights-Response", "1")
+            if code == 200 and self.path.split("?")[0] == "/api/state":
+                self.send_header("X-Lights-Shell", phone_shell()[0])
             self.send_header("Content-Security-Policy",
                              "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
                              "img-src 'self' data:; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'")
@@ -2460,6 +2491,35 @@ class H(BaseHTTPRequestHandler):
             self.send_header("Set-Cookie", f"{PHONE_COOKIE}={self.phone_session}; Path=/; Max-Age=34560000; Secure; HttpOnly; SameSite=Lax")
         self.end_headers()
         self.wfile.write(data)
+
+    def accepts_gzip(self):
+        weights = {}
+        for entry in ",".join(self.headers.get_all("Accept-Encoding", [])).lower().split(","):
+            coding, _, quality = entry.partition(";")
+            try:
+                weights[coding.strip()] = float(quality.strip().removeprefix("q=")) if quality else 1
+            except ValueError:
+                continue
+        return weights.get("gzip", weights.get("*", 0)) > 0
+
+    def phone_asset(self, body, ctype="application/json", *, validate=True):
+        compress = self.accepts_gzip()
+        data, tag = encoded_asset(body, compress)
+        headers = [("Vary", "Accept-Encoding")]
+        if validate:
+            headers.append(("ETag", tag))
+            tags = self.headers.get("If-None-Match", "").split(",")
+            if any(t.strip().removeprefix("W/") in (tag, "*") for t in tags):
+                return self.reply(304, b"", cache="private, no-cache", headers=headers)
+        if compress:
+            headers.append(("Content-Encoding", "gzip"))
+        return self.reply(200, data, ctype, cache="private, no-cache" if validate else "no-store", headers=headers)
+
+    def phone_json(self, body):
+        data = json.dumps(body).encode()
+        if self.accepts_gzip():
+            return self.reply(200, gzip.compress(data, compresslevel=1, mtime=0), headers=(("Content-Encoding", "gzip"), ("Vary", "Accept-Encoding")))
+        return self.reply(200, data, headers=(("Vary", "Accept-Encoding"),))
 
     @property
     def public(self):
@@ -2561,7 +2621,7 @@ class H(BaseHTTPRequestHandler):
         if not self.allowed():
             return self.reply(403, {"error": "home Wi-Fi only"})
         if getattr(self, "phone_bootstrap", False):
-            return self.reply(200, (HERE / "index.html").read_bytes(), "text/html; charset=utf-8")
+            return self.phone_asset(phone_shell()[1], "text/html; charset=utf-8", validate=False)
         if self.path.split("?")[0] == "/api/govee-scenes":
             try:
                 dev = parse_qs(urlparse(self.path).query).get("light", [""])[0]
@@ -2584,7 +2644,7 @@ class H(BaseHTTPRequestHandler):
         if self.path == "/api/chat":
             return self.reply(200, chat_view())
         if self.path == "/api/themes":
-            return self.reply(200, theme_list())
+            return self.phone_json(theme_list(cached=True)) if self.public else self.reply(200, theme_list())
         if self.path.split("?")[0] == "/api/state":
             show = parse_qs(urlparse(self.path).query).get("light", ["all"])[0]  # the page polls 25x/s: send only the shown light's bulbs
             saved = list(lights.items())
@@ -2597,6 +2657,8 @@ class H(BaseHTTPRequestHandler):
                                     "n": N, "phone": PHONE, "phone_ip": PHONE_IP, "phone_access": self.phone_access(), "themes_revision": themes_revision, "version": VERSION, "claude": CLAUDE, "ask": ask_on, "untested": try_untested, "extra_dim": extra_dim, "ping": ping_on, "fav_scenes": fav_scenes, "model_ask": model_ask, "model_uses": MODEL_USES, "update": update.settings(APP_VERSION),
                                     "lan": {"asked": lan_open(), "allowed": allowed, "fallback": allowed is False and fallback_app()}})
         if self.path == "/api/previews":
+            if self.public:
+                return self.phone_asset(PREVIEWS)
             return self.reply(200, PREVIEWS)
         if self.path == "/api/phone-status":
             return self.reply(200, {"ok": True})
@@ -2605,9 +2667,13 @@ class H(BaseHTTPRequestHandler):
         if self.path == "/phone-worker.js":
             return self.reply(200, (HERE / "phone-worker.js").read_bytes(), "text/javascript; charset=utf-8")
         if self.path.split("?")[0] in ("/", "/index.html"):
+            if self.public:
+                return self.phone_asset(phone_shell()[1], "text/html; charset=utf-8")
             return self.reply(200, (HERE / "index.html").read_bytes(), "text/html; charset=utf-8")
         asset = self.path.split("?")[0]
         if asset in ("/vendor/color-controls.js", "/vendor/qrcode.min.js"):
+            if self.public:
+                return self.phone_asset((HERE / asset[1:]).read_bytes(), "text/javascript; charset=utf-8")
             return self.reply(200, (HERE / asset[1:]).read_bytes(), "text/javascript; charset=utf-8")
         if self.path == "/manifest.json":
             return self.reply(200, (HERE / "manifest.json").read_bytes(), "application/manifest+json")
@@ -2697,7 +2763,8 @@ class H(BaseHTTPRequestHandler):
                 return self.reply(200, {"frames": clip({k: v for k, v in clean(dict(body.get("settings") or {})).items() if k not in ("on", "brightness")})})
             if self.path == "/api/effect-previews":  # effect clips in the colors the user picked
                 p = clean({k: v for k, v in body.items() if k in ("colors", "speed", "amount")})
-                return self.reply(200, {e: clip(dict(p, effect=e)) for e in EFFECTS if e not in ("paint", "custom")})
+                clips = {e: clip(dict(p, effect=e)) for e in EFFECTS if e not in ("paint", "custom")}
+                return self.phone_json(clips) if self.public else self.reply(200, clips)
             if self.path == "/api/network":  # the user read why and tapped Continue, so macOS may ask now
                 if not lan_asked:
                     lan_asked = True
@@ -2891,7 +2958,7 @@ class PhoneHandler(H):
 
 def main():
     global PREVIEWS, PHONE, PHONE_IP, phone_tunnel
-    PREVIEWS = previews()
+    PREVIEWS = json.dumps(previews()).encode()
     load()
     if lan_open():
         wake()
