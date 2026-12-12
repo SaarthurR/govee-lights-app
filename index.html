@@ -746,6 +746,7 @@
     body:not([data-view=settings]):has(#app:not([hidden]) #askCard:not([hidden])) #toast { bottom:calc(72px + var(--nav-edge)); }
     .head-right > .btn { display:none; }
     #phoneSettingsRow { display:flex; }
+    #versionRow { display:none; }
     #addLights { margin-right:0; }
     .head-right { width:100%; margin-top:4px; }
     /* one swipeable row instead of 2-3 wrapped rows; bleeds to the card edge and fades there */
@@ -1045,35 +1046,35 @@
   <section data-page="settings" hidden>
   <div class="card">
     <h2>Lights</h2>
-    <div class="setrow"><span>Add, rename or remove</span><button class="btn" onclick="addLights()">Manage lights</button></div>
-    <div class="setrow"><span>Not responding?</span><button class="btn" onclick="reconnect(this)">Reconnect</button></div>
+    <div class="setrow"><span>Add, rename or remove lights</span><button class="btn" onclick="addLights()">Manage lights</button></div>
+    <div class="setrow"><span>Lights offline?</span><button class="btn" onclick="reconnect(this)">Reconnect</button></div>
     <details id="selfOn"><summary>Lights turn on by themselves?</summary>
-      <p class="hint">Timers saved in the Govee Home app run on the light itself, even when this app is closed. In Govee Home, open each light and delete its timers. Set your schedule here instead.</p>
+      <p class="hint">Delete old timers in Govee Home.</p>
       <ul class="list" id="outsideEvents"></ul>
     </details>
   </div>
   <div class="card">
     <h2>Location</h2>
-    <div class="setrow"><span id="sunText">Not set. Sunset timers need it.</span><button class="btn" id="geoBtn" onclick="useMyLocation()" hidden>Use my location</button></div>
-    <details id="locBox"><summary>Type it in</summary>
+    <div class="setrow"><span id="sunText">Set for sunset timers</span><button class="btn" id="geoBtn" onclick="useMyLocation()" hidden>Use my location</button></div>
+    <details id="locBox"><summary>Enter coordinates</summary>
       <form class="ask" id="locForm">
         <input id="loc" placeholder="37.77, -122.42" autocomplete="off" aria-label="Latitude, longitude" aria-describedby="locHint">
         <button class="btn dark">Save</button>
       </form>
-      <p class="hint" id="locHint">In a map app, press and hold your home, then copy the two numbers.</p>
+      <p class="hint" id="locHint">Copy coordinates from your map app.</p>
     </details>
   </div>
   <div class="card">
     <h2>Ask Claude</h2>
-    <div class="setrow"><label for="askUse"><span id="askState">Make looks and timers by typing</span></label><input type="checkbox" class="switch" role="switch" id="askUse" onchange="useAsk(this.checked)" hidden></div>
-    <p class="hint" id="askGet" style="margin:0 0 4px" hidden>Needs <a href="https://docs.anthropic.com/en/docs/claude-code" target="_blank" rel="noopener">Claude Code</a> on this computer.</p>
+    <div class="setrow"><label for="askUse"><span id="askState">Make looks and timers</span></label><input type="checkbox" class="switch" role="switch" id="askUse" onchange="useAsk(this.checked)" hidden></div>
+    <p class="hint" id="askGet" style="margin:0 0 4px" hidden>Install <a href="https://docs.anthropic.com/en/docs/claude-code" target="_blank" rel="noopener">Claude Code</a> on the host.</p>
   </div>
   <div class="card" id="account">
     <h2>Govee account <span class="sub">(optional)</span></h2>
     <form id="goveeForm">
       <label class="small" for="goveeKey">API key</label>
       <input class="field" id="goveeKey" type="password" autocomplete="off" spellcheck="false" maxlength="256" placeholder="Paste API key" aria-describedby="keyHint">
-      <p class="hint" id="keyHint">In Govee Home: Profile → Settings → Apply for API key. Read-only, kept on this computer.</p>
+      <p class="hint" id="keyHint">Govee Home → Profile → Settings → Apply for API key</p>
       <div class="row"><button class="btn dark" id="connectGovee">Connect Govee account</button>
       <button type="button" class="btn quiet" id="disconnectGovee" onclick="disconnectAccount()" hidden>Disconnect</button></div>
     </form>
@@ -1081,12 +1082,12 @@
   </div>
   <div class="card">
     <h2>App</h2>
-    <div class="setrow"><span>Version<small id="appVersion"></small></span><button class="btn" id="checkUpdate" onclick="checkUpdates()">Check for updates</button></div>
-    <div class="setrow"><label for="phoneAnywhere"><span>Phone access from anywhere<small id="phoneAccessHint">Keep the link private and this computer awake.</small></span></label><input type="checkbox" class="switch" role="switch" id="phoneAnywhere" onchange="changePhoneAccess({enabled:this.checked})"></div>
-    <div class="setrow" id="phoneSettingsRow"><span>Phone link</span><button class="btn" id="phoneSettings" onclick="showQR()">Open on phone</button></div>
-    <div class="setrow"><label for="tryUntested"><span>Try untested models<small>Per-bulb effects on lights nobody has confirmed yet</small></span></label><input type="checkbox" class="switch" role="switch" id="tryUntested" onchange="setFlag('untested', this.checked)"></div>
-    <div class="setrow"><label for="extraDim"><span>Extra dim<small>Brightness goes below 1% with darker colors. White and Govee scenes stop at 1%.</small></span></label><input type="checkbox" class="switch" role="switch" id="extraDim" onchange="setFlag('extra_dim', this.checked)"></div>
-    <div class="setrow"><label for="pingOn"><span>Share anonymous usage<small>One ping a day. Nothing about you or your lights.</small></span></label><input type="checkbox" class="switch" role="switch" id="pingOn" onchange="setFlag('ping', this.checked)"></div>
+    <div class="setrow" id="versionRow"><span>Version<small id="appVersion"></small></span><button class="btn" id="checkUpdate" onclick="checkUpdates()">Check for updates</button></div>
+    <div class="setrow"><label for="phoneAnywhere"><span>Phone access from anywhere<small id="phoneAccessHint"></small></span></label><input type="checkbox" class="switch" role="switch" id="phoneAnywhere" onchange="changePhoneAccess({enabled:this.checked})"></div>
+    <div class="setrow" id="phoneSettingsRow"><span>Phone link</span><button class="btn" id="phoneSettings" onclick="showQR()">View link</button></div>
+    <div class="setrow"><label for="tryUntested"><span>Try untested models<small>Per-bulb effects on untested lights</small></span></label><input type="checkbox" class="switch" role="switch" id="tryUntested" onchange="setFlag('untested', this.checked)"></div>
+    <div class="setrow"><label for="extraDim"><span>Extra dim<small>White and Govee scenes stop at 1%.</small></span></label><input type="checkbox" class="switch" role="switch" id="extraDim" onchange="setFlag('extra_dim', this.checked)"></div>
+    <div class="setrow"><label for="pingOn"><span>Share anonymous usage<small>Shares the app version once a day</small></span></label><input type="checkbox" class="switch" role="switch" id="pingOn" onchange="setFlag('ping', this.checked)"></div>
     <label class="setrow" for="themePick"><span>Appearance</span><select class="field" id="themePick" onchange="setTheme(this.value)"><option value="system">Match system</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
   </div>
   </section>
@@ -1724,7 +1725,7 @@ async function loadSchedule() {
     if (epoch !== scheduleEpoch) return;
     const key = JSON.stringify([light, d]); if (key === schedKey) return; schedKey = key;  // unchanged: keep the rows and focus
     drawOutside(d.outside || {}); sched = d; sunsetToday = d.sunset;
-    $('sunText').textContent = d.location ? (d.sunset ? `Sunset at ${fmt(d.sunset)}` : 'No sunset here today') : 'Not set. Sunset timers need it.';
+    $('sunText').textContent = d.location ? (d.sunset ? `Sunset at ${fmt(d.sunset)}` : 'No sunset here today') : 'Set for sunset timers';
     drawScheduleUse();
     drawTimers();
   } catch (e) {}
@@ -2619,7 +2620,7 @@ $('goveeForm').onsubmit = async e => {
   $('goveeStatus').textContent = 'Reading Govee device names…';
   const j = await post('/api/govee/refresh', key ? {key} : {});
   button.disabled = false;
-  if (j && j.ok) { $('goveeKey').value = ''; await loadGovee(); $('goveeStatus').textContent = `Read ${j.count === 1 ? '1 Govee device' : j.count + ' Govee devices'}. New lights found on Wi-Fi get their Govee names.`; loadGoveeScenes(); }
+  if (j && j.ok) { $('goveeKey').value = ''; await loadGovee(); $('goveeStatus').textContent = `Read ${j.count} Govee ${j.count === 1 ? 'device' : 'devices'}.`; loadGoveeScenes(); }
   else $('goveeStatus').textContent = j?.error || OFFLINE;
 };
 async function disconnectAccount() {
@@ -3059,10 +3060,11 @@ function closeHomeGuide() { $('homeSheet').close(); }
 $('homeSheet').addEventListener('close', () => $('homeArrow').toggleAttribute('hidden', true));
 function syncPhone() {
   const access = state?.phone_access || {}, toggle = $('phoneAnywhere');
+  $('versionRow').hidden = !!access.remote;
   toggle.disabled = phoneChanging || !!access.remote;
   if (!phoneChanging) toggle.checked = !!access.enabled;
-  $('phoneAccessHint').textContent = access.remote ? 'Manage on your home network.' :
-    access.error || 'Keep the link private and this computer awake.';
+  $('phoneAccessHint').textContent = access.remote ? 'Manage on your home Wi-Fi.' :
+    access.error || 'Keep the computer awake and link private.';
   if (!$('qrBox').open) return;
   const url = access.enabled ? access.link : state?.phone || location.origin;
   $('qrIP').hidden = !!access.enabled || !state?.phone_ip || !!url?.includes(state.phone_ip);  // no fallback line that repeats the link
