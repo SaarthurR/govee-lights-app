@@ -7,6 +7,12 @@
 state*.json
 state*.tmp
 docs/*.png
+!docs/icon-192.png
+!docs/icon-512.png
+*.phone-tunnel
+STATE.md
+AGENTS.md
+CLAUDE.md
 docs/protocol.md
 tests
 launcher/*.swift

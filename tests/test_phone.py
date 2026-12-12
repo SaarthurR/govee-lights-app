@@ -1,4 +1,11 @@
 """Phone address checks without network access."""
+from collections import deque
+from contextlib import ExitStack
+from http.client import HTTPConnection, HTTPResponse
+import json
+import socket
+from threading import Thread
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 import server
@@ -11,3 +18,167 @@ class PhoneChecks(unittest.TestCase):
             resolve.assert_called_once_with('test-computer.local')
         with patch.object(server.socket, 'gethostbyname', side_effect=OSError):
             self.assertEqual(server.phone_address('10.0.0.2'), f'http://10.0.0.2:{server.PORT}')
+
+
+class AnywhereChecks(unittest.TestCase):
+    origin = 'https://abcdefghijklmnopqrstuvwxya.srv.us'
+
+    def setUp(self):
+        stack = ExitStack()
+        self.addCleanup(stack.close)
+        self.tunnel = SimpleNamespace(url=self.origin, error='', configure=lambda _: None)
+        stack.enter_context(patch.multiple(server, phone_tunnel=self.tunnel, phone_enabled=True,
+                                          phone_secret=server.secrets.token_urlsafe(32), phone_multiple=False,
+                                          phone_device='', phone_seen={}, phone_failures=deque(), phone_asks=deque(),
+                                          ask_on=True))
+        self.save = stack.enter_context(patch.object(server, 'save', return_value=True))
+
+    def call(self, path, *, public=True, host=None, cookie='', headers=None, body=None, method=None):
+        """Run the real HTTP parser and handler over a local socket pair."""
+        client, peer = socket.socketpair()
+        def serve():
+            with peer:
+                handler = server.PhoneHandler if public else server.H
+                handler(peer, ('127.0.0.1', 0), SimpleNamespace(public=public))
+        with client:
+            client.settimeout(3)
+            thread = Thread(target=serve)
+            thread.start()
+            try:
+                data = b'' if body is None else json.dumps(body).encode()
+                method = method or ('GET' if body is None else 'POST')
+                host = host or (self.origin.removeprefix('https://') if public else 'lights.local')
+                request = [f'{method} {path} HTTP/1.1', f'Host: {host}', 'Connection: close']
+                if cookie:
+                    request.append('Cookie: ' + cookie)
+                if body is not None:
+                    request += ['Content-Type: application/json', f'Content-Length: {len(data)}']
+                request.extend(headers or [])
+                client.sendall(('\r\n'.join(request) + '\r\n\r\n').encode() + data)
+                response = HTTPResponse(client)
+                response.begin()
+                return response.status, response.headers, response.read()
+            finally:
+                thread.join(timeout=3)
+
+    @property
+    def link(self):
+        return '/phone/' + server.invite_secret(server.phone_secret)
+
+    def pair(self):
+        status, headers, _ = self.call(self.link)
+        self.assertEqual(status, 200)
+        return headers['Set-Cookie'].split(';', 1)[0]
+
+    def test_tunnel_requires_link_or_cookie_for_pages_assets_and_methods(self):
+        for path in ('/', '/api/state', '/manifest.json', '/vendor/qrcode.min.js', '/docs/icon-512.png'):
+            self.assertEqual(self.call(path)[0], 403, path)
+        self.assertEqual(self.call('/phone/wrong')[0], 403)
+        self.assertEqual(self.call('/', method='HEAD')[0], 403)
+        self.assertEqual(self.call('/', host='localhost', headers=['X-Forwarded-Host: ' + self.origin])[0], 403)
+        status, headers, _ = self.call(self.link)
+        self.assertEqual(status, 200)
+        self.assertEqual(headers['Cache-Control'], 'no-store')
+        self.assertEqual(headers['Referrer-Policy'], 'no-referrer')
+        for option in ('Secure', 'HttpOnly', 'SameSite=Lax', 'Path=/'):
+            self.assertIn(option, headers['Set-Cookie'])
+        self.assertEqual(self.call('/manifest.json', cookie=headers['Set-Cookie'].split(';', 1)[0])[0], 200)
+
+    def test_first_device_and_multi_device_enrollment(self):
+        self.assertEqual(self.call(self.link, headers=['Sec-Purpose: prefetch'])[0], 403)
+        self.assertFalse(server.phone_device)
+        first = self.pair()
+        self.assertEqual(self.call(self.link, cookie=first)[0], 200)
+        status, headers, body = self.call(self.link)
+        self.assertEqual(status, 403)
+        self.assertIn(b'This link is in use', body)
+        self.assertNotIn('Set-Cookie', headers)
+        self.assertEqual(self.call('/api/phone-access', public=False, body={'multiple': True})[0], 200)
+        second = self.pair()
+        self.assertNotEqual(first, second)
+        self.assertEqual(self.call('/api/state', cookie=first)[0], 200)
+        self.assertEqual(self.call('/api/state', cookie=second)[0], 200)
+        self.assertEqual(len(server.phone_seen), 2)
+        self.assertEqual(self.call('/api/phone-access', public=False, body={'multiple': False})[0], 200)
+        self.assertEqual(self.call('/api/state', cookie=first)[0], 200)
+        self.assertEqual(self.call('/api/state', cookie=second)[0], 403)
+
+    def test_concurrent_open_only_pairs_one_device(self):
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=2) as threads:
+            statuses = list(threads.map(lambda _: self.call(self.link)[0], range(2)))
+        self.assertCountEqual(statuses, [200, 403])
+        self.save.assert_called_once()
+
+    def test_rotation_invalidates_link_and_sessions_and_keeps_origin(self):
+        old_url, cookie = self.link, self.pair()
+        self.assertEqual(self.call('/api/phone-access', cookie=cookie, body={'rotate': True})[0], 403)
+        status, _, response = self.call('/api/phone-access', public=False, body={'rotate': True})
+        self.assertEqual(status, 200)
+        self.assertIn(self.origin.encode(), response)
+        self.assertNotEqual(self.link, old_url)
+        self.assertEqual(self.call(old_url)[0], 403)
+        self.assertEqual(self.call('/api/state', cookie=cookie)[0], 403)
+        new_cookie = self.pair()
+        self.assertEqual(self.call(old_url, cookie=new_cookie)[0], 403)
+        self.assertEqual(self.call('/api/state', cookie=new_cookie)[0], 200)
+        self.assertEqual(self.call('/api/phone-access', public=False, body={'enabled': False})[0], 200)
+        self.assertEqual(self.call('/api/state', cookie=new_cookie)[0], 403)
+        self.assertEqual(self.call('/api/state', public=False)[0], 200)
+
+    def test_rotation_revokes_a_reused_http_connection(self):
+        cookie = self.pair()
+        client, peer = socket.socketpair()
+        host = self.origin.removeprefix('https://')
+        def serve():
+            with peer:
+                server.PhoneHandler(peer, ('127.0.0.1', 0), SimpleNamespace(public=True))
+        conn = HTTPConnection(host)
+        conn.sock = client
+        client.settimeout(3)
+        worker = Thread(target=serve)
+        worker.start()
+        try:
+            conn.request('GET', '/api/state', headers={'Cookie': cookie})
+            response = conn.getresponse()
+            self.assertEqual(response.status, 200)
+            self.assertFalse(response.will_close)
+            response.read()
+            server.set_phone_access({'rotate': True})
+            conn.request('GET', '/api/state', headers={'Cookie': cookie})
+            response = conn.getresponse()
+            self.assertEqual(response.status, 403)
+            self.assertTrue(response.will_close)
+            response.read()
+        finally:
+            conn.close()
+            worker.join(timeout=3)
+
+    def test_ask_protected_and_lan_still_works(self):
+        with patch.object(server, 'ask_keys', return_value=[]), patch.object(server, 'ask_claude', side_effect=ValueError('Ask reached')) as ask:
+            payload = {'text': 'A wave', 'light': 'all'}
+            self.assertEqual(self.call('/api/ask', body=payload)[0], 403)
+            self.assertEqual(self.call('/api/ask', cookie='fake=bad', body=payload)[0], 403)
+            ask.assert_not_called()
+            cookie = self.pair()
+            self.assertEqual(self.call('/api/ask', cookie=cookie, body=payload, headers=['Origin: https://other.example'])[0], 403)
+            self.assertEqual(self.call('/api/ask', cookie=cookie, body=payload, headers=['Transfer-Encoding: chunked'])[0], 403)
+            ask.assert_not_called()
+            for _ in range(6):
+                status, _, body = self.call('/api/ask', cookie=cookie, body=payload, headers=['Origin: ' + self.origin])
+                self.assertEqual(status, 400)
+                self.assertIn(b'Ask reached', body)
+            self.assertEqual(self.call('/api/ask', cookie=cookie, body=payload)[0], 429)
+            self.assertEqual(self.call('/api/ask', public=False, body=payload)[0], 400)
+            self.assertEqual(ask.call_count, 7)
+
+    def test_bad_attempts_are_throttled_without_blocking_paired_phone(self):
+        session = self.pair()
+        with patch.object(server.time, 'monotonic', return_value=100):
+            for _ in range(15):
+                self.assertEqual(self.call('/phone/wrong')[0], 403)
+            self.assertEqual(len(server.phone_failures), 12)
+            self.assertEqual(self.call(self.link)[0], 403)
+            self.assertEqual(self.call('/api/state', cookie=session)[0], 200)
+        with patch.object(server.time, 'monotonic', return_value=111):
+            self.assertIn(b'This link is in use', self.call(self.link)[2])

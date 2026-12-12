@@ -7,3 +7,6 @@ state.json
 state.tmp
 state-scenes.json
 state-scenes.tmp
+*.phone-tunnel/
+AGENTS.md
+CLAUDE.md

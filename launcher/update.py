@@ -27,7 +27,7 @@ RELEASES = 'https://github.com/SaarthurR/govee-lights-app/releases'
 CERTS = ssl.create_default_context(cafile='/etc/ssl/cert.pem') if sys.platform == 'darwin' else None
 SHA = re.compile('[0-9a-f]{40}')
 # Owned by the running app and the page, not the code: an update and its rollback leave these alone.
-KEEP = {'state.json', 'state.json.bad', '.server.lock', 'lights.log', '.auto-update-off', '.last-update-check', '.check-update',
+KEEP = {'state.json', 'state.json.bad', 'state.phone-tunnel', '.server.lock', 'lights.log', '.auto-update-off', '.last-update-check', '.check-update',
         '.stop-server', '.install-update', '.update-available', '.update-available.tmp', '.update-progress', '.update-progress.tmp'}
 
 
@@ -144,7 +144,7 @@ def install(config, restart=None):
         keep = set(KEEP)
         state = Path(env.get('GOVEE_STATE', HERE / 'state.json')).resolve()
         if state.parent == HERE:
-            keep.update({state.name, state.name + '.bad'})
+            keep.update({state.name, state.name + '.bad', state.with_suffix('.phone-tunnel').name})
         with tempfile.TemporaryDirectory(prefix='lights-update-') as temp:
             kind = '.zip' if windows else '.tar.gz'
             archive = Path(temp) / ('app' + kind)

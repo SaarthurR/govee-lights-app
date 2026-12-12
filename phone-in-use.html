@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lights · Link in use</title>
+<style>
+  :root { color-scheme:light dark; font:16px system-ui, sans-serif; background:#f6f5f2; color:#292824; }
+  body { min-height:100dvh; display:grid; place-items:center; margin:0; }
+  main { width:min(100% - 32px, 340px); box-sizing:border-box; padding:24px; border:1px solid #e8e5df; border-radius:20px; text-align:center; background:#fff; }
+  h1 { font-size:20px; margin:0 0 8px; }
+  p { margin:0; color:#635f58; }
+  @media (prefers-color-scheme:dark) {
+    :root { background:#1b1a18; color:#f6f5f2; }
+    main { background:#262522; border-color:#3e3b36; }
+    p { color:#bdb7ae; }
+  }
+</style>
+<main>
+  <h1>This link is in use</h1>
+  <p>Ask for a new Lights link.</p>
+</main>
+</html>

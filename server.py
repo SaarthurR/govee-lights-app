@@ -2,17 +2,28 @@
 # Run: python3 server.py  → http://localhost:8765 (phone: http://<this computer's IP>:8765)
 # Needs "LAN Control" on in the Govee Home app for each light.
 import base64, datetime as dt, errno, ipaddress, json, math, os, random, shutil, signal, socket, subprocess, sys, tempfile, threading, time
+from collections import deque
+from hmac import compare_digest, digest
+from http.cookies import CookieError, SimpleCookie
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
+import re
+import secrets
 from socketserver import TCPServer
 from pathlib import Path
 from urllib import request, error
 from urllib.parse import parse_qs, urlparse, urlencode
 from launcher import update
+from phone_access import Tunnel
 
 APP_VERSION = update.settings()['version']
 
 HERE = Path(__file__).parent
 SAVE = Path(os.environ.get("GOVEE_STATE", HERE / "state.json"))   # lights, last look + history per light, themes, schedule; survives restarts
+phone_enabled, phone_secret, phone_tunnel = False, "", None
+phone_multiple, phone_device, phone_seen = False, "", {}
+phone_failures, phone_asks = deque(), deque()
+PHONE_COOKIE = "__Host-lights-phone"
+DEVICE_KEY = re.compile(r"[a-zA-Z0-9_-]{22}")
 N = 255   # one-byte bulb index/count limit for the supported per-bulb protocols
 # Addressable slots, not always physical LED counts. models.json has one model per line.
 BUILTIN = {"H805D": 132, "H619A": 20}  # used when models.json is missing or unreadable
@@ -110,6 +121,7 @@ st = {}
 seeds = [random.Random(i).random() * 6.283 for i in range(N)]
 rates = [0.6 + random.Random(i + 99).random() * 0.8 for i in range(N)]
 themes = {}  # the user's own saved looks: name -> settings
+themes_revision, saved_themes = 0, {}
 schedule = {}  # per light: {"use": False = Govee timers instead, "timers": [{"id", "time": "HH:MM" / "sunset" / "sunset-15", "action": "on"/"off", "days": [0=Mon .. 6=Sun], "enabled", "theme"?}]}
 MAX_TIMERS = 10
 location = None  # [lat, lon] for sunset, set from the browser or typed in
@@ -697,6 +709,7 @@ def look(s):
 
 
 def save():
+    global themes_revision, saved_themes
     data = {k: {"look": look(s), "history": s["history"]} for k, s in st.items()}
     data["_lights"] = lights
     data["_themes"] = themes
@@ -714,18 +727,24 @@ def save():
     data["_fav_scenes"] = fav_scenes
     data["_model_ask"] = model_ask
     data["_lan_asked"] = lan_asked
+    data["_phone_access"] = {"enabled": phone_enabled, "secret": phone_secret,
+                             "multiple": phone_multiple, "device": phone_device}
     tmp = SAVE.with_suffix(".tmp")
     try:
         tmp.touch(mode=0o600, exist_ok=True)
         tmp.chmod(0o600)
         tmp.write_text(json.dumps(data))
         tmp.replace(SAVE)  # atomic, so a crash mid-write never loses the saved look
+        if themes != saved_themes:
+            themes_revision += 1
+            saved_themes = themes.copy()
         return True
     except OSError as e:
         print("could not save:", e)
 
 
 def load():
+    global saved_themes
     bad = False
     def keep_bad():
         backup = SAVE.with_name(SAVE.name + ".bad")
@@ -753,6 +772,14 @@ def load():
             return {}
         return value
     global location, govee_key, ask_on, lan_asked, try_untested, fav_scenes, model_ask, extra_dim, ping_on, pinged, install_id
+    global phone_enabled, phone_secret, phone_multiple, phone_device
+    phone = section("_phone_access")
+    token = phone.get("secret")
+    phone_secret = token if isinstance(token, str) and re.fullmatch(r"[a-zA-Z0-9_-]{43}", token) else ""
+    phone_enabled = phone.get("enabled") is True and bool(phone_secret)
+    phone_multiple = phone.get("multiple") is True
+    device = phone.get("device")
+    phone_device = device if isinstance(device, str) and DEVICE_KEY.fullmatch(device) else ""
     govee_key = data.get("_govee_key", "")
     if not isinstance(govee_key, str):
         bad, govee_key = True, ""
@@ -805,6 +832,7 @@ def load():
             themes[str(name)[:40]] = clean(p)
         except (ValueError, TypeError, OverflowError):
             bad = True
+    saved_themes = themes.copy()
     for k in st:
         if k not in data or not isinstance(data[k], dict):
             bad = True
@@ -2320,17 +2348,191 @@ def phone_address(ip):
     return f"http://{name}:{PORT}"
 
 
+def set_phone_access(body):
+    global phone_enabled, phone_secret, phone_multiple, phone_device
+    with lock:
+        previous = phone_enabled, phone_secret, phone_multiple, phone_device
+        if body.get("rotate") is True:
+            if not phone_enabled:
+                raise ValueError("Turn on phone access first.")
+            phone_secret = secrets.token_urlsafe(32)
+            phone_device = ""
+        elif type(body.get("multiple")) is bool:
+            phone_multiple = body["multiple"]
+        elif type(body.get("enabled")) is bool:
+            phone_enabled = body["enabled"]
+            if phone_enabled and not phone_secret:
+                phone_secret = secrets.token_urlsafe(32)
+        else:
+            raise ValueError("Choose a phone access setting.")
+        if not save():
+            phone_enabled, phone_secret, phone_multiple, phone_device = previous
+            raise ValueError("Couldn’t save phone access. Try again.")
+        if body.get("rotate") is True or not phone_enabled:
+            phone_seen.clear()
+        elif not phone_multiple:
+            for device in set(phone_seen) - {phone_device}:
+                phone_seen.pop(device)
+        if phone_tunnel:
+            phone_tunnel.configure(phone_enabled)
+
+
+def recent(attempts, seconds):
+    now = time.monotonic()
+    while attempts and attempts[0] <= now - seconds:
+        attempts.popleft()
+    return now
+
+
+def phone_cookie(token, device):
+    signature = digest(token.encode("ascii"), ("Lights phone " + device).encode("ascii"), "sha256").hex()
+    return f"{device}.{signature}"
+
+
+def invite_secret(token):
+    mac = digest(token.encode("ascii"), b"Lights phone link", "sha256")
+    return base64.urlsafe_b64encode(mac).rstrip(b"=").decode("ascii")
+
+
+def device_from_cookie(headers, token):
+    if len(headers.get_all("Cookie", [])) != 1:
+        return ""
+    cookie = SimpleCookie()
+    try:
+        cookie.load(headers["Cookie"])
+    except CookieError:
+        return ""
+    if PHONE_COOKIE not in cookie:
+        return ""
+    value = cookie[PHONE_COOKIE].value
+    device, _, signature = value.partition(".")
+    if DEVICE_KEY.fullmatch(device) and len(signature) == 64 and value.isascii():
+        if compare_digest(value, phone_cookie(token, device)):
+            return device
+    return ""
+
+
+def pair_phone(device, token):
+    global phone_device
+    device = device or secrets.token_urlsafe(16)
+    if not phone_device:
+        phone_device = device
+        if not save():
+            phone_device = ""
+            return ""
+    return phone_cookie(token, device)
+
+
 class Server(ThreadingHTTPServer):
     server_bind = TCPServer.server_bind  # skips HTTPServer's reverse-DNS lookup, which can stall startup ~30 s
+    public = False
+
+
+class PhoneServer(Server):
+    public = True
 
 
 class H(BaseHTTPRequestHandler):
     timeout = 30  # a client that never sends its body must not hold a thread forever
     def reply(self, code, body, ctype="application/json"):
         data = body if isinstance(body, bytes) else json.dumps(body).encode()
-        self.send_response(code); self.send_header("Content-Type", ctype); self.send_header("Cache-Control", "no-store"); self.end_headers(); self.wfile.write(data)
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        if self.public:
+            if self.close_connection:
+                self.send_header("Connection", "close")
+            self.send_header("Strict-Transport-Security", "max-age=31536000")
+            self.send_header("Content-Security-Policy",
+                             "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
+                             "img-src 'self' data:; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'")
+        if getattr(self, "phone_session", ""):
+            self.send_header("Set-Cookie", f"{PHONE_COOKIE}={self.phone_session}; Path=/; Max-Age=34560000; Secure; HttpOnly; SameSite=Lax")
+        self.end_headers()
+        self.wfile.write(data)
+
+    @property
+    def public(self):
+        return getattr(getattr(self, "server", None), "public", False)
+
+    def parse_request(self):
+        self.phone_bootstrap, self.phone_session = False, ""
+        if not super().parse_request():
+            return False
+        if not self.public:
+            return True
+        # Reuse the TLS/SSH connection for polls. Only bodyless GETs may stay open.
+        lengths = self.headers.get_all("Content-Length", [])
+        if self.command != "GET":
+            self.close_connection = True
+        if (self.headers.get_all("Transfer-Encoding") or len(lengths) > 1
+                or self.command == "GET" and lengths not in ([], ["0"])):
+            self.close_connection = True
+            self.reply(403, {"error": "Invalid request framing."})
+            return False
+        if not self.authorize_phone():
+            return False
+        if self.command not in ("GET", "POST"):
+            self.reply(404, {"error": "not found"})
+            return False
+        return True
+
+    def authorize_phone(self):
+        status = self.check_phone()
+        if status == "ok":
+            return True
+        self.close_connection = True
+        if status == "in-use":
+            self.reply(403, (HERE / "phone-in-use.html").read_bytes(), "text/html; charset=utf-8")
+        else:
+            self.reply(403, {"error": "Open the current link from Lights."})
+        return False
+
+    def check_phone(self):
+        with lock:
+            origin = phone_tunnel and phone_tunnel.url
+            if not phone_enabled or not origin or not phone_secret:
+                return "denied"
+            host = origin.removeprefix("https://")
+            if self.headers.get_all("Host") not in ([host], [host + ":443"]):
+                return "denied"
+            if self.command == "POST" and self.headers.get_all("Origin") not in (None, [origin]):
+                return "denied"
+            device = device_from_cookie(self.headers, phone_secret)
+            paired = bool(device and (phone_multiple or compare_digest(device, phone_device)))
+            now = recent(phone_failures, 10)
+            prefix = "/phone/"
+            if self.command == "GET" and self.path.startswith(prefix):
+                purpose = self.headers.get("Sec-Purpose", self.headers.get("Purpose", ""))
+                if "prefetch" in purpose.lower() or (not paired and len(phone_failures) >= 12):
+                    return "denied"
+                candidate = self.path[len(prefix):].encode("latin-1")
+                if compare_digest(candidate, invite_secret(phone_secret).encode("ascii")):
+                    if phone_device and not (phone_multiple or paired):
+                        return "in-use"
+                    self.phone_session = pair_phone(device, phone_secret)
+                    if self.phone_session:
+                        self.phone_bootstrap = True
+                        paired = True
+                else:
+                    paired = False  # an old link must fail even with a newer cookie
+            if not paired:
+                if len(phone_failures) < 12:
+                    phone_failures.append(now)
+                return "denied"
+            if self.command == "GET" and self.path.split("?")[0] == "/api/state":
+                if len(phone_seen) >= 100 and device not in phone_seen:
+                    phone_seen.pop(min(phone_seen, key=phone_seen.get))
+                phone_seen[device] = now
+            self.phone_token, self.phone_origin, self.phone_device = phone_secret, origin, device
+            return "ok"
 
     def allowed(self):
+        if self.public:
+            return bool(getattr(self, "phone_token", ""))
         try:
             a = ipaddress.ip_address(self.client_address[0])
         except ValueError:
@@ -2347,6 +2549,8 @@ class H(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self.allowed():
             return self.reply(403, {"error": "home Wi-Fi only"})
+        if getattr(self, "phone_bootstrap", False):
+            return self.reply(200, (HERE / "index.html").read_bytes(), "text/html; charset=utf-8")
         if self.path.split("?")[0] == "/api/govee-scenes":
             try:
                 dev = parse_qs(urlparse(self.path).query).get("light", [""])[0]
@@ -2379,25 +2583,40 @@ class H(BaseHTTPRequestHandler):
                                     "found": [{"id": k, "sku": d["sku"], "short": short(k),
                                                "variable": capability(k).get("variable", False)}
                                               for k, d in found.items() if k not in lights],
-                                    "n": N, "phone": PHONE, "phone_ip": PHONE_IP, "version": VERSION, "claude": CLAUDE, "ask": ask_on, "untested": try_untested, "extra_dim": extra_dim, "ping": ping_on, "fav_scenes": fav_scenes, "model_ask": model_ask, "model_uses": MODEL_USES, "update": update.settings(APP_VERSION),
+                                    "n": N, "phone": PHONE, "phone_ip": PHONE_IP, "phone_access": self.phone_access(), "themes_revision": themes_revision, "version": VERSION, "claude": CLAUDE, "ask": ask_on, "untested": try_untested, "extra_dim": extra_dim, "ping": ping_on, "fav_scenes": fav_scenes, "model_ask": model_ask, "model_uses": MODEL_USES, "update": update.settings(APP_VERSION),
                                     "lan": {"asked": lan_open(), "allowed": allowed, "fallback": allowed is False and fallback_app()}})
         if self.path == "/api/previews":
             return self.reply(200, PREVIEWS)
         if self.path.split("?")[0] in ("/", "/index.html"):
             return self.reply(200, (HERE / "index.html").read_bytes(), "text/html; charset=utf-8")
-        if self.path.split("?")[0] == "/vendor/color-controls.js":
-            return self.reply(200, (HERE / "vendor/color-controls.js").read_bytes(), "text/javascript; charset=utf-8")
-        if self.path in ("/manifest.json", "/docs/icon.svg"):
-            return self.reply(200, (HERE / self.path[1:]).read_bytes(),
-                              "application/manifest+json" if self.path.endswith(".json") else "image/svg+xml")
+        asset = self.path.split("?")[0]
+        if asset in ("/vendor/color-controls.js", "/vendor/qrcode.min.js"):
+            return self.reply(200, (HERE / asset[1:]).read_bytes(), "text/javascript; charset=utf-8")
+        if self.path == "/manifest.json":
+            return self.reply(200, (HERE / "manifest.json").read_bytes(), "application/manifest+json")
+        if self.path in ("/docs/icon.svg", "/docs/icon-192.png", "/docs/icon-512.png"):
+            ctype = "image/png" if self.path.endswith(".png") else "image/svg+xml"
+            return self.reply(200, (HERE / self.path[1:]).read_bytes(), ctype)
         self.reply(404, {"error": "not found"})
+
+    def phone_access(self):
+        if self.public:
+            return {"enabled": True, "remote": True, "link": f"{self.phone_origin}/phone/{invite_secret(self.phone_token)}"}
+        with lock:
+            origin = phone_tunnel and phone_tunnel.url
+            active_since = time.monotonic() - 60
+            return {"enabled": phone_enabled,
+                    "link": f"{origin}/phone/{invite_secret(phone_secret)}" if phone_enabled and origin else None,
+                    "multiple": phone_multiple,
+                    "devices": sum(t > active_since for t in phone_seen.values()),
+                    "error": phone_tunnel.error if phone_tunnel else ""}
 
     def do_POST(self):
         global govee_key, govee_devices, ask_on, lan_asked
         if not self.allowed():
             return self.reply(403, {"error": "home Wi-Fi only"})
         # JSON-only blocks other websites from posting here through the user's browser (no CORS preflight answer)
-        if not self.headers.get("Content-Type", "").startswith("application/json"):
+        if self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower() != "application/json":
             return self.reply(415, {"error": "send JSON"})
         try:
             size = int(self.headers.get("Content-Length", 0))
@@ -2406,9 +2625,20 @@ class H(BaseHTTPRequestHandler):
         if not 0 <= size <= MAX_BODY:
             return self.reply(413, {"error": "too big"})
         try:
-            body = json.loads(self.rfile.read(size) or "{}")
+            raw = self.rfile.read(size)
+            if self.public:
+                with lock:
+                    if not (phone_enabled and compare_digest(self.phone_token, phone_secret)
+                            and (phone_multiple or compare_digest(self.phone_device, phone_device))):
+                        return self.reply(403, {"error": "Open the current link from Lights."})
+            body = json.loads(raw or "{}")
             if not isinstance(body, dict):
                 raise ValueError("send a JSON object")
+            if self.path == "/api/phone-access":
+                if self.public:
+                    return self.reply(403, {"error": "Manage phone access on your home network."})
+                set_phone_access(body)
+                return self.reply(200, self.phone_access())
             if self.path == "/api/govee/refresh":
                 return self.reply(200, import_devices(body.get("key", govee_key)))
             if self.path == "/api/govee/disconnect":
@@ -2459,6 +2689,8 @@ class H(BaseHTTPRequestHandler):
                     threading.Thread(target=wake, daemon=True).start()  # its scan is the first LAN packet: the prompt
                 return self.reply(200, {"ok": True})
             if self.path == "/api/network/settings":
+                if self.public:
+                    return self.reply(403, {"error": "Open Network settings on the computer running Lights."})
                 if sys.platform == "darwin":
                     subprocess.run(["open", "x-apple.systempreferences:com.apple.preference.security?Privacy_LocalNetwork"], check=False)
                 return self.reply(200, {"ok": True})
@@ -2522,6 +2754,12 @@ class H(BaseHTTPRequestHandler):
                     raise ValueError("Ask Claude is off. Turn it on in Settings.")
                 keys = ask_keys(body.get("light"))
                 text, aid = str(body.get("text", "")), str(body.get("id") or "") or None
+                if self.public:
+                    with lock:
+                        now = recent(phone_asks, 60)
+                        if len(phone_asks) >= 6:
+                            return self.reply(429, {"error": "Too many asks. Try again in a minute."})
+                        phone_asks.append(now)
                 try:
                     answer = ask_claude(keys, text, aid)
                     options = ask_options(answer.pop("options", None) if isinstance(answer, dict) else None)
@@ -2604,7 +2842,10 @@ class H(BaseHTTPRequestHandler):
             self.reply(400, {"error": str(e)})
         except Exception as e:  # never leave the phone hanging without an answer
             code = getattr(e, "errno", None)
-            print("error:", self.path, repr(e))
+            if self.public:
+                print("Phone request failed:", type(e).__name__)
+            else:
+                print("error:", self.path, repr(e))
             self.reply(500, {"error": LAN_BLOCKED if sys.platform == "darwin" and code == errno.EHOSTUNREACH
                 else "Another app is using Govee's LAN port 4002. Close it, then tap Scan again." if code == errno.EADDRINUSE
                 else "Can't reach your lights. Check this computer is on the same Wi-Fi, then tap Reconnect." if isinstance(e, OSError)
@@ -2614,7 +2855,18 @@ class H(BaseHTTPRequestHandler):
         pass
 
 
-if __name__ == "__main__":
+class PhoneHandler(H):
+    protocol_version = "HTTP/1.1"
+    timeout = 8
+
+    def handle_expect_100(self):
+        self.close_connection = True
+        self.reply(403, {"error": "Send the request without Expect."})
+        return False
+
+
+def main():
+    global PREVIEWS, PHONE, PHONE_IP, phone_tunnel
     PREVIEWS = previews()
     load()
     if lan_open():
@@ -2648,9 +2900,19 @@ if __name__ == "__main__":
             threading.Thread(target=Server(("127.0.0.1", PORT), H).serve_forever, daemon=True).start()
         except OSError:
             pass  # Linux refuses the second bind and already blocks intruders
+        phone_server = PhoneServer(("127.0.0.1", 0), PhoneHandler)
+        phone_tunnel = Tunnel(SAVE.resolve().with_suffix(".phone-tunnel"), phone_server.server_address[1])
+        threading.Thread(target=phone_server.serve_forever, daemon=True).start()
+        phone_tunnel.configure(phone_enabled)
         if (update.HERE / ".launcher.json").exists():
             # An older launch.py still in memory installs main by itself unless this file exists; launch.py ignores it now.
             (update.HERE / ".auto-update-off").touch()
         httpd.serve_forever()
     finally:
+        if phone_tunnel:
+            phone_tunnel.close()
         rest()
+
+
+if __name__ == "__main__":
+    main()
