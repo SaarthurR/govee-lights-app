@@ -2,7 +2,7 @@ FROM python:3.12-slim
 
 # tzdata so timers and sunset follow TZ (e.g. -e TZ=America/New_York)
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends tzdata \
+    && apt-get install -y --no-install-recommends ca-certificates openssh-client tzdata \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --system --uid 1000 --create-home lights \
     && mkdir /data && chown lights:lights /data

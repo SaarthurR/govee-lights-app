@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#f6f5f2">
+<meta name="color-scheme" content="light dark">
+<title>Lights</title>
+<script>
+  let knownOff = false;
+  try {
+    knownOff = localStorage.phoneAccessOff === '1';
+    if (localStorage.theme === 'light' || localStorage.theme === 'dark') document.documentElement.dataset.theme = localStorage.theme;
+  } catch (_) {}
+  const dark = document.documentElement.dataset.theme === 'dark' ||
+    (!document.documentElement.dataset.theme && matchMedia('(prefers-color-scheme: dark)').matches);
+  document.querySelector('meta[name=theme-color]').content = dark ? '#1b1a18' : '#f6f5f2';
+</script>
+<style>
+  :root { -webkit-text-size-adjust:100%; text-size-adjust:100%; color-scheme:light;
+    --bg:#f6f5f2; --card:#fff; --ink:#1d1d1f; --mute:#66666b; --line:#e8e6e1; --soft:#f1efeb; --on-ink:#fff; }
+  @media (pointer:coarse) { :root { font:-apple-system-body; } }
+  @media (prefers-color-scheme:dark) {
+    :root:not([data-theme=light]) { color-scheme:dark; --bg:#1b1a18; --card:#242320; --ink:#ecebe7;
+      --mute:#a3a19b; --line:#35332f; --soft:#2d2c29; --on-ink:#1b1a18; }
+  }
+  :root[data-theme=dark] { color-scheme:dark; --bg:#1b1a18; --card:#242320; --ink:#ecebe7;
+    --mute:#a3a19b; --line:#35332f; --soft:#2d2c29; --on-ink:#1b1a18; }
+  * { box-sizing:border-box; }
+  body { min-height:100dvh; display:grid; place-items:center; margin:0; padding:max(16px, env(safe-area-inset-top))
+    max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+    background:var(--bg); color:var(--ink); font:max(16px,1rem)/1.4 -apple-system,BlinkMacSystemFont,system-ui,sans-serif; overflow-wrap:anywhere; }
+  main { width:min(100%, 376px); padding:24px; border:1px solid var(--line); border-radius:16px; text-align:center; background:var(--card); }
+  h1 { font-size:max(20px,1.25rem); line-height:1.25; letter-spacing:-.01em; margin:0 0 8px; }
+  p { margin:0; color:var(--mute); }
+  svg { display:block; margin:0 auto 16px; max-width:100%; width:86px; height:auto; color:var(--ink); }
+  button { margin-top:16px; padding:.5em 16px; min-height:48px; max-width:100%; border:1px solid var(--ink); border-radius:12px;
+    background:var(--ink); color:var(--on-ink); font:inherit; font-weight:600; overflow-wrap:anywhere; touch-action:manipulation; }
+  ol { margin:16px 0 0; padding-left:1.4em; text-align:left; }
+  li + li { margin-top:6px; }
+  [hidden] { display:none !important; }
+</style>
+</head>
+<body data-status="__PHONE_STATUS__">
+<main>
+  <svg id="qrArt" viewBox="0 0 88 62" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true" hidden>
+    <rect x="7" y="4" width="73" height="46" rx="6" fill="var(--soft)"/>
+    <path d="M7 40h73m-36 10v7m-12 0h24" stroke-linecap="round"/>
+    <path d="M33 12h8v8h-8zm14 0h8v8h-8zm-14 14h8v8h-8zm14 0h4v4h4v4h-8z"/>
+  </svg>
+  <h1 id="title">Can’t reach your lights right now</h1>
+  <p id="detail">Make sure the computer with Lights is on and awake.</p>
+  <button type="button" id="action">Try again</button>
+  <ol id="steps" hidden></ol>
+</main>
+<script>
+  const stage = document.body.dataset.status, waiting = stage === 'offline';
+  const issue = waiting && knownOff ? 'off' : stage;
+  const heading = document.getElementById('title'), detail = document.getElementById('detail');
+  const action = document.getElementById('action'), steps = document.getElementById('steps');
+  const fixes = {
+    replaced: ['This link was replaced', 'Scan the new QR code in Lights on your computer.'],
+    'in-use': ['This link is in use', 'Ask for a new Lights link or ask the owner to allow more phones.'],
+    off: ['Phone access is off', 'Turn on Phone access from anywhere in Settings on your computer.'],
+  };
+  if (stage === 'off') {
+    try { localStorage.phoneAccessOff = '1'; } catch (_) {}
+  }
+  if (fixes[issue]) {
+    [heading.textContent, detail.textContent] = fixes[issue];
+    document.getElementById('qrArt').toggleAttribute('hidden', issue === 'off');
+    action.textContent = issue === 'off' ? 'Show steps' : 'Show QR steps';
+    action.setAttribute('aria-expanded', 'false');
+    const instructions = [
+      issue === 'off' ? 'Open Settings in Lights and turn on Phone access from anywhere.' :
+        issue === 'in-use' ? 'Ask the owner to make a new link or allow more phones in Open on phone.' :
+          'On the computer, open Lights and choose Open on phone.',
+      'Open Camera on your phone and point it at the QR code.',
+      'Tap the link that appears.',
+    ];
+    for (const text of instructions) {
+      const item = document.createElement('li'); item.textContent = text; steps.appendChild(item);
+    }
+    action.onclick = () => {
+      steps.hidden = !steps.hidden;
+      action.setAttribute('aria-expanded', String(!steps.hidden));
+    };
+  }
+  if (waiting || issue === 'off') {
+    let checking = false;
+    async function retry() {
+      if (checking) return;
+      checking = true;
+      const controller = new AbortController(), timeout = setTimeout(() => controller.abort(), 4500);
+      try {
+        const response = await fetch('/api/phone-status', {cache:'no-store', signal:controller.signal});
+        if (response.headers.get('X-Lights-Response') === '1' && (issue !== 'off' || response.ok)) location.replace('/');
+      } catch (_) {} finally { clearTimeout(timeout); checking = false; }
+    }
+    if (issue === 'offline') action.onclick = retry;
+    setInterval(retry, 4000);
+  }
+</script>
+</body>
+</html>

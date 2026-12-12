@@ -58,7 +58,7 @@ drawContext.draw(); assert.equal(paintButton.disabled, false);
     $: id => elements[id] ||= element(),
     document: {querySelectorAll: () => [], createElement: element},
     setupOpen: true, wsteps: ['hello'], wat: 0, welcomeDone: false,
-    scrollTo() {}, drawTabs() {}, syncControls() {}, draw() {}, feedbackURL: () => '', needLan() {}, drawUpdate() {}, modelAsk() {}, bootStep() {}, bootEnd() {}, booting: () => false, updStep: '',
+    scrollTo() {}, drawTabs() {}, syncControls() {}, draw() {}, feedbackURL: () => '', needLan() {}, drawUpdate() {}, modelAsk() {}, refreshPhone() {}, bootStep() {}, bootEnd() {}, booting: () => false, updStep: '',
   });
   vm.runInContext(extract('function showSetup()', 'async function useAsk('), context);
   vm.runInContext(extract('function closeSetup()', 'function step('), context);
@@ -69,7 +69,7 @@ drawContext.draw(); assert.equal(paintButton.disabled, false);
   assert.equal(elements.app.hidden, false);
   let welcomes = 0;
   context.openWelcome = () => { welcomes++; };
-  context.fetch = async () => ({json: async () => ({lights: {}, claude: true, ask: true, version: "test"})});
+  context.fetch = async () => ({ok: true, json: async () => ({lights: {}, claude: true, ask: true, version: "test"})});
   vm.runInContext(extract('let disconnected =', 'async function poll()'), context);
   await context.refresh(); await context.refresh();
   assert.equal(welcomes, 0);
@@ -82,7 +82,7 @@ drawContext.draw(); assert.equal(paintButton.disabled, false);
   context.Date = {now: () => clock};
   context.alertUI = message => { if (message) shown++; else cleared++; };
   const down = async () => { context.fetch = async () => { throw Error('restarting'); }; await context.refresh(); };
-  const up = async version => { context.fetch = async () => ({json: async () => ({lights: {}, update: {version}})}); await context.refresh(); };
+  const up = async version => { context.fetch = async () => ({ok: true, json: async () => ({lights: {}, update: {version}})}); await context.refresh(); };
   await up('old'); clock = 1000; await down(); clock = 4000; await down();
   assert.equal(shown, 0); // a short restart shows no red alert
   clock = 7000; await down();
