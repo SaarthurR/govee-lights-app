@@ -623,6 +623,7 @@
   .has-haptic:has(> .haptic:active) > .switch::after { width:28px; }
   .has-haptic:has(> .haptic:active) > .switch:checked::after { transform:translateX(18px); }
   .bulb { transition:background-color 150ms linear, scale 150ms var(--ease-out); }
+  #strip.playing .bulb { transition-property:scale; }
   #strip.sweeping .bulb { transition:background-color 320ms var(--ease-out), scale 150ms var(--ease-out); }  /* each bulb fades into the new look as the sweep reaches it */
   .btn.dark:disabled { opacity:1; background:var(--soft); color:var(--mute); border-color:var(--soft); }
   button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible, a:focus-visible { outline:2px solid var(--ink); outline-offset:2px; }
@@ -2237,7 +2238,7 @@ function paintStrip() {
   const preview = themePreview?.frame;
   if (preview?.length) {
     previewingStrip = true;
-    $('strip').classList.remove('sweeping');
+    $('strip').classList.remove('playing', 'sweeping');
     bulbs.forEach((b, i) => { b.style.background = `rgb(${preview[Math.floor(i * preview.length / bulbs.length)]})`; });
     return;
   }
@@ -2248,6 +2249,7 @@ function paintStrip() {
   const front = swept ? sweepFront(now - swept.t0, bulbs.length) : Infinity;
   if (front >= bulbs.length) swept = null;
   $('strip').classList.toggle('sweeping', !!swept);
+  $('strip').classList.toggle('playing', !!s?.preview || controlWrites.some(w => w.keys.includes(lead()) && (w.patch || w.path === '/api/undo')));
   const buffered = samplePreview(s?.preview, s && `${lead()}|${s.speed}|${s.amount}|${bulbs.length}|${k}`, now);
   const f = s && !buffered ? s.frame || previewFrame(s) : null;  // off shows the look dimmed, so the strip says what comes back
   const level = s?.brightness ?? 100;
