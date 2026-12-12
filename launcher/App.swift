@@ -8,6 +8,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate
     private var statusItem: NSStatusItem?
     private var serverURL: URL?
     private var wantsPhoneQR = false
+    private var menuRead = UUID()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
@@ -105,41 +106,48 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate
         func read() -> [String: Data] { lock.withLock { data } }
     }
 
-    private func readMenu() -> [String: Data] {
-        guard let base = apiURL else { return [:] }
+    private func readMenu(_ done: @escaping ([String: Data]) -> Void) {
+        guard let base = apiURL else { done([:]); return }
         let responses = MenuResponses()
-        // Fetch in parallel with a single deadline so a stalled server cannot keep the menu closed.
-        let tasks = ["/api/state", "/api/schedule"].map { path in
+        for path in ["/api/state", "/api/schedule"] {
             responses.finished.enter()
             let url = URL(string: path, relativeTo: base)!
             let request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
-            let task = URLSession.shared.dataTask(with: request) { data, response, _ in
+            URLSession.shared.dataTask(with: request) { data, response, _ in
                 if let data = data, (response as? HTTPURLResponse)?.statusCode == 200 {
                     responses.store(data, for: path)
                 }
                 responses.finished.leave()
-            }
-            task.resume()
-            return task
+            }.resume()
         }
-        if responses.finished.wait(timeout: .now() + .milliseconds(350)) == .timedOut {
-            tasks.forEach { $0.cancel() }
+        responses.finished.notify(queue: .global()) {
+            RunLoop.main.perform(inModes: [.default, .eventTracking]) { done(responses.read()) }
         }
-        return responses.read()
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
-        let responses = readMenu()
+        let read = UUID()
+        menuRead = read
+        renderMenu(menu, responses: nil)
+        readMenu { [weak self, weak menu] responses in
+            guard let self = self, let menu = menu, self.menuRead == read else { return }
+            self.renderMenu(menu, responses: responses)
+        }
+    }
+
+    private func renderMenu(_ menu: NSMenu, responses: [String: Data]?) {
         let decoder = JSONDecoder()
-        let state = responses["/api/state"].flatMap { try? decoder.decode(LightsState.self, from: $0) }
+        let state = responses?["/api/state"].flatMap { try? decoder.decode(LightsState.self, from: $0) }
         let lights = state?.lights ?? [:]
         let ordered = lights.sorted {
             let names = $0.value.name.localizedStandardCompare($1.value.name)
             return names == .orderedSame ? $0.key < $1.key : names == .orderedAscending
         }
-        let on = lights.values.filter { $0.on }.count
+        let on = lights.values.filter { $0.on && ($0.error ?? "").isEmpty }.count
         let header: String
-        if state == nil || (!lights.isEmpty && lights.values.allSatisfy({ !($0.error ?? "").isEmpty })) {
+        if responses == nil {
+            header = "Loading lights…"
+        } else if state == nil {
             header = "Can’t reach your lights"
         } else if lights.isEmpty {
             header = "No lights set up"
@@ -150,15 +158,20 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate
         addMenuItem(menu, header)
         menu.addItem(.separator())
         for (id, light) in ordered {
+            if !(light.error ?? "").isEmpty {
+                addMenuItem(menu, "\(light.name) · Unavailable", "lightbulb")
+                continue
+            }
             let row = addMenuItem(menu, light.name, light.on ? "lightbulb.fill" : "lightbulb", #selector(setPower(_:)))
             row.state = light.on ? .on : .off
             row.representedObject = id
         }
         if !lights.isEmpty {
-            let all = addMenuItem(menu, on > 0 ? "Turn all off" : "Turn all on", "power", #selector(setPower(_:)))
+            let anyOn = lights.values.contains { $0.on }
+            let all = addMenuItem(menu, anyOn ? "Turn all off" : "Turn all on", "power", #selector(setPower(_:)))
             all.representedObject = "all"
-            all.tag = on > 0 ? 0 : 1
-            if let data = responses["/api/schedule"], let next = nextTimer(data, lights: ordered) {
+            all.tag = anyOn ? 0 : 1
+            if let data = responses?["/api/schedule"], let next = nextTimer(data, lights: ordered) {
                 menu.addItem(.separator())
                 addMenuItem(menu, next, "clock")
             }
@@ -179,20 +192,23 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate
                   let timer = schedule.timers.first(where: { $0.id == next.id }) else { return nil }
             return (light.name, next.at, timer.action)
         }
-        guard let next = candidates.min(by: { $0.at < $1.at }) else { return nil }
-        let same = candidates.filter { $0.at == next.at && $0.action == next.action }
-        let name = same.count == lights.count && lights.count > 1 ? "All" : next.name
+        guard let at = candidates.map({ $0.at }).min() else { return nil }
+        let groups = Dictionary(grouping: candidates.filter { $0.at == at }, by: { $0.action })
+        let changes = groups.sorted { $0.key < $1.key }.map { action, group in
+            let names = group.count == lights.count && lights.count > 1 ? "All" : group.map { $0.name }.joined(separator: ", ")
+            return "\(names) \(action)"
+        }
         let parser = DateFormatter()
         parser.locale = Locale(identifier: "en_US_POSIX")
         parser.dateFormat = "yyyy-MM-dd'T'HH:mm"
-        guard let date = parser.date(from: next.at) else { return nil }
+        guard let date = parser.date(from: at) else { return nil }
         let time = DateFormatter()
         if Calendar.current.isDateInToday(date) {
             time.timeStyle = .short
         } else {
             time.setLocalizedDateFormatFromTemplate("EEEjm")
         }
-        return "Next: \(name) \(next.action) at \(time.string(from: date))"
+        return "Next: \(changes.joined(separator: " · ")) at \(time.string(from: date))"
     }
 
     @discardableResult
@@ -217,11 +233,11 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate
 
     @objc private func setPower(_ row: NSMenuItem) {
         guard let id = row.representedObject as? String, let base = apiURL else { return }
-        let on = id == "all" ? row.tag == 1 : row.state != .on
+        let body: [String: Any] = id == "all" ? ["light": id, "settings": ["on": row.tag == 1]] : ["light": id, "toggle": true]
         var request = URLRequest(url: base.appendingPathComponent("api/set"), timeoutInterval: 5)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try? JSONSerialization.data(withJSONObject: ["light": id, "settings": ["on": on]])
+        request.httpBody = try? JSONSerialization.data(withJSONObject: body)
         URLSession.shared.dataTask(with: request) { _, response, _ in
             if (response as? HTTPURLResponse)?.statusCode != 200 {
                 DispatchQueue.main.async { NSSound.beep() }
@@ -332,19 +348,21 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate
         NSApp.setActivationPolicy(.accessory)
     }
     // First close or quit only: say the lights keep going (the server is a separate LaunchAgent), like Signal's "still running" note.
-    func tellOnce(then done: @escaping () -> Void) -> Bool {
+    func tellOnce(quitting: Bool = false, then done: @escaping () -> Void) -> Bool {
         guard !UserDefaults.standard.bool(forKey: "toldKeepsRunning"), window.isVisible else { return false }
         UserDefaults.standard.set(true, forKey: "toldKeepsRunning")
         let alert = NSAlert()
         alert.messageText = "Your lights keep going"
-        alert.informativeText = "Closing this window keeps your lights and timers running. Use the menu bar icon to control your lights or reopen the window."
+        alert.informativeText = quitting
+            ? "Your lights and timers keep running after you quit. Reopen Govee Lights to control them."
+            : "Closing this window keeps your lights and timers running. Use the menu bar icon to control your lights or reopen the window."
         alert.addButton(withTitle: "Got it")
         alert.beginSheetModal(for: window) { _ in done() }
         return true
     }
     func windowShouldClose(_ sender: NSWindow) -> Bool { !tellOnce { sender.close() } }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        tellOnce { sender.reply(toApplicationShouldTerminate: true) } ? .terminateLater : .terminateNow
+        tellOnce(quitting: true) { sender.reply(toApplicationShouldTerminate: true) } ? .terminateLater : .terminateNow
     }
     // target="_blank" links (Send feedback, Claude Code help) do nothing in WKWebView without this; open them in the browser
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
@@ -357,7 +375,14 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate
     func inspectDryMenu(toggle: Bool) -> Int32 {
         serverURL = URL(string: "http://127.0.0.1:8782")
         let menu = NSMenu()
-        menuNeedsUpdate(menu)
+        func refresh() {
+            menuNeedsUpdate(menu)
+            let deadline = Date().addingTimeInterval(5)
+            while menu.items.first?.title == "Loading lights…" && Date() < deadline {
+                RunLoop.current.run(until: Date().addingTimeInterval(0.01))
+            }
+        }
+        refresh()
         for row in menu.items {
             print(row.isSeparatorItem ? "---" : "\(row.state.rawValue)\t\(row.isEnabled)\t\(row.title)")
         }
@@ -368,7 +393,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate
         let id = row.representedObject as? String
         let deadline = Date().addingTimeInterval(5)
         repeat {
-            menuNeedsUpdate(menu)
+            refresh()
             if let updated = menu.items.first(where: { ($0.representedObject as? String) == id }), updated.state != original {
                 print("Toggled \(row.title): \(original.rawValue) → \(updated.state.rawValue)")
                 return 0

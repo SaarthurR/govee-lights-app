@@ -2808,6 +2808,13 @@ class H(BaseHTTPRequestHandler):
                 settings = dict(body.get("settings", {}))
                 theme = body.get("theme")
                 with lock:
+                    if body.get("toggle") is True:
+                        if body.get("light") == "all" or settings or theme is not None:
+                            raise ValueError("Toggle one light without other changes.")
+                        k = keys[0]
+                        if k not in st:
+                            raise ValueError("That light was removed. Reload the page.")
+                        settings = {"on": not st[k]["on"]}
                     changes = {k: light_settings(k, settings) for k in keys}
                     if theme is not None:
                         if not isinstance(theme, str) or theme not in themes:
