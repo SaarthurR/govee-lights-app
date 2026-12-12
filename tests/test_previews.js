@@ -3,19 +3,30 @@ const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const html = require('node:fs').readFileSync(`${__dirname}/../index.html`, 'utf8');
 const grab = re => html.match(re)[0];
-const posts = [], el = {replaceChildren() {}, appendChild() {}};
+const posts = [], clip = {frames: []}, canvas = {};
+clip.cv = canvas;
+const button = {dataset: {}, querySelector: () => canvas};
+const el = {replaceChildren() { this.firstElementChild = null; }};
+const colored = [[[255, 0, 0], [0, 160, 0], [255, 255, 255]]];
 const ctx = vm.createContext({
-  posts, lookNames: {}, NAMES: {}, clips: [], setTimeout,
+  posts, lookNames: {}, NAMES: {}, clips: [clip], setTimeout,
   cur: () => ({colors: [[255, 0, 0], [0, 160, 0], [255, 255, 255]], speed: .3, amount: .5}),
-  fetch: async (url, o) => { if (o) posts.push(url); return {json: async () => url === '/api/previews' ? {groups: [], effects: {}} : {}}; },
-  $: () => el, document: {querySelectorAll: () => []}, bootStep() {}, loadThemes: async () => {}, animate() {}, drawTimers() {}, tile() {},
+  fetch: async (url, o) => {
+    if (o) posts.push(url);
+    return {ok: true, json: async () => url === '/api/previews' ? {groups: [], effects: {wave: []}} : {wave: colored}};
+  },
+  $: () => el, document: {querySelectorAll: () => el.firstElementChild ? [button] : []},
+  bootStep() {}, drawTimers() {}, tile() { el.firstElementChild = button; return button; },
 });
-ctx.syncControls = () => vm.runInContext('adaptEffects()', ctx);
+let adapting;
+ctx.syncControls = () => { adapting = vm.runInContext('adaptEffects()', ctx); };
 vm.runInContext(grab(/let fxKey = '';\r?\nasync function adaptEffects\(\) \{[\s\S]*?\r?\n\}/) + '\n' + grab(/async function loadPreviews\(\) \{[\s\S]*?\r?\n\}/), ctx);
 (async () => {
   await vm.runInContext('adaptEffects()', ctx);  // the first state poll: no tiles yet
+  assert.deepEqual(posts, []);
   await vm.runInContext('loadPreviews()', ctx);  // the big previews land later
-  await new Promise(r => setTimeout(r, 10));
-  assert.equal(posts.filter(u => u === '/api/effect-previews').length, 2, 'tiles built after the state ask for their colors again');
+  await adapting;
+  assert.deepEqual(posts, ['/api/effect-previews']);
+  assert.deepEqual(clip.frames, colored);
   console.log('Previews: effect tiles built after the state still get the light’s colors.');
 })();

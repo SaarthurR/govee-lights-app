@@ -2,6 +2,7 @@
 from collections import deque
 from contextlib import ExitStack
 from http.client import HTTPConnection, HTTPResponse
+import gzip
 import json
 import socket
 from threading import Thread
@@ -101,6 +102,29 @@ class AnywhereChecks(unittest.TestCase):
         server.set_phone_access({'enabled': False})
         self.assertIn(b'data-status="off"', self.call('/', cookie=cookie)[2])
         self.assertEqual(self.call('/api/phone-status', cookie=cookie)[0], 403)
+
+    def test_paired_shell_revalidation_and_gzip(self):
+        cookie = self.pair()
+        status, plain, page = self.call('/', cookie=cookie, headers=['Accept-Encoding: *;q=1, gzip;q=0'])
+        self.assertEqual(status, 200)
+        self.assertNotIn('Content-Encoding', plain)
+        status, zipped, body = self.call('/', cookie=cookie, headers=['Accept-Encoding: gzip'])
+        self.assertEqual(status, 200)
+        self.assertEqual(zipped['Vary'], 'Accept-Encoding')
+        self.assertEqual(zipped['Content-Encoding'], 'gzip')
+        self.assertEqual(gzip.decompress(body), page)
+        self.assertNotEqual(zipped['ETag'], plain['ETag'])
+        shell = self.call('/api/state', cookie=cookie)[1]['X-Lights-Shell']
+        self.assertIn(f'data-shell="{shell}"'.encode(), page)
+        conditional = ['Accept-Encoding: gzip', f"If-None-Match: W/{zipped['ETag']}"]
+        status, cached, body = self.call('/', cookie=cookie, headers=conditional)
+        self.assertEqual((status, body), (304, b''))
+        self.assertEqual(cached['Cache-Control'], 'private, no-cache')
+        self.assertEqual(cached['X-Lights-Response'], '1')
+        self.assertEqual(self.call('/', cookie=cookie, headers=conditional[1:])[0], 200)
+        self.assertEqual(self.call('/', headers=conditional)[0], 403)
+        server.set_phone_access({'rotate': True})
+        self.assertEqual(self.call('/', cookie=cookie, headers=conditional)[0], 403)
 
     def test_first_device_and_multi_device_enrollment(self):
         self.assertEqual(self.call(self.link, headers=['Sec-Purpose: prefetch'])[0], 403)
