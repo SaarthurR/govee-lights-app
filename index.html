@@ -240,6 +240,8 @@
   #fxCard > .motion-controls { margin-bottom:16px; }
   #liveCard .head { align-items:baseline; margin-top:-3px; }
   #liveCard .head > .acts { display:flex; align-items:center; gap:8px; margin-right:0; }
+  #allInfo { min-width:44px; min-height:44px; font-size:0.8125rem; color:var(--mute); white-space:nowrap; }
+  #allInfo .i { width:14px; height:14px; margin:0; }
   #app .card:has(> .controls) { padding-block:12px; }
   @media (min-width:1000px) { #app .card:has(> .controls) { padding-block:20px; } }
   #liveCard.off input[type=range] { --fill:var(--fill-off); }
@@ -464,7 +466,7 @@
   .color-slot { position:relative; width:44px; height:44px; flex:none; }
   .color-slot .slot { cursor:grab; touch-action:none; }
   .color-slot .slot:active { cursor:grabbing; }
-  .color-remove { position:absolute; top:-9px; right:-9px; width:24px; height:24px; padding:0; border:2px solid var(--card); border-radius:50%; background:var(--ink); color:var(--card); display:grid; place-items:center; cursor:pointer; z-index:1; opacity:0; scale:.8; pointer-events:none; transition:opacity 120ms var(--ease-out), scale 120ms var(--ease-out); }
+  .color-slot > .color-remove { position:absolute; top:-9px; right:-9px; width:24px; height:24px; padding:0; border:2px solid var(--card); border-radius:50%; background:var(--ink); color:var(--card); display:grid; place-items:center; cursor:pointer; z-index:1; opacity:0; scale:.8; pointer-events:none; transition:opacity 120ms var(--ease-out), scale 120ms var(--ease-out); }
   .color-remove::after { content:""; position:absolute; inset:-10px -10px -4px -4px; }  /* grows away from the swatch, so it never steals a tap meant for the color */
   @media (hover:hover) and (pointer:fine) { .color-slot:hover .color-remove { opacity:1; scale:1; pointer-events:auto; } }
   .color-slot:has(:focus-visible) .color-remove { opacity:1; scale:1; pointer-events:auto; }
@@ -472,6 +474,7 @@
   .colors.dragging .color-remove { opacity:0; pointer-events:none; }
   .color-remove .i { width:12px; height:12px; }
   #colorPicker { position:fixed; inset:auto; margin:0; width:248px; max-width:calc(100vw - 24px); max-height:calc(100dvh - 24px); overflow:auto; padding:16px; background:var(--card); border:1px solid var(--line); border-radius:var(--r-card); color:var(--ink); box-shadow:var(--shadow-pop); }
+  #allNote { position:fixed; inset:auto; margin:0; width:248px; max-width:calc(100vw - 24px); max-height:calc(100dvh - 24px); overflow:auto; overflow-wrap:anywhere; padding:10px 12px; background:var(--card); border:1px solid var(--line); border-radius:var(--r-sm); color:var(--ink); box-shadow:var(--shadow-pop); }
   #colorPicker .head { margin:-6px 0 8px; }
   #colorPicker .head p { margin:0; font-size:0.9375rem; font-weight:600; }
   #colorPicker .linkbtn { min-height:32px; padding:0 8px; margin-right:-8px; }
@@ -609,6 +612,8 @@
   :is(.power.on, .switch:checked):not(:disabled):active::after { transform:translateX(18px); }
   /* haptic tap target (iPhone): an invisible label over the control, tied to the hidden switch */
   .haptic { position:absolute; inset:0; z-index:1; border-radius:inherit; touch-action:manipulation; -webkit-tap-highlight-color:transparent; }
+  .send > .haptic { inset:-3px; }
+  button:disabled > .haptic { display:none; }
   #hapticSwitch { position:fixed; top:0; left:0; width:1px; height:1px; margin:0; visibility:hidden; pointer-events:none; }
   .tile, .has-haptic { position:relative; }
   .has-haptic:has(> .switch:is(:disabled, [hidden])) > .haptic { display:none; }
@@ -885,7 +890,7 @@
     <div class="row" id="setupBtns" style="margin-top:20px">
       <button class="btn" id="scanBtn" onclick="scan()">Scan again</button>
       <button class="btn" id="setupReconnect" onclick="reconnect(this)" title="Finds the lights again, for example after a power cut or a router change">Reconnect</button>
-      <button class="btn dark grow" id="setupSave" onclick="saveSetup()">Save lights</button>
+      <button class="btn dark grow" id="setupSave" onclick="saveSetup()"><span>Save lights</span></button>
     </div>
   </div>
   <div class="wstep" data-step="claude">
@@ -918,7 +923,7 @@
     <p class="wline">Your lights and timers keep going when you close this.</p>
     <button class="btn dark wgo" onclick="closeSetup()">Open my lights</button>
   </div>
-  <button class="btn" id="setupDone" style="width:100%" onclick="closeSetup()" hidden>Done</button>
+  <button class="btn" id="setupDone" style="width:100%" onclick="closeSetup()" hidden><span>Done</span></button>
   </section>
 
   <div id="app">
@@ -938,10 +943,13 @@
   <div class="card" id="liveCard">
     <div class="head">
       <h2>Live</h2>
-      <span class="acts"><button class="linkbtn" id="undo" onclick="undo()" title="Go back to the last look" disabled><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>Undo</button><button class="power" id="power" aria-label="Power"></button></span>
+      <span class="acts">
+        <button class="linkbtn" id="allInfo" popovertarget="allNote" aria-describedby="allNote" aria-expanded="false" hidden><span id="allCount"></span><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4m0-4h.01"/></svg></button>
+        <button class="linkbtn" id="undo" onclick="undo()" title="Go back to the last look" disabled><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>Undo</button><button class="power" id="power" aria-label="Power"></button>
+      </span>
     </div>
     <div class="alert" id="alert" role="alert" hidden><span id="alertText"></span><button class="btn" id="alertFix" onclick="reconnect(this)">Reconnect</button></div>
-    <p class="hint" id="allNote" style="margin:0 0 4px" hidden></p>
+    <div class="hint" id="allNote" popover role="tooltip"></div>
     <p class="hint" id="basicNote" hidden><span id="basicText"></span> <a id="modelReport" target="_blank" rel="noopener noreferrer">Report your model</a></p>
     <div class="controls">
       <div class="ctl live-range"><label class="small" for="bright">Brightness <b id="brightVal" aria-hidden="true">100%</b></label><input type="range" id="bright" min="1" max="100" value="100"></div>
@@ -964,7 +972,7 @@
     <p class="chat-empty">Describe a look or a schedule, and Claude sets it up.</p>
     <form class="composer" id="askForm">
       <input id="askText" placeholder="Make it slower and more gold…" aria-label="Ask Claude" autocomplete="off" enterkeyhint="send">
-      <button class="send" id="askBtn" aria-label="Send"><svg class="i up" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg><svg class="i sq" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2"/></svg></button>
+      <button class="send" id="askBtn" aria-label="Send" disabled><svg class="i up" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg><svg class="i sq" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2"/></svg></button>
     </form>
     <div class="fold" id="chipFold"><div><div class="chips" id="chips"></div></div></div>
   </div>
@@ -983,7 +991,7 @@
       <summary><span class="tdot" aria-hidden="true"></span><span class="row"><span>True white</span><small id="whiteState">The light’s own white LEDs</small></span></summary>
       <div class="row white-controls">
         <div class="ctl grow"><label class="small" for="kelvin">Warm to cool <b id="kelvinVal" aria-hidden="true"></b></label><input type="range" id="kelvin" min="2000" max="6500" step="100" value="2700"></div>
-        <button class="btn" id="whiteBtn" aria-pressed="false" onclick="toggleWhite()">Use white</button>
+        <button class="btn" id="whiteBtn" aria-pressed="false" onclick="toggleWhite()"><span>Use white</span></button>
       </div>
     </details>
     <div class="row" style="margin-top:16px">
@@ -1098,7 +1106,7 @@
   <dialog id="askSheet" aria-labelledby="sheetTitle"><div class="card">
     <h2 id="sheetTitle" tabindex="-1" style="white-space:pre-line"></h2>
     <input class="field" id="sheetInput" autocomplete="off" enterkeyhint="done" aria-labelledby="sheetTitle">
-    <div class="row" id="sheetActions"><button class="btn" id="sheetNo">Cancel</button><button class="btn dark" id="sheetOk">OK</button></div>
+    <div class="row" id="sheetActions"><button class="btn" id="sheetNo">Cancel</button><button class="btn dark" id="sheetOk"><span>OK</span></button></div>
   </div></dialog>
   <dialog id="timerSheet" aria-labelledby="timerTitle"><div class="card sheet">
     <h2 id="timerTitle" tabindex="-1" autofocus>Add timer</h2>
@@ -1119,7 +1127,7 @@
       <button class="btn quiet danger" id="delTimer" onclick="deleteTimer()">Delete</button>
       <span class="grow" style="min-width:0"></span>
       <button class="btn" onclick="$('timerSheet').close()">Cancel</button>
-      <button class="btn dark" onclick="saveTimer()">Save</button>
+      <button class="btn dark" id="saveTimerBtn" onclick="saveTimer()">Save</button>
     </div>
   </div></dialog>
   <dialog id="updateSheet" aria-labelledby="updTitle"><div class="card upd">
@@ -1225,7 +1233,8 @@ function addHapticLabel(el) {
   target.append(l);
 }
 function syncHaptics() {
-  $('hapticsRow').hidden = $('sliderTicks').hidden = !(IOS || touchHaptics.matches);
+  $('hapticsRow').hidden = !(IOS || touchHaptics.matches);
+  $('sliderTicks').hidden = IOS || !touchHaptics.matches;
   $('sliderTicks').querySelectorAll('button').forEach(b => {
     const on = (b.dataset.ticks === 'percent') === percentTicks;
     b.classList.toggle('on', on);
@@ -1279,7 +1288,7 @@ let toastTimer;
 function toast(msg, bad, act) {  // act = [label, fn]: one button in the toast, e.g. Undo
   if (bad) buzz([20, 60, 20]);
   const t = $('toast'); t.textContent = (bad ? '✕ ' : '✓ ') + msg; t.className = 'show' + (bad ? ' bad' : '') + (act ? ' act' : '');
-  if (act) { const b = document.createElement('button'); b.textContent = act[0]; b.onclick = () => { t.className = ''; act[1](); }; t.append(b); }
+  if (act) { const b = document.createElement('button'); b.textContent = act[0]; b.onclick = () => { t.className = ''; act[1](); }; tapHaptic(b); t.append(b); }
   clearTimeout(toastTimer); toastTimer = setTimeout(() => {
     t.className = bad ? 'bad' : '';
     setTimeout(() => { if (!t.classList.contains('show')) t.querySelector('button')?.remove(); }, 200);  // after the fade, so a hidden Undo can't take focus
@@ -1672,7 +1681,7 @@ $('themeDelete').onclick = async e => {  // no "are you sure": Undo in the toast
 // asks in the page: the Mac app window ignores prompt() and confirm(), so those did nothing there
 function sheet(title, value, ok = 'OK') {  // value undefined = yes/no question; resolves true / the typed text / null
   const d = $('askSheet'), inp = $('sheetInput');
-  $('sheetTitle').textContent = title; $('sheetOk').textContent = ok; inp.hidden = value === undefined; inp.value = value || '';
+  $('sheetTitle').textContent = title; $('sheetOk').firstElementChild.textContent = ok; inp.hidden = value === undefined; inp.value = value || '';
   return new Promise(done => {
     const end = yes => { d.close(); done(yes ? (value === undefined || inp.value.trim()) : null); };
     $('sheetOk').onclick = () => end(true); $('sheetNo').onclick = () => end(false);
@@ -2015,11 +2024,13 @@ function colorsUI(cs, anim) {
       const remove = document.createElement('button'); remove.className = 'color-remove'; remove.setAttribute('aria-label', 'Remove color ' + (i + 1));
       remove.innerHTML = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17"/></svg>';
       remove.onclick = async () => { pickColor(i); await removeColor(); $('colors').querySelectorAll('.color-slot .slot')[Math.min(i, shown.cs.length - 1)]?.focus(); }; wrap.append(remove);
+      tapHaptic(remove);
     }
     return wrap;
   });
   if (anim ? cs.length < 12 && anim.frames.some(f => f.pattern.length < maxBulbs()) : advanced() && cs.length > 0 && cs.length < 6) {
     const add = document.createElement('button'); add.className = 'slot add'; add.setAttribute('aria-label', 'Add a color');
+    tapHaptic(add);
     add.innerHTML = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
     add.onclick = async () => {
       if (colorDragging) return;
@@ -2207,6 +2218,23 @@ function placeMotionControls() {
   parent.insertBefore($('motionControls'), $(compactControls.matches ? 'themeSave' : 'effects'));
 }
 compactControls.addEventListener('change', () => { askOpen(false); placeMotionControls(); }); placeMotionControls();
+const allInfo = $('allInfo'), allNote = $('allNote');
+allNote.addEventListener('toggle', e => {
+  const open = e.newState === 'open';
+  allInfo.setAttribute('aria-expanded', open);
+  if (!open) return;
+  const anchor = allInfo.getBoundingClientRect(), height = allNote.offsetHeight;
+  allNote.style.left = Math.max(12, Math.min(anchor.left, innerWidth - allNote.offsetWidth - 12)) + 'px';
+  allNote.style.top = Math.max(12, anchor.bottom + height <= innerHeight - 12 ? anchor.bottom : anchor.top - height) + 'px';
+});
+allInfo.addEventListener('focus', () => { if (allInfo.matches(':focus-visible')) allNote.showPopover(); });
+allInfo.addEventListener('blur', () => allNote.hidePopover());
+allInfo.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse') allNote.showPopover(); });
+for (const el of [allInfo, allNote]) el.addEventListener('pointerleave', e => {
+  if (e.pointerType === 'mouse' && !allInfo.matches(':focus-visible') && !allInfo.contains(e.relatedTarget) && !allNote.contains(e.relatedTarget)) allNote.hidePopover();
+});
+window.addEventListener('resize', () => allNote.hidePopover());
+window.addEventListener('scroll', () => allNote.hidePopover(), {passive:true});
 let shownColors = '', wasWhite = false;
 function syncControls() {
   const s = cur(); if (!s) return;
@@ -2232,9 +2260,13 @@ function syncControls() {
   if (m) $('modelReport').href = reportURL(m);
   $('chips').hidden = !full && page === 'control';
   $('liveCard').classList.toggle('off', !s.on);
-  const all = light === 'all' ? `Changes go to ${and(ids().map(nameOf))}. Showing ${nameOf(lead())}’s settings.` : '';
-  if ($('allNote').textContent !== all) $('allNote').textContent = all;
-  $('allNote').hidden = !all;
+  const all = light === 'all';
+  allInfo.hidden = !all;
+  if (all) {
+    const count = `${here.length} lights`, note = `Changes go to ${and(here.map(l => l.name))}. Showing ${nameOf(lead())}’s settings.`;
+    if ($('allCount').textContent !== count) $('allCount').textContent = count;
+    if (allNote.textContent !== note) allNote.textContent = note;
+  } else if (allNote.matches(':popover-open')) allNote.hidePopover();
   document.querySelectorAll('#groups .tile, #mythemes .wrap').forEach(b => {
     const p = JSON.parse((b.dataset.look ? b : b.querySelector('.tile')).dataset.look);
     b.hidden = !full && p.effect !== 'white' && (p.effect !== 'solid' || p.colors?.length !== 1);
@@ -2263,7 +2295,7 @@ function syncControls() {
   markOnlightScene();
   $('amountLabel').textContent = AMOUNT[s.effect] || 'Amount';
   $('speed').disabled = NO_SPEED.includes(s.effect); $('amount').disabled = !AMOUNT[s.effect];
-  const white = s.effect === 'white'; $('whiteBtn').classList.toggle('dark', white); $('whiteBtn').setAttribute('aria-pressed', white); $('whiteBtn').textContent = white ? 'Turn white off' : 'Use white'; $('whiteState').textContent = white ? `On at ${s.kelvin}K` : 'The light’s own white LEDs'; $('colors').classList.toggle('idle', white); if (white && !wasWhite) fold($('whiteBox'), true); wasWhite = white;  // opens once when white starts, so it can still be closed
+  const white = s.effect === 'white'; $('whiteBtn').classList.toggle('dark', white); $('whiteBtn').setAttribute('aria-pressed', white); $('whiteBtn').firstElementChild.textContent = white ? 'Turn white off' : 'Use white'; $('whiteState').textContent = white ? `On at ${s.kelvin}K` : 'The light’s own white LEDs'; $('colors').classList.toggle('idle', white); if (white && !wasWhite) fold($('whiteBox'), true); wasWhite = white;  // opens once when white starts, so it can still be closed
   [['bright', toSlider(s.brightness)], ['speed', s.speed], ['amount', s.amount], ['kelvin', s.kelvin || 2700]].forEach(([id, v]) => { const r = $(id); if (r.value !== String(v)) { r.value = v; } slid(r); });
   if (full && !controlWrites.length) adaptEffects();
   const anim = s.effect === 'custom' && s.animation;
@@ -2462,7 +2494,7 @@ function drawChips(p) {  // a chip ending in … fills the box for you to finish
   if (!CHIPS[p]) return;  // Settings has no Ask Claude
   $('chips').replaceChildren(...CHIPS[p].map(t => {
     const c = document.createElement('button'); c.className = 'chip'; c.textContent = t;
-    c.onclick = () => { if (!t.endsWith('…')) return ask(t); const i = $('askText'); i.value = t.slice(0, -1); i.focus(); i.setSelectionRange(99, 99); };
+    c.onclick = () => { if (!t.endsWith('…')) return ask(t); const i = $('askText'); i.value = t.slice(0, -1); askMode(); i.focus(); i.setSelectionRange(99, 99); };
     return c;
   }));
   $('askText').placeholder = ASKS[p];
@@ -3035,7 +3067,7 @@ function showSetup() {
   $('wBack').parentElement.hidden = !w; $('wBack').style.visibility = wat ? '' : 'hidden';
   if (w) { $('dots').replaceChildren(...wsteps.map((_, i) => Object.assign(document.createElement('span'), {className: i === wat ? 'on' : ''}))); $('dots').setAttribute('aria-label', `Step ${wat + 1} of ${wsteps.length}`); $('dots').hidden = wsteps.length < 2; }
   $('app').hidden = $('addLights').hidden = setupOpen; $('setupDone').hidden = w === 'network' || !!w && ids().length > 0;
-  $('setupDone').textContent = ids().length ? 'Done' : 'Use without lights'; drawTabs();
+  $('setupDone').firstElementChild.textContent = ids().length ? 'Done' : 'Use without lights'; drawTabs();
   if (w === 'network') drawLan();
   if (setupOpen) scrollTo(0, 0);
 }
@@ -3094,7 +3126,7 @@ function drawSetup() {
   $('setupList').hidden = $('setupBtns').hidden = scanning;
   $('setupEmpty').hidden = !first || found.length > 0 || scanning;
   $('setupReconnect').hidden = !!wsteps || !saved.length;
-  $('setupSave').hidden = !rows.length; $('setupSave').textContent = wsteps ? 'Continue' : 'Save lights';
+  $('setupSave').hidden = !rows.length; $('setupSave').firstElementChild.textContent = wsteps ? 'Continue' : 'Save lights';
   $('scanBtn').classList.toggle('dark', !rows.length);
 }
 async function scan() {
@@ -3138,6 +3170,7 @@ $('tabs').onkeydown = e => {  // arrow keys move between lights, as in any tab l
   const b = bs[(i + d + bs.length) % bs.length]; b.focus(); pickTab(b.dataset.k); e.preventDefault();
 };
 document.querySelectorAll('#power, #pages button, #favBtn, #timerSheet .seg button, #useSched, #timerFade, #timerOnce, [data-page=settings] input.switch:not(#hapticsOn)').forEach(tapHaptic);
+document.querySelectorAll('#undo, #whiteBtn, #paintBtn, #themeSaveBtn, #themeDelete, #askBtn, #sheetOk, #saveTimerBtn, #delTimer, #setupSave, #setupDone, #qrDone, #colorPicker [popovertargetaction=hide]').forEach(tapHaptic);
 $('power').onclick = () => { const on = !(cur() && cur().on); set({on}, `${where()} turned ${on ? 'on' : 'off'}`); };
 const whiteSettings = () => ({effect: 'white', kelvin: +$('kelvin').value, on: true});
 const setWhite = options => set(whiteSettings(), `White ${$('kelvin').value}K on ${where()}`, options);
@@ -3268,7 +3301,8 @@ function stopAsk() {
   askMode();
 }
 function askMode() {
-  const stop = !!asking && !$('askText').value.trim(), b = $('askBtn');
+  const hasText = !!$('askText').value.trim(), stop = !!asking && !hasText, b = $('askBtn');
+  b.disabled = !hasText && !stop;
   b.classList.toggle('stop', stop); b.setAttribute('aria-label', stop ? 'Stop' : 'Send');
 }
 fetch('/api/chat').then(r => r.json()).then(drawChat).catch(() => {});
