@@ -10,10 +10,10 @@ function makeSlider() {
   const on = {}, inputs = [];
   const row = {addEventListener: (t, f) => { on[t] = f; }, setPointerCapture() {}};
   const r = {parentElement: row, min: '0', max: '100', value: '50', classList: {add() {}, remove() {}},
-    getBoundingClientRect: () => ({left: 0, width: 100}), addEventListener() {},
+    getBoundingClientRect: () => ({left: 0, width: 100, top: 0, bottom: 46}), addEventListener() {},
     dispatchEvent: e => inputs.push([e.type, r.value])};
   row.r = r;
-  const ctx = vm.createContext({light: 'a', buzz() {}, slid() {}, setTimeout: () => 1, clearTimeout() {},
+  const ctx = vm.createContext({light: 'a', rangeStarts: new WeakSet(), buzz() {}, slid() {}, setTimeout: () => 1, clearTimeout() {},
     getComputedStyle: () => ({getPropertyValue: () => '0px'}), Event: class { constructor(t) { this.type = t; } }, Math, parseFloat});
   vm.runInContext(src, ctx); ctx.wireRange(r);
   const ev = (type, x, y) => on[type]({target: row, pointerId: 1, pointerType: 'touch', clientX: x, clientY: y});
