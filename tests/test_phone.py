@@ -103,6 +103,13 @@ class AnywhereChecks(unittest.TestCase):
         self.assertIn(b'data-status="off"', self.call('/', cookie=cookie)[2])
         self.assertEqual(self.call('/api/phone-status', cookie=cookie)[0], 403)
 
+    def test_home_wifi_page_is_stamped_too(self):
+        # the Mac app and home Wi-Fi phones must also reload when index.html changes
+        status, _, page = self.call('/', public=False)
+        self.assertEqual(status, 200)
+        shell = self.call('/api/state', public=False)[1]['X-Lights-Shell']
+        self.assertIn(f'data-shell="{shell}"'.encode(), page)
+
     def test_paired_shell_revalidation_and_gzip(self):
         cookie = self.pair()
         status, plain, page = self.call('/', cookie=cookie, headers=['Accept-Encoding: *;q=1, gzip;q=0'])

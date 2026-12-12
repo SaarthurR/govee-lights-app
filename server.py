@@ -2498,13 +2498,13 @@ class H(BaseHTTPRequestHandler):
             self.send_header(name, value)
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("X-Content-Type-Options", "nosniff")
+        if code == 200 and self.path.split("?")[0] == "/api/state":
+            self.send_header("X-Lights-Shell", phone_shell()[0])  # every open page reloads when index.html changes
         if self.public:
             if self.close_connection:
                 self.send_header("Connection", "close")
             self.send_header("Strict-Transport-Security", "max-age=31536000")
             self.send_header("X-Lights-Response", "1")
-            if code == 200 and self.path.split("?")[0] == "/api/state":
-                self.send_header("X-Lights-Shell", phone_shell()[0])
             self.send_header("Content-Security-Policy",
                              "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
                              "img-src 'self' data:; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'")
@@ -2698,7 +2698,7 @@ class H(BaseHTTPRequestHandler):
         if self.path.split("?")[0] in ("/", "/index.html"):
             if self.public:
                 return self.phone_asset(phone_shell()[1], "text/html; charset=utf-8")
-            return self.reply(200, (HERE / "index.html").read_bytes(), "text/html; charset=utf-8")
+            return self.reply(200, phone_shell()[1], "text/html; charset=utf-8")  # stamped, so an open page sees a new install
         asset = self.path.split("?")[0]
         if asset in ("/vendor/color-controls.js", "/vendor/qrcode.min.js"):
             if self.public:
