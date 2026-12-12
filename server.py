@@ -2464,6 +2464,20 @@ class PhoneServer(Server):
     public = True
 
 
+def light_view(key, frame=True, device=None):
+    s = st[key]
+    view = {k: v for k, v in s.items() if k != "history" and (frame or k != "frame")}
+    if frame and s["effect"] == "scene":
+        view["frame"] = scene_frame(key)
+    elif frame and s["effect"] == "white":
+        view["frame"] = render(s, 0, capability(key)["bulbs"])
+        view["before_white"] = next((h["effect"] for h in reversed(s["history"]) if h.get("effect") not in ("white", "scene")), "solid")
+    device = lights[key] if device is None else device
+    return view | {"undo": len(s["history"]), "short": short(key), "paused": key in paused,
+                   "reconnecting": bool(s["error"]) and retry.get(key, (0,))[0] < len(BACKOFF)} | device | {
+                       "capabilities": capability(key), "untested": device.get("sku") in UNTESTED, "known": device.get("sku") in MODELS}
+
+
 class H(BaseHTTPRequestHandler):
     timeout = 30  # a client that never sends its body must not hold a thread forever
     def reply(self, code, body, ctype="application/json", *, cache="no-store", headers=()):
@@ -2649,8 +2663,7 @@ class H(BaseHTTPRequestHandler):
             show = parse_qs(urlparse(self.path).query).get("light", ["all"])[0]  # the page polls 25x/s: send only the shown light's bulbs
             saved = list(lights.items())
             allowed = lan_allowed()
-            return self.reply(200, {"lights": {k: {x: v for x, v in st[k].items() if x != "history" and (x != "frame" or show in ("all", k))} | {"undo": len(st[k]["history"]), "short": short(k), "paused": k in paused, "reconnecting": bool(st[k]["error"]) and retry.get(k, (0,))[0] < len(BACKOFF)} | ({"frame": scene_frame(k)} if st[k]["effect"] == "scene" and show in ("all", k) else {}) | ({"frame": render(st[k], 0, capability(k)["bulbs"]), "before_white": next((h["effect"] for h in reversed(st[k]["history"]) if h.get("effect") not in ("white", "scene")), "solid")} if st[k]["effect"] == "white" and show in ("all", k) else {}) | d | {"capabilities": capability(k), "untested": d.get("sku") in UNTESTED, "known": d.get("sku") in MODELS}
-                                               for k, d in saved if k in st},
+            return self.reply(200, {"lights": {k: light_view(k, show in ("all", k), d) for k, d in saved if k in st},
                                     "found": [{"id": k, "sku": d["sku"], "short": short(k),
                                                "variable": capability(k).get("variable", False)}
                                               for k, d in found.items() if k not in lights],
@@ -2870,7 +2883,8 @@ class H(BaseHTTPRequestHandler):
                 return self.reply(400, {"error": "That light was removed. Reload the page." if lights else "Set up a light first."})
             if self.path == "/api/play-scene":
                 play_scene(keys, body.get("scene"))
-                return self.reply(200, {"ok": True})
+                with lock:
+                    return self.reply(200, {"ok": True, "lights": {k: light_view(k) for k in keys if k in st}})
             if self.path == "/api/set":
                 settings = dict(body.get("settings", {}))
                 theme = body.get("theme")
@@ -2894,7 +2908,7 @@ class H(BaseHTTPRequestHandler):
                         push(k, p, body.get("again") is not True, persist=theme is None)
                     if theme is not None:
                         save_theme(theme, updated)
-                    return self.reply(200, {"ok": True} | ({"theme": theme, "saved": themes[theme]} if theme is not None else {}))
+                    return self.reply(200, {"ok": True, "lights": {k: light_view(k) for k in keys}} | ({"theme": theme, "saved": themes[theme]} if theme is not None else {}))
             if self.path == "/api/undo":
                 with lock:
                     if any(not st[k]["history"] for k in keys):
@@ -2903,7 +2917,7 @@ class H(BaseHTTPRequestHandler):
                         light_settings(k, st[k]["history"][-1])
                     for k in keys:
                         undo(k)
-                return self.reply(200, {"ok": True})
+                    return self.reply(200, {"ok": True, "lights": {k: light_view(k) for k in keys}})
             if self.path == "/api/schedule":  # {"light", "add": [timer], "edit": [{"id", ...changes}], "delete": [id]}
                 with lock:
                     scheds = {k: dict(schedule[k], timers=list(schedule[k]["timers"])) for k in keys}

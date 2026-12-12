@@ -70,6 +70,7 @@ drawContext.draw(); assert.equal(paintButton.disabled, false);
   let welcomes = 0;
   context.openWelcome = () => { welcomes++; };
   context.fetch = async () => ({ok: true, json: async () => ({lights: {}, claude: true, ask: true, version: "test"})});
+  vm.runInContext(extract('let confirmedLights =', '// previews:'), context);
   vm.runInContext(extract('let disconnected =', 'async function poll()'), context);
   await context.refresh(); await context.refresh();
   assert.equal(welcomes, 0);
