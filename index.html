@@ -129,14 +129,19 @@
   .days { display:flex; flex-wrap:wrap; justify-content:space-between; gap:4px; margin-top:8px; }
   .days button { flex:none; width:44px; height:44px; padding:0; border:0; background:var(--soft); border-radius:50%; font:inherit; font-size:0.9375rem; font-weight:500; color:var(--ink); cursor:pointer; }
   .days button[aria-pressed=true] { background:var(--ink); color:var(--on-ink); font-weight:600; }
-  .timer { display:flex; align-items:center; gap:12px; border-top:1px solid var(--line); }
+  .timer { display:flex; align-items:center; gap:12px; border-top:1px solid var(--line); container-type:inline-size; }
   .timer:first-child { border-top:0; }
   .timer .open { flex:1; min-width:0; min-height:56px; padding:10px 0; border:0; background:none; font:inherit; color:var(--ink); text-align:left; cursor:pointer;
     display:grid; grid-template-columns:64px minmax(0,1fr) auto; align-items:center; gap:12px; }
   .timer .day { font-size:0.9375rem; font-weight:600; color:var(--mute); }
-  .timer .t { font-size:1.125rem; font-weight:600; letter-spacing:-.01em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .timer .t { font-size:1.125rem; font-weight:600; letter-spacing:-.01em; }
   .timer .at { display:flex; align-items:center; gap:5px; font-size:0.9375rem; color:var(--mute); font-variant-numeric:tabular-nums; white-space:nowrap; }
   .timer .at .i { width:16px; height:16px; }
+  @container (max-width:19rem) {
+    .timer .open { display:flex; flex-wrap:wrap; gap:4px 8px; }
+    .timer .t { flex-basis:100%; order:1; }
+    .timer .at { flex-wrap:wrap; white-space:normal; }
+  }
   .timer.off :is(.t, .day, .at) { color:var(--mute); opacity:.6; }
   .power::before { content:""; position:absolute; inset:-6px -4px; }  /* 44px hit area */
   .warn { background:var(--warn-bg); color:var(--warn-ink); border-radius:var(--r); padding:8px 12px; font-size:0.875rem; margin:8px 0 0; text-wrap:pretty; }
