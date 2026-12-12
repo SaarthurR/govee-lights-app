@@ -2223,7 +2223,7 @@ function draw() {
 // a new look runs down the preview one bulb at a time, like a painter; the light itself already changed at once
 let themePreview = null;
 const SWEEP_MS = 600;
-let lookKey = '', lookLight = '', onStrip = [], swept = null, stripRaf = 0, stripVisible = false, previewingStrip = false;
+let lookKey = '', lookLight = '', lookOn, onStrip = [], swept = null, stripRaf = 0, stripVisible = false, previewingStrip = false;
 const lookOf = s => s ? JSON.stringify(['on', 'effect', 'colors', 'scene', 'animation', 'kelvin', 'bulbs'].map(k => s[k])) : '';
 const sweepFront = (ms, n) => Math.floor(ms / SWEEP_MS * n);  // bulbs before this index show the new look
 
@@ -2290,19 +2290,21 @@ function paintStrip() {
     return;
   }
   if (k !== lookKey) {  // a light switch or the first draw shows at once; dragging in the color picker would restart the sweep every poll
-    swept = lookKey && light === lookLight && !controlWrites.length && !colorDragging && !$('colorPicker').matches(':popover-open') && !matchMedia('(prefers-reduced-motion: reduce)').matches && onStrip.length === bulbs.length ? {t0: performance.now(), old: onStrip.slice()} : null;
-    lookKey = k; lookLight = light;
+    const powerChanged = s?.on !== lookOn;
+    const canSweep = powerChanged || !controlWrites.length && !colorDragging && !$('colorPicker').matches(':popover-open');
+    swept = lookKey && light === lookLight && canSweep && !stillMotion.matches && onStrip.length === bulbs.length ? {t0: now, old: onStrip.slice()} : null;
+    lookKey = k; lookLight = light; lookOn = s?.on;
   }
   const front = swept ? sweepFront(now - swept.t0, bulbs.length) : Infinity;
   if (front >= bulbs.length) swept = null;
   $('strip').classList.toggle('sweeping', !!swept);
   $('strip').classList.toggle('playing', !!s?.preview || controlWrites.some(w => w.keys.includes(lead()) && (w.patch || w.path === '/api/undo')));
-  const buffered = samplePreview(s?.preview, s && `${lead()}|${s.speed}|${s.amount}|${bulbs.length}|${k}`, now);
-  const f = s && !buffered ? s.frame || previewFrame(s) : null;  // off shows the look dimmed, so the strip says what comes back
+  const buffered = samplePreview(s?.on ? s.preview : null, s && `${lead()}|${s.speed}|${s.amount}|${bulbs.length}|${k}`, now);
+  const f = s?.on && !buffered ? s.frame || previewFrame(s) : null;
   const level = s?.brightness ?? 100;
   bulbs.forEach((b, i) => {
     const rgb = buffered?.subarray(i * 3, i * 3 + 3) || f?.[i];
-    const color = rgb ? `color-mix(in srgb, rgb(${rgb}) ${s.on ? 25 + .75 * level : 22}%, var(--socket))` : '';
+    const color = rgb ? `color-mix(in srgb, rgb(${rgb}) ${25 + .75 * level}%, var(--socket))` : '';
     const next = i < front ? color : swept.old[i];
     if (previewingStrip || onStrip[i] !== next) b.style.background = next;
     onStrip[i] = next;
