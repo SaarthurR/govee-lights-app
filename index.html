@@ -236,16 +236,36 @@
   body.basic [data-advanced] { display:none !important; }
   [hidden] { display:none !important; }
   .sub { font-weight:400; color:var(--mute); }
-  .controls { display:grid; grid-template-columns:auto minmax(0, 1fr); align-items:end; gap:16px; }
   .controls .ctl { min-width:0; }
-  .motion-controls { grid-template-columns:repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); gap:8px 16px; }
-  #fxCard > .motion-controls { margin-bottom:16px; }
-  #liveCard > .motion-controls { margin-top:8px; }
+  #fxCard > .motion-controls { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap:0 16px; margin-bottom:16px; }
+  #fxCard > .motion-controls .bar { margin-top:0; }
+  #liveCard .head { align-items:baseline; }  /* Live and Undo share a baseline; the switch centres on Undo */
+  #liveCard .head > .acts { display:flex; align-items:center; gap:8px; margin-right:0; }
   #app .card:has(> .controls) { padding-block:12px; }
   #liveCard .head { margin-top:-3px; }
   @media (min-width:1000px) { #app .card:has(> .controls) { padding-block:20px; } }
-  /* off: empty sockets, a grey slider; dragging brightness turns the light back on */
+  /* off: dimmed bulbs, grey bars; dragging brightness turns the light back on */
   #liveCard.off input[type=range] { --fill:var(--fill-off); }
+  #liveCard.off .bar { --on-fill:var(--ink); }
+  /* sliders as thick filled bars (iOS Control Center / Apple Home): label left, value right, inside the bar.
+     The native range fills the bar, so keyboard, VoiceOver and wireRange's drag code work unchanged. --t:0 = no thumb */
+  .bar { position:relative; height:46px; margin-top:8px; border-radius:var(--r); overflow:hidden; background:var(--track); --on-fill:var(--on-ink);
+    transition:height 200ms var(--ease-out), margin-top 200ms var(--ease-out), opacity 150ms var(--ease-out); }
+  .bar:has(> #bright) { margin-top:0; }
+  .bar input[type=range] { position:absolute; inset:0; height:100%; --h:100%; --t:0px; }
+  .bar input[type=range]::-webkit-slider-runnable-track { border-radius:0; transition:none; }
+  .bar input[type=range]::-webkit-slider-thumb { width:0; height:100%; margin-top:0; box-shadow:none; background:none; }
+  .bar input[type=range]::-moz-range-thumb { width:0; box-shadow:none; background:none; }
+  .bar input[type=range]::-moz-range-track, .bar input[type=range]::-moz-range-progress { border-radius:0; }
+  .bar input[type=range]:disabled { opacity:1; }
+  /* the text is painted with a gradient split at the fill edge, so each letter reads on fill and on track */
+  .bar label.small { position:absolute; inset:0; z-index:1; pointer-events:none; flex-wrap:nowrap; align-items:center; padding:0 16px; white-space:nowrap; overflow:hidden;
+    color:transparent; -webkit-background-clip:text; background-clip:text; background-image:linear-gradient(90deg, var(--on-fill) calc(var(--p, .5) * 100%), var(--ink) 0); }
+  .bar label.small b { color:inherit; }
+  .bar:has(> input:focus-visible) { outline:2px solid var(--ink); outline-offset:2px; }
+  /* a slider the effect doesn't use folds away instead of greying out */
+  .bar:has(> input:disabled) { height:0; margin-top:0; opacity:0; visibility:hidden;
+    transition:height 200ms var(--ease-out), margin-top 200ms var(--ease-out), opacity 100ms var(--ease-out), visibility 0s 200ms; }
   .paintbar { display:flex; flex-wrap:wrap; gap:8px; align-items:center; padding-top:16px; }
   /* grows open under the strip and shrinks shut, like the Ask Claude suggestions (.fold) */
   #paintFold:not(.on) { grid-template-rows:0fr; opacity:0; visibility:hidden; transition:grid-template-rows 150ms var(--ease-out), opacity 100ms var(--ease-out), visibility 0s 150ms; }
@@ -646,6 +666,7 @@
     .msg.busy::after, #updRing.unknown .arc { animation:pulse 1.6s ease-in-out infinite; }
     [data-scene].pal::after { animation:none; scale:1; }
     .fold { transition-property:opacity, visibility !important; }
+    .bar { transition-property:opacity, visibility !important; }
     * { scale:none !important; }
     input[type=range]::-webkit-slider-thumb { scale:none !important; transition:none; }
     input[type=range]::-webkit-slider-runnable-track { transition:none; }
@@ -918,14 +939,13 @@
   <div class="card" id="liveCard">
     <div class="head">
       <h2>Live</h2>
-      <button class="linkbtn" id="undo" onclick="undo()" title="Go back to the last look" disabled><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>Undo</button>
+      <span class="acts"><button class="linkbtn" id="undo" onclick="undo()" title="Go back to the last look" disabled><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>Undo</button><button class="power" id="power" aria-label="Power"></button></span>
     </div>
     <div class="alert" id="alert" role="alert" hidden><span id="alertText"></span><button class="btn" id="alertFix" onclick="reconnect(this)">Reconnect</button></div>
     <p class="hint" id="allNote" style="margin:0 0 4px" hidden></p>
     <p class="hint" id="basicNote" hidden><span id="basicText"></span> <a id="modelReport" target="_blank" rel="noopener noreferrer">Report your model</a></p>
     <div class="controls">
-      <div class="ctl"><label class="small" for="power" id="powerLabel">Power</label><button class="power" id="power" aria-label="Power"></button></div>
-      <div class="ctl grow"><label class="small" for="bright">Brightness <b id="brightVal" aria-hidden="true">100%</b></label><input type="range" id="bright" min="1" max="100" value="100"></div>
+      <div class="ctl bar"><label class="small" for="bright">Brightness <b id="brightVal" aria-hidden="true">100%</b></label><input type="range" id="bright" min="1" max="100" value="100"></div>
     </div>
     <div class="row" id="themeSave" style="margin:8px 0 12px" hidden><p class="hint grow" id="themeSaveHint" style="margin:0" aria-live="polite"></p><button class="btn" id="themeSaveBtn" onclick="saveThemeChanges()">Save changes</button></div>
     <div class="strip" id="strip" data-advanced></div>
@@ -974,8 +994,8 @@
   <div class="card" id="fxCard" data-advanced>
     <div class="head"><h2>Effects</h2></div>
     <div class="controls motion-controls" id="motionControls" data-advanced>
-      <div class="ctl grow"><label class="small" for="speed">Speed <b id="speedVal" aria-hidden="true"></b></label><input type="range" id="speed" min="0.1" max="4" step="0.05" value="1"></div>
-      <div class="ctl grow"><label class="small" for="amount"><span id="amountLabel">Amount</span> <b id="amountVal" aria-hidden="true"></b></label><input type="range" id="amount" min="0.05" max="1" step="0.01" value="0.5"></div>
+      <div class="ctl bar"><label class="small" for="speed">Speed <b id="speedVal" aria-hidden="true"></b></label><input type="range" id="speed" min="0.1" max="4" step="0.05" value="1"></div>
+      <div class="ctl bar"><label class="small" for="amount"><span id="amountLabel">Amount</span> <b id="amountVal" aria-hidden="true"></b></label><input type="range" id="amount" min="0.05" max="1" step="0.01" value="0.5"></div>
     </div>
     <div class="grid" id="effects"></div>
   </div>
@@ -2007,11 +2027,11 @@ const SHOW = {kelvin: v => v + 'K ' + (v < 3300 ? 'warm' : v < 4800 ? 'neutral' 
   offset: v => offsetWords(+v) + (sunsetToday ? ', at ' + fmt(timeOf(sunsetSpec(+v))) + ' today' : '')};
 function slid(r) {
   const t = SHOW[r.id](r.value);
-  r.style.setProperty('--p', (r.value - r.min) / (r.max - r.min)); $(r.id + 'Val').textContent = t; r.setAttribute('aria-valuetext', t);
+  const p = (r.value - r.min) / (r.max - r.min); r.style.setProperty('--p', p); r.parentElement.style.setProperty('--p', p); $(r.id + 'Val').textContent = t; r.setAttribute('aria-valuetext', t);
 }
 const rangeStarts = new WeakSet();
 function wireRange(r) {
-  const row = r.parentElement; let start, timer, moved, target;
+  const row = r.parentElement; let start, timer, moved, target, x0, y0, aimed;
   const to = e => {
     if (target !== light) { moved = false; start = undefined; r.classList.remove('drag'); clearTimeout(timer); return; }
     const b = r.getBoundingClientRect(), t = parseFloat(getComputedStyle(r).getPropertyValue('--t'));
@@ -2036,10 +2056,19 @@ function wireRange(r) {
     const track = r.getBoundingClientRect();
     if (e.clientY < track.top || e.clientY > track.bottom) return;
     rangeStarts.add(e);
-    row.setPointerCapture(e.pointerId); start = r.value; target = light;
+    row.setPointerCapture(e.pointerId); start = r.value; target = light; x0 = e.clientX; y0 = e.clientY; aimed = e.pointerType !== 'touch';
     timer = setTimeout(() => r.classList.add('drag'), e.pointerType === 'touch' ? 100 : 0);  // no flash when a swipe turns into a scroll
   });
-  row.addEventListener('pointermove', e => { if (start !== undefined) { r.classList.add('drag'); to(e); } });
+  row.addEventListener('pointermove', e => {
+    if (start === undefined) return;
+    if (!aimed) {  // a finger moves the value only once it goes sideways; a page scroll that starts on a slider leaves it alone
+      const dx = Math.abs(e.clientX - x0), dy = Math.abs(e.clientY - y0);
+      if (dx < 8 && dy < 8) return;
+      if (dy >= dx) { end(false); return; }
+      aimed = true;
+    }
+    r.classList.add('drag'); to(e);
+  });
   row.addEventListener('pointerup', e => { if (start !== undefined) { to(e); end(true); } });
   row.addEventListener('pointercancel', () => end(false));
   r.addEventListener('input', () => slid(r));
@@ -2072,7 +2101,7 @@ function syncControls() {
   $('basicNote').hidden = !note; $('modelReport').hidden = drawingOnly || !m || m.known && !m.capabilities.razer;
   if (m) $('modelReport').href = reportURL(m);
   $('chips').hidden = !full && page === 'control';
-  $('liveCard').classList.toggle('off', !s.on); $('powerLabel').textContent = s.on ? 'On' : 'Off';
+  $('liveCard').classList.toggle('off', !s.on);
   const all = light === 'all' ? `Changes go to ${and(ids().map(nameOf))}. Showing ${nameOf(lead())}’s settings.` : '';
   if ($('allNote').textContent !== all) $('allNote').textContent = all;
   $('allNote').hidden = !all;
@@ -2137,7 +2166,7 @@ let lookKey = '', lookLight = '', onStrip = [], swept = null, sweepRaf = 0;
 const lookOf = s => s ? JSON.stringify(['on', 'effect', 'colors', 'scene', 'animation', 'kelvin', 'bulbs'].map(k => s[k])) : '';
 const sweepFront = (ms, n) => Math.floor(ms / SWEEP_MS * n);  // bulbs before this index show the new look
 function paintStrip() {
-  const s = cur(), f = s?.on ? s.frame || previewFrame(s) : null;
+  const s = cur(), f = s ? s.frame || previewFrame(s) : null;  // off shows the look dimmed, so the strip says what comes back
   const bulbs = $('strip').querySelectorAll('.bulb'), k = lookOf(s);
   const preview = themePreview?.frame;
   if (preview?.length) {
@@ -2155,7 +2184,7 @@ function paintStrip() {
   const level = s?.brightness ?? 100;
   bulbs.forEach((b, i) => {
     const rgb = f?.[i];
-    const color = rgb ? `color-mix(in srgb, rgb(${rgb}) ${25 + .75 * level}%, var(--socket))` : '';
+    const color = rgb ? `color-mix(in srgb, rgb(${rgb}) ${s.on ? 25 + .75 * level : 22}%, var(--socket))` : '';
     b.style.background = onStrip[i] = i < front ? color : swept.old[i];
   });
   onStrip.length = bulbs.length;
