@@ -214,8 +214,6 @@
   @keyframes spin { to { rotate:360deg; } }
   @keyframes draw { from { stroke-dashoffset:1; } }
   .summary { font-size:1.0625rem; font-weight:600; letter-spacing:-.01em; line-height:1.35; }
-  label[for=useSched] { border-bottom:1px solid var(--line); transition:border-color 200ms var(--ease-out); }
-  label[for=useSched]:has(+ #schedFold.shut) { border-bottom-color:transparent; }  /* nothing under it to divide */
   #timers > .summary { margin:14px 0 2px; font-size:0.9375rem; font-weight:500; color:var(--mute); }
   #timers > .group-title { margin:24px 0 8px; }
   #timers > .group-title:first-child { margin-top:16px; }
@@ -238,8 +236,10 @@
   .sub { font-weight:400; color:var(--mute); }
   .controls .ctl { min-width:0; }
   #fxCard > .motion-controls { margin-bottom:16px; }
-  #liveCard .head { align-items:baseline; margin-top:-3px; }
-  #liveCard .head > .acts { display:flex; align-items:center; gap:8px; margin-right:0; }
+  :is(#liveCard, #schedCard) .head { align-items:baseline; margin-top:-3px; }
+  #schedCard .head { transition:margin-bottom 200ms var(--ease-out); }
+  #schedCard .head:has(+ #schedFold.shut) { margin-bottom:-3px; }  /* paused: the card is just its title row */
+  :is(#liveCard, #schedCard) .head > .acts { display:flex; align-items:center; gap:8px; margin-right:0; }
   #allInfo { min-width:44px; min-height:44px; font-size:0.8125rem; color:var(--mute); white-space:nowrap; }
   #allInfo .i { width:14px; height:14px; margin:0; }
   #app .card:has(> .controls) { padding-block:12px; }
@@ -268,7 +268,7 @@
   #strip.peek { position:fixed; z-index:13; inset:calc(8px + env(safe-area-inset-top)) 16px auto; margin:0;
     pointer-events:none; box-shadow:0 0 0 4px var(--card), var(--shadow-sm); }
   body.basic #strip.peek { display:block !important; }
-  :is(body:not([data-view=control]), .swipe-compact) #liveCard .sub { display:none; }
+  :is(body:not([data-view=control]), .swipe-compact) #liveCard :is(.sub, #undo, .controls, #themeSave, #basicNote) { display:none; }  /* Themes, Scenes: strip + power only */
   .ask { display:flex; gap:8px; }
   .ask input { flex:1; min-width:0; border:1px solid var(--line); border-radius:var(--r); padding:12px 16px; font:inherit; font-size:max(16px, 1rem); color:var(--ink); background:var(--soft); }
   .ask input:focus { outline:2px solid var(--ink); outline-offset:-1px; background:var(--field); }
@@ -328,7 +328,7 @@
   #goveeForm .field { margin:6px 0 0; }
   #goveeForm .row { margin-top:14px; }
   :is(#goveeStatus, #colorHint):empty { margin:0; }
-  body[data-view=settings] #side { display:none; }
+  body[data-view=settings] #side, body[data-view=schedule] #liveCard { display:none; }
   /* chat: column-reverse keeps the log pinned to the newest bubble, even when it fills while the card is hidden */
   .logbox { display:flex; flex-direction:column-reverse; max-height:min(420px, 55dvh); margin-top:-8px; overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin;
     -webkit-mask:linear-gradient(transparent, #000 14px); mask:linear-gradient(transparent, #000 14px); }
@@ -425,7 +425,6 @@
   [data-scene].pal::after { content:""; position:absolute; left:12px; right:12px; bottom:5px; height:4px; border-radius:99px; pointer-events:none;
     background:var(--pal) 0 0 / 200% 100% repeat-x; opacity:0; scale:0 1; transition:opacity 180ms var(--ease-out), scale 180ms var(--ease-out); animation:flow 4s linear infinite paused; }
   [data-scene].pal:is(.on, .previewing, :focus-visible)::after { opacity:1; scale:1; animation-play-state:running; }
-  body[data-view=control] #sceneNote { display:none; }
   #scenePalette { height:8px; margin:8px 0; border-radius:99px; }
   @media (hover:hover) and (pointer:fine) { [data-scene].pal:hover::after { opacity:1; scale:1; animation-play-state:running; } }
   @keyframes flow { to { background-position:200% 0; } }
@@ -956,7 +955,6 @@
     </div>
     <div class="row" id="themeSave" style="margin:8px 0 12px" hidden><p class="hint grow" id="themeSaveHint" style="margin:0" aria-live="polite"></p><button class="btn" id="themeSaveBtn" onclick="saveThemeChanges()">Save changes</button></div>
     <div id="stripDock"><div class="strip" id="strip" data-advanced></div></div>
-    <p class="hint" id="sceneNote" hidden></p>
     <div class="fold" id="paintFold" data-advanced><div><div class="paintbar" id="paintbar">
       <button class="sw" id="paintColor" aria-label="Paint color" title="Paint color"></button>
       <button class="btn dark" id="paintBtn" onclick="paint()">Paint</button>
@@ -1037,9 +1035,8 @@
   </section>
 
   <section data-page="schedule" hidden>
-  <div class="card">
-    <h2>Schedule <span class="sub" id="schedFor"></span></h2>
-    <div class="setrow"><label for="useSched"><span>Use this app's schedule<small id="schedOffNote">Timers below turn your lights on and off</small></span></label><button class="power" id="useSched" aria-describedby="schedOffNote"></button></div>
+  <div class="card" id="schedCard">
+    <div class="head"><h2>Schedule <span class="sub" id="schedPaused" hidden>Paused</span></h2><span class="acts"><button class="power" id="useSched" aria-label="Use this schedule"></button></span></div>
     <div class="fold" id="schedFold"><div>
     <fieldset id="schedBody">
     <div id="outsideWarnings" role="status"></div>
@@ -1817,8 +1814,7 @@ function drawScheduleUse() {
   const use = scheduleUse(lead()); if (use === undefined) return;
   $('useSched').classList.toggle('on', use); $('useSched').setAttribute('aria-pressed', use);
   $('schedBody').disabled = !use; $('schedFold').classList.toggle('shut', !use);
-  $('schedOffNote').textContent = use ? 'Timers below turn your lights on and off' : 'Paused. No timer will run';
-  $('schedFor').textContent = 'for ' + where();
+  $('schedPaused').hidden = use;
 }
 async function loadSchedule() {
   const epoch = scheduleEpoch, target = light;
@@ -2321,10 +2317,6 @@ function draw() {
   $('paintColor').style.background = paintHex();
   if (!sel.size && pickerFor === $('paintColor')) $('colorPicker').hidePopover();
   $('paintBtn').disabled = (light === 'all' ? ids() : [light]).some(k => !state?.lights[k]?.frame);
-  const s = cur(), scene = s?.effect === 'scene';
-  const note = scene ? `${s.scene} · ${s.scene_colors?.length ? 'Motion runs on the light.' : 'Palette unavailable.'}` : '';
-  $('sceneNote').hidden = !scene;
-  if ($('sceneNote').textContent !== note) $('sceneNote').textContent = note;
   $('strip').querySelectorAll('.bulb').forEach((b, i) => b.classList.toggle('sel', sel.has(i)));
   paintStrip();
 }
@@ -2580,7 +2572,8 @@ $('pages').onclick = e => { const b = e.target.closest('button'); if (b?.dataset
     if (!chromeStyles) {
       chromeStyles = new CSSStyleSheet();
       chromeStyles.replaceSync(document.querySelector('head > style').textContent +
-        '\n* { transition:none !important; animation:none !important; }');
+        '\n* { transition:none !important; animation:none !important; }' +
+        '\ninput[type=range]::-webkit-slider-thumb { transition:none !important; }');  // * does not reach the thumb, which otherwise slides in from margin 0
     }
     slide.neighbors = new Map();
     for (const direction of [-1, 1]) {
