@@ -516,7 +516,9 @@
   .guide-top { display:flex; gap:12px; align-items:center; justify-content:space-between; }
   .guide-top h2 { margin:0; font-size:1.0625rem; }
   #homeList { margin:0; padding:0; list-style:none; counter-reset:step; display:grid; gap:10px; }
-  #homeList li { counter-increment:step; display:flex; align-items:center; gap:10px; flex-wrap:wrap; font-size:max(16px, 1rem); }
+  #homeList li { counter-increment:step; display:flex; align-items:center; gap:10px; font-size:max(16px, 1rem); line-height:2.1; }
+  #homeList li > span { flex:1; min-width:0; }
+  .key { vertical-align:middle; line-height:1.4; }
   #homeList li::before { content:counter(step); flex:none; display:grid; place-items:center; width:1.6em; height:1.6em; border-radius:50%; background:var(--soft); font-size:.8125rem; font-weight:600; }
   .key { display:inline-flex; align-items:center; gap:6px; padding:3px 9px; border:1px solid var(--line); border-radius:var(--r-sm); background:var(--field); font-weight:600; white-space:nowrap; }
   .key .i { width:18px; height:18px; margin:0; }
@@ -2365,10 +2367,10 @@ const homeOwn = androidChrome ? 'android' : /CriOS/.test(mobileUA) ? 'chromeIOS'
 function pickHomePlatform(k) {
   const [steps, at] = homeSteps[k], onPhone = k === homeOwn;
   $('homePlatforms').querySelectorAll('button').forEach(b => { const on = b.dataset.k === k; b.setAttribute('aria-pressed', on); b.classList.toggle('on', on); });
-  $('homeList').innerHTML = steps.map(t => `<li>${t}</li>`).join('');
+  $('homeList').innerHTML = steps.map(t => `<li><span>${t}</span></li>`).join('');
   $('installLights').hidden = !(k === 'android' && installPrompt);
   $('homeSheet').dataset.at = at.startsWith('top') ? 'bottom' : 'top';  // the card sits on the far side from the button
-  $('homeArrow').dataset.at = at; $('homeArrow').hidden = !onPhone || at.endsWith('center');
+  $('homeArrow').dataset.at = at; $('homeArrow').toggleAttribute('hidden', !onPhone || at.endsWith('center'));  // SVG has no .hidden property in WebKit
 }
 function showHomeGuide() {
   if (standalone() || $('homeSheet').open) return;
@@ -2379,7 +2381,7 @@ function showHomeGuide() {
   homeGuideSeen = true; keep('homeGuideSeen', '1');
 }
 function closeHomeGuide() { $('homeSheet').close(); }
-$('homeSheet').addEventListener('close', () => $('homeArrow').hidden = true);
+$('homeSheet').addEventListener('close', () => $('homeArrow').toggleAttribute('hidden', true));
 function syncPhone() {
   const access = state?.phone_access || {}, toggle = $('phoneAnywhere');
   toggle.disabled = phoneChanging || !!access.remote;
