@@ -295,7 +295,7 @@
   #goveeForm .field { margin:6px 0 0; }
   #goveeForm .row { margin-top:14px; }
   :is(#goveeStatus, #colorHint):empty { margin:0; }
-  body[data-view=settings] :is(#side, #tabs, #tabRow) { display:none; }
+  body[data-view=settings] #side { display:none; }
   /* chat: column-reverse keeps the log pinned to the newest bubble, even when it fills while the card is hidden */
   .logbox { display:flex; flex-direction:column-reverse; max-height:min(420px, 55dvh); margin-top:-8px; overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin;
     -webkit-mask:linear-gradient(transparent, #000 14px); mask:linear-gradient(transparent, #000 14px); }
@@ -472,6 +472,7 @@
   @media (min-width:561px) and (hover:hover) {
     #tabs:has(> :nth-child(4)) button { transition:color 200ms var(--ease-out), max-width 300ms var(--ease-out), padding 300ms var(--ease-out), margin 300ms var(--ease-out), border-width 300ms var(--ease-out), opacity 200ms var(--ease-out); max-width:16em; overflow:hidden; white-space:nowrap; }
     #tabRow:not(:hover, :focus-within) #tabs:has(> :nth-child(4)) button.extra { max-width:0; padding-inline:0; border-width:0; margin-left:-8px; opacity:0; }  /* -8px eats its flex gap */
+    #tabs button.pinned::after { content:""; display:inline-block; width:5px; height:5px; margin-inline-start:6px; border-radius:50%; background:currentColor; vertical-align:middle; }
   }
   .head-right > .btn { flex:none; }
   .lrow + .lrow { margin-top:16px; }
@@ -709,9 +710,9 @@
     <h1>Lights</h1>
     <button class="linkbtn" id="addLights" onclick="addLights()" title="Add, rename or forget lights, or reconnect them">Manage lights</button>
     <div class="head-right">
-    <div id="tabRow">
+    <div id="tabRow" hidden>
     <button class="tabArrow l" id="tabPrev" aria-label="More lights left" title="More lights left"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg></button>
-    <div class="tabs" id="tabs" role="tablist" aria-label="Light" hidden></div>
+    <div class="tabs" id="tabs" role="tablist" aria-label="Light"></div>
     <button class="tabArrow r" id="tabNext" aria-label="More lights right" title="More lights right"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
     </div>
     <button class="btn" id="phoneBtn" onclick="showQR()" aria-label="Open on phone" title="Open on phone"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="3" width="10" height="18" rx="2.5"/><path d="M11 17.5h2"/></svg></button>
@@ -1925,6 +1926,7 @@ function pickTab(k) { colorSession++; colorPending = null; $('colorPicker').hide
 let page = 'control', onlightRead = 0;
 function showPage(p) {
   page = document.body.dataset.view = p; $('strip').inert = p !== 'control';
+  if (state) updatePicker();
   if (p !== 'control' && sel.size) { sel.clear(); draw(); }
   drawChips(p);
   document.querySelectorAll('[data-page]').forEach(x => x.hidden = x.dataset.page !== p);
@@ -1973,19 +1975,29 @@ function drawTabs() {
   const tabs = ids().map(k => [k, nameOf(k)]); if (tabs.length > 1) tabs.push(['all', 'All']);
   const key = JSON.stringify(tabs), fresh = key !== tabsKey;
   if (fresh) { tabsKey = key; $('tabs').replaceChildren(...tabs.map(([k, n]) => { const b = document.createElement('button'); b.dataset.k = k; b.textContent = b.title = n; b.setAttribute('role', 'tab'); return b; })); }
-  $('tabs').hidden = setupOpen || tabs.length < 2;
-  markTabs(); if (fresh) showTab();  // only on new buttons, so a poll never undoes the user's own scroll
+  markTabs(); updatePicker(fresh);
+}
+function updatePicker(rebuilt = false) {
+  const row = $('tabRow'), wasHidden = row.hidden;
+  row.hidden = setupOpen || page === 'settings' || $('tabs').children.length < 2;
+  if (!row.hidden && (rebuilt || wasHidden)) showTab();  // ordinary polls leave the user's scroll alone
 }
 // the picker row scrolls sideways when the lights don't fit (prev/next as in Embla, no library)
-function reveal(b, behavior) {  // scroll a light fully past the edge fades; never scrolls the page
+function reveal(b, behavior, direction = 0) {  // scroll a light fully past the edge fades; never scrolls the page
   const t = $('tabs'), r = b.getBoundingClientRect(), q = t.getBoundingClientRect(), cs = getComputedStyle(t), pl = parseFloat(cs.scrollPaddingLeft) || 0, pr = parseFloat(cs.scrollPaddingRight) || 0;
-  const d = b === t.firstElementChild ? -t.scrollLeft : b === t.lastElementChild ? t.scrollWidth : Math.min(0, r.left - q.left - pl) || Math.max(0, r.right - q.right + pr);  // first/last: all the way, so no fade or arrow stays for a few pixels of padding
+  const left = Math.min(0, r.left - q.left - pl), right = Math.max(0, r.right - q.right + pr);
+  // At either end, leave no fade or arrow for a few pixels of padding.
+  const d = direction <= 0 && b === t.firstElementChild ? -t.scrollLeft :
+    direction >= 0 && b === t.lastElementChild ? t.scrollWidth :
+    direction > 0 ? right : direction < 0 ? left : left || right;
   t.scrollBy({left: d, behavior});
 }
+const desktopPicker = matchMedia('(min-width:561px) and (hover:hover)');
+const canPin = k => !!k && k !== 'all' && desktopPicker.matches && ids().length >= 3;
 function pins() { try { return JSON.parse(localStorage.pins || '[]').filter(k => state.lights[k]); } catch (_) { return []; } }
 function pinTab(k) {  // right-click a light: keep it in the short row (2 at most; the oldest drops off)
-  const p = pins().filter(x => x !== k), on = !pins().includes(k); if (on) p.unshift(k);
-  try { localStorage.pins = JSON.stringify(p.slice(0, 2)); } catch (_) {}
+  const saved = pins(), p = saved.filter(x => x !== k), on = !saved.includes(k); if (on) p.unshift(k);
+  try { localStorage.pins = JSON.stringify(p.slice(0, 2)); } catch (_) { return toast('Could not save your pins', true); }
   markTabs(); toast(`${on ? 'Pinned' : 'Unpinned'} ${nameOf(k)}`);
 }
 const showTab = () => { const b = $('tabs').querySelector('.on'); if (b) reveal(b, 'auto'); edges(); };
@@ -1995,7 +2007,7 @@ function edges() {  // fade and arrow only on a side that has more lights
   for (const [id, more] of [['tabPrev', w.classList.contains('more-l')], ['tabNext', w.classList.contains('more-r')]]) $(id).setAttribute('aria-disabled', !more);  // phones keep both arrows, dimmed at an end
   if (a?.classList.contains('tabArrow') && !a.offsetParent) $(a.id === 'tabNext' ? 'tabPrev' : 'tabNext').focus({preventScroll: true});  // its arrow just hid at the end: focus the other one
 }
-$('tabs').oncontextmenu = e => { const k = e.target.dataset.k; if (k && k !== 'all') { e.preventDefault(); pinTab(k); } };
+$('tabs').oncontextmenu = e => { const k = e.target.dataset.k; if (canPin(k)) { e.preventDefault(); pinTab(k); } };
 $('tabs').addEventListener('wheel', e => {  // a mouse wheel scrolls the row sideways; stops at the ends so the page still scrolls
   const t = $('tabs'), dy = e.deltaY * (e.deltaMode ? 16 : 1); if (Math.abs(dy) <= Math.abs(e.deltaX)) return;
   if (dy < 0 ? t.scrollLeft <= 0 : t.scrollLeft >= t.scrollWidth - t.clientWidth - 1) return;
@@ -2004,14 +2016,36 @@ $('tabs').addEventListener('wheel', e => {  // a mouse wheel scrolls the row sid
 function stepTabs(d) {  // arrow buttons: the next light that is hidden or half hidden on that side
   const t = $('tabs'), q = t.getBoundingClientRect(), bs = [...t.children], cs = getComputedStyle(t), pl = parseFloat(cs.scrollPaddingLeft) || 0, pr = parseFloat(cs.scrollPaddingRight) || 0;
   const b = d > 0 ? bs.find(b => b.getBoundingClientRect().right > q.right - pr + 1) : bs.findLast(b => b.getBoundingClientRect().left < q.left + pl - 1);
-  if (b) reveal(b, 'smooth');
+  if (b) reveal(b, 'smooth', d);
 }
 $('tabs').addEventListener('scroll', edges, {passive: true});
 new ResizeObserver(edges).observe($('tabs'));
 $('tabPrev').onclick = () => stepTabs(-1); $('tabNext').onclick = () => stepTabs(1);
 const lit = k => k === 'all' ? ids().some(lit) : !!state.lights[k]?.on;
-const shortRow = () => new Set(['all', ...[...new Set([light, ...pins(), ...ids()])].filter(k => k !== 'all').slice(0, 2)]);  // what the closed desktop row shows: picked light, pins, then the first lights
-const markTabs = (short = shortRow()) => $('tabs').querySelectorAll('button').forEach(b => { b.classList.toggle('extra', !short.has(b.dataset.k)); b.classList.toggle('on', b.dataset.k === light); b.classList.toggle('dim', !lit(b.dataset.k)); b.setAttribute('aria-selected', b.dataset.k === light); b.title = b.textContent + (lit(b.dataset.k) ? '' : ' (off)'); });
+function markTabs() {
+  const saved = desktopPicker.matches && ids().length >= 3 ? pins() : [];
+  const short = new Set(['all', ...[...new Set([light, ...saved, ...ids()])].filter(k => k !== 'all').slice(0, 2)]);
+  $('tabs').querySelectorAll('button').forEach(b => {
+    const k = b.dataset.k, selected = k === light, on = lit(k), pinned = canPin(k) && saved.includes(k);
+    b.classList.toggle('extra', !short.has(k));
+    b.classList.toggle('on', selected);
+    b.classList.toggle('dim', !on);
+    b.classList.toggle('pinned', pinned);
+    b.tabIndex = selected ? 0 : -1;
+    b.setAttribute('aria-selected', selected);
+    const label = b.textContent + (on ? '' : ' (off)') + (pinned ? ' (pinned)' : '');
+    if (canPin(k)) {
+      b.setAttribute('aria-keyshortcuts', 'P');
+      b.setAttribute('aria-label', label);
+      b.title = `${label} · Press P to ${pinned ? 'unpin' : 'pin'}`;
+    } else {
+      b.removeAttribute('aria-keyshortcuts');
+      b.removeAttribute('aria-label');
+      b.title = label;
+    }
+  });
+}
+desktopPicker.addEventListener('change', () => { if (state) markTabs(); });
 function fixLight() {  // keep the picked light valid when lights are added, renamed or forgotten
   const ok = k => !!state.lights[k] || (k === 'all' && ids().length > 1);
   if (!ids().length) { light = ''; return; }
@@ -2246,6 +2280,10 @@ async function forget(id) {
 }
 $('tabs').onclick = e => { if (e.target.dataset.k) pickTab(e.target.dataset.k); };
 $('tabs').onkeydown = e => {  // arrow keys move between lights, as in any tab list
+  const k = e.target.dataset.k;
+  if (e.key.toLowerCase() === 'p' && !e.altKey && !e.ctrlKey && !e.metaKey && canPin(k)) {
+    e.preventDefault(); if (!e.repeat) pinTab(k); return;
+  }
   const d = {ArrowRight: 1, ArrowLeft: -1}[e.key], bs = [...$('tabs').children], i = bs.indexOf(e.target); if (!d || i < 0) return;
   const b = bs[(i + d + bs.length) % bs.length]; b.focus(); pickTab(b.dataset.k); e.preventDefault();
 };

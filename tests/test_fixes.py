@@ -49,6 +49,24 @@ class FixChecks(unittest.TestCase):
         h.do_GET()
         return out[0]["lights"][k]
 
+    def test_power_toggle_resolves_inside_the_lock(self):
+        class PendingPowerChange:
+            def __enter__(self):
+                app.st["a"]["on"] = True  # another power command finished before this one took the lock
+
+            def __exit__(self, *args):
+                pass
+
+        app.st["a"]["on"] = False
+        app.st["b"]["on"] = True
+        with patch.object(app, "lock", PendingPowerChange()):
+            self.assertEqual(self.post("/api/set", dict(light="a", toggle=True))[0], 200)
+        self.assertFalse(app.st["a"]["on"])
+        self.assertTrue(app.st["b"]["on"])
+        self.assertEqual(self.post("/api/set", dict(light="all", toggle=True))[0], 400)
+        self.assertEqual(self.post("/api/set", dict(light="all", settings=dict(on=True)))[0], 200)
+        self.assertTrue(all(s["on"] for s in app.st.values()))
+
     def test_two_color_effects_use_every_color(self):
         cs = [[255, 0, 0], [0, 0, 255], [0, 255, 0], [255, 255, 0]]
         for e in ("wave", "smoothwave", "twinkle", "comet", "fire"):
