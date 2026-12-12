@@ -59,7 +59,8 @@
     transform:translateY(-100%); pointer-events:none; }
   header[data-scroll=pinned] { transform:translateY(0); pointer-events:auto; }
   @media (prefers-reduced-motion:no-preference) {
-    header:is([data-scroll=pinned], [data-scroll=unpinned]):not(:has(:focus-visible)) { transition:transform 220ms var(--ease-out); }
+    header[data-scroll=pinned]:not(:has(:focus-visible)) { transition:transform 220ms var(--ease-out); }
+    header[data-scroll=unpinned]:not(:has(:focus-visible)) { transition:transform 300ms ease-in-out; }
   }
   h1 { font-size:1.875rem; font-weight:700; letter-spacing:-.02em; margin:0; }
   /* choices (light picker, timer sheet): outlined buttons; the picked one gets the ink ring a picked tile has */
@@ -601,6 +602,7 @@
     .sw:hover, .bulb:hover { scale:1.08; }
   }
   @media (prefers-reduced-motion:reduce) {
+    #boot #bootBar { transition:none; }
     [data-page], #qrBox .card, :is(#timerSheet, #askSheet, #updateSheet, #modelSheet, #qrBox, #homeSheet) .card, .msg.new, .opt, .optbar, #askCard.open, #themeMenu, .fresh { animation-name:fade !important; }
     .fresh::after { display:none; }
     .wstep, .scanning { animation:none !important; }
@@ -2779,7 +2781,7 @@ async function refresh(quick) {  // quick = only the bulbs; the rest of the page
   if (page === 'scenes' && oldLight !== light) loadOnlightScenes();
   drawUpdate(); modelAsk(); refreshPhone();
   bootStep('lights');
-  if (state.phone_access?.remote) bootEnd('Ready', 0);
+  if (state.phone_access?.remote) bootEnd('Ready');
 }
 // the lights change 12 times a second; polling about twice per change shows every step, so the live strip does not stutter
 let polls = 0, listsAt = -Infinity, chatAt = 0, readingSchedule = false, readingThemes = false, shownThemesRevision;
@@ -2804,23 +2806,35 @@ function refreshLists() {  // other phones and Claude change these too; each red
     chatAt = performance.now(); fetch('/api/chat').then(r => r.json()).then(drawChat).catch(() => {});
   }
 }
-// Launch bar: each real start-up step shows in order for at least 100 ms, then "Ready" and a fade into the app.
+// Launch bar: show real start-up progress while waiting, then fill and fade into the app.
 // While a step waits, the bar creeps toward its next mark (NProgress's trickle, MIT).
 const BOOT = [['state', 'Finding your lights'], ['lights', 'Syncing your lights'], ['looks', 'Loading looks'], ['themes', 'Loading themes']];
 const bootSeen = new Set();
 let bootAt = .2, bootI = 0, bootTimer = setInterval(bootTick, 100);
 const booting = () => !!$('boot');
 function bootFill(n) { bootAt = Math.max(bootAt, n); $('bootBar').style.transform = `scaleX(${bootAt})`; }
-function bootStep(id) { bootSeen.add(id); }
-function bootTick() {
-  if (bootI < BOOT.length && bootSeen.has(BOOT[bootI][0])) { $('bootSay').textContent = BOOT[bootI][1]; bootFill(.2 + .7 * ++bootI / BOOT.length); }
-  else if (bootI < BOOT.length) return bootFill(bootAt + (.2 + .7 * (bootI + 1) / BOOT.length - bootAt) * .1);
-  else bootEnd('Ready');
+function bootStep(id) {
+  bootSeen.add(id);
+  if (bootSeen.size === BOOT.length) bootEnd('Ready');
 }
-function bootEnd(text, pause = 250) {
+function bootTick() {
+  const [id, text] = BOOT[bootI];
+  if (bootSeen.has(id)) { $('bootSay').textContent = text; bootFill(.2 + .7 * ++bootI / BOOT.length); }
+  else bootFill(bootAt + (.2 + .7 * (bootI + 1) / BOOT.length - bootAt) * .1);
+}
+async function bootEnd(text) {
   if (!booting() || !bootTimer) return;
-  clearInterval(bootTimer); bootTimer = 0; $('bootSay').textContent = text; bootFill(1);
-  setTimeout(() => { document.documentElement.classList.add('booted'); setTimeout(() => { $('boot')?.remove(); if (state) drawUpdate(); }, 350); }, pause);
+  clearInterval(bootTimer); bootTimer = 0; $('bootSay').textContent = text;
+  const bar = $('bootBar'), css = getComputedStyle(bar);
+  const start = css.transform, easing = css.getPropertyValue('--ease-out').trim();
+  bar.style.transition = 'none';
+  bootFill(1);
+  if (!stillMotion.matches) await bar.animate({transform: [start, 'scaleX(1)']}, {duration:300, easing}).finished;
+  // Paint the full bar before starting the fade, including when reduced motion skips the fill.
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    document.documentElement.classList.add('booted');
+    setTimeout(() => { $('boot')?.remove(); if (state) drawUpdate(); }, 350);
+  }));
 }
 if (location.protocol === 'https:' && navigator.serviceWorker) {
   navigator.serviceWorker.register('/phone-worker.js', {updateViaCache:'none'}).catch(() => {});
@@ -2837,19 +2851,27 @@ if (document.documentElement.dataset.shell) {
     const y = window.scrollY, root = document.scrollingElement;
     if (y < 0 || y > root.scrollHeight - root.clientHeight + 1 || y === previous) return;
     const mode = header.dataset.scroll;
-    if (y > previous) turn = y;
+    if (mode === 'pinned') turn = Math.min(turn, y);
+    else if (y > previous) turn = y;
     if (y === 0) delete header.dataset.scroll;
-    else if (y > previous && y >= header.offsetHeight && !header.querySelector(':focus-visible')) {
-      if (!mode) header.dataset.scroll = 'away';
-      else if (mode === 'pinned') header.dataset.scroll = 'unpinned';
-    } else if (mode && y < previous && turn - y >= 32) {
+    else if (y > previous && !header.querySelector(':focus-visible')) {
+      if (!mode && y >= header.offsetHeight) header.dataset.scroll = 'away';
+      else if (mode === 'pinned' && y - turn >= 56) {
+        header.dataset.scroll = 'unpinned';
+        turn = y;
+      }
+    } else if (mode && mode !== 'pinned' && y < previous && turn - y >= 32) {
       header.dataset.scroll = 'pinned';
+      turn = y;
     }
     previous = y;
   }
   window.addEventListener('scroll', () => { frame ||= requestAnimationFrame(trackHeader); }, {passive: true});
   header.addEventListener('focusin', e => {
-    if (window.scrollY > 0 && e.target.matches(':focus-visible')) header.dataset.scroll = 'pinned';
+    if (window.scrollY > 0 && e.target.matches(':focus-visible')) {
+      header.dataset.scroll = 'pinned';
+      turn = window.scrollY;
+    }
   });
 }
 requestAnimationFrame(animate);
