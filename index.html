@@ -611,13 +611,14 @@
   [data-page]:not([hidden]) { animation:fade 200ms var(--ease-out) both; }
   #pageStack { display:contents; }
   @media (max-width:560px), (max-width:999px) and (max-height:560px) {
-    #pageStack, #liveCard { touch-action:pan-y pinch-zoom; }
+    main { touch-action:pan-y pinch-zoom; }
   }
   @media (max-width:999px) {
     #pageStack { display:flow-root; position:relative; }
     main:has(#pageStack.swiping) { overflow-x:clip; }
-    #pageStack.swiping > [data-page] { animation-duration:0s; }
-    #pageStack.swiping > .swipe-incoming { display:block !important; position:absolute; inset-inline:0; background:var(--bg); pointer-events:none; }
+    #pageStack > [data-page]:not([hidden]) { display:flow-root; }
+    #pageStack.swiping > [data-page] { animation-duration:0s; will-change:transform; }
+    #pageStack.swiping > .swipe-staged { display:flow-root !important; position:absolute; inset-inline:0; overflow:clip; background:var(--bg); pointer-events:none; }
     #pages.swiping button { transition:none; }
   }
   @media (hover:hover) and (pointer:fine) {
@@ -1351,28 +1352,33 @@ function themePreviewGestures(tile, frames) {
     else if (themePreview?.tile === tile) previewTheme(null);
   }, true);
 }
+function paintClip(clip, f, fraction = 0) {
+  const {cv, frames, blend} = clip;
+  if (!frames?.length) return;
+  const fr = frames[f % frames.length];
+  const next = blend && frames[(f + 1) % frames.length];
+  if ((!next || fr === next) && clip.drawn === fr) return;
+  clip.drawn = fr;
+  const ctx = cv.getContext('2d'), w = cv.width / fr.length;
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  const glow = cv.classList.contains('glow'), y = cv.height / 2, r = Math.min(w / 2 - 1.5, cv.height * .31);
+  fr.forEach((color, i) => {
+    const c = next ? color.map((v, j) => Math.round(v + (next[i][j] - v) * fraction)) : color;
+    ctx.fillStyle = `rgb(${c})`;
+    if (glow) { ctx.shadowColor = `rgba(${c},.9)`; ctx.shadowBlur = r * 1.6; }
+    ctx.beginPath(); ctx.arc(w * i + w / 2, y, r, 0, 7); ctx.fill();
+  });
+}
 function animate(ts) {
   const time = ts * .012, f = Math.floor(time), fraction = time - f;
   clips = clips.filter(c => {
     if (c.cv.isConnected) return true;
     watchCanvas.unobserve(c.cv); return false;
   });
-  for (const clip of clips) {
-    const {cv, frames, blend} = clip;
-    if (!visibleCanvases.has(cv) || !frames?.length) continue;
-    const fr = frames[f % frames.length];
-    const next = blend && frames[(f + 1) % frames.length];
-    if ((!next || fr === next) && clip.drawn === fr) continue;
-    clip.drawn = fr;
-    const ctx = cv.getContext('2d'), w = cv.width / fr.length;
-    ctx.clearRect(0, 0, cv.width, cv.height);
-    const glow = cv.classList.contains('glow'), y = cv.height / 2, r = Math.min(w / 2 - 1.5, cv.height * .31);
-    fr.forEach((color, i) => {
-      const c = next ? color.map((v, j) => Math.round(v + (next[i][j] - v) * fraction)) : color;
-      ctx.fillStyle = `rgb(${c})`;
-      if (glow) { ctx.shadowColor = `rgba(${c},.9)`; ctx.shadowBlur = r * 1.6; }
-      ctx.beginPath(); ctx.arc(w * i + w / 2, y, r, 0, 7); ctx.fill();
-    });
+  if (!$('pageStack').classList.contains('swiping')) {
+    for (const clip of clips) {
+      if (visibleCanvases.has(clip.cv)) paintClip(clip, f, fraction);
+    }
   }
   if (themePreview) {
     const {tile, frames, frame} = themePreview;
@@ -1985,6 +1991,7 @@ function slid(r) {
   const t = SHOW[r.id](r.value);
   r.style.setProperty('--p', (r.value - r.min) / (r.max - r.min)); $(r.id + 'Val').textContent = t; r.setAttribute('aria-valuetext', t);
 }
+const rangeStarts = new WeakSet();
 function wireRange(r) {
   const row = r.parentElement; let start, timer, moved, target;
   const to = e => {
@@ -2008,6 +2015,9 @@ function wireRange(r) {
   };
   row.addEventListener('pointerdown', e => {
     if (e.target !== row || r.disabled) return;
+    const track = r.getBoundingClientRect();
+    if (e.clientY < track.top || e.clientY > track.bottom) return;
+    rangeStarts.add(e);
     row.setPointerCapture(e.pointerId); start = r.value; target = light;
     timer = setTimeout(() => r.classList.add('drag'), e.pointerType === 'touch' ? 100 : 0);  // no flash when a swipe turns into a scroll
   });
@@ -2210,8 +2220,17 @@ function drawChips(p) {  // a chip ending in … fills the box for you to finish
   }));
   $('askText').placeholder = ASKS[p];
 }
-function pickTab(k) { if (light !== k) controlEpoch++; $('colorPicker').hidePopover(); light = k; if (page === 'scenes') loadOnlightScenes(); sel.clear(); last = null; if (!document.querySelector('[data-page=themes]').hidden) loadGoveeScenes(); fxKey = ''; loadSchedule(); try { localStorage.light = k; } catch (_) {} markTabs(); showTab(); shownColors = ''; syncControls(); draw(); }
-let page = 'control', onlightRead = 0;
+function pickTab(k) {
+  if (light !== k) controlEpoch++;
+  $('colorPicker').hidePopover(); light = k;
+  if ((compactControls.matches || page === 'scenes') && scenesFor !== light) loadOnlightScenes();
+  sel.clear(); last = null;
+  if ((page === 'themes' || compactControls.matches && govee.connected) && importedFor !== light) loadGoveeScenes();
+  fxKey = ''; loadSchedule();
+  try { localStorage.light = k; } catch (_) {}
+  markTabs(); showTab(); shownColors = ''; syncControls(); draw();
+}
+let page = 'control', onlightRead = 0, scenesFor = '', importedFor = '';
 function showPage(p) {
   page = document.body.dataset.view = p; $('strip').inert = p !== 'control';
   if (state) updatePicker();
@@ -2221,8 +2240,8 @@ function showPage(p) {
   document.querySelectorAll('#pages button').forEach(b => { const on = b.dataset.p === p; b.classList.toggle('on', on); on ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'); });
   try { localStorage.page = p; } catch (_) {}
   if (p === 'schedule' || p === 'settings') loadSchedule();
-  if (p === 'themes') loadGoveeScenes();
-  if (p === 'scenes') loadOnlightScenes();
+  if (p === 'themes' && govee.connected && light && importedFor !== light) loadGoveeScenes();
+  if (p === 'scenes' && light && scenesFor !== light) loadOnlightScenes();
   requestAnimationFrame(ringPending);
 }
 $('pages').onclick = e => { const b = e.target.closest('button'); if (b?.dataset.p === page) window.scrollTo({top:0, behavior:stillMotion.matches ? 'instant' : 'smooth'}); else if (b) showPage(b.dataset.p); };
@@ -2231,49 +2250,65 @@ $('pages').onclick = e => { const b = e.target.closest('button'); if (b?.dataset
   const phoneSwipe = matchMedia('(max-width:560px), (max-width:999px) and (max-height:560px)');
   const stack = $('pageStack'), nav = $('pages'), tabs = [...nav.querySelectorAll('[data-p]')];
   const panes = tabs.map(b => stack.querySelector(`[data-page="${b.dataset.p}"]`));
-  const excluded = '#pages, #tabRow, #chips, .swatches, #colors, #askCard, #strip, .wheel, .ctl:has(input[type=range]), label:has(input), input, textarea, select, [contenteditable], dialog, [popover]';
+  const textField = 'input:not([type]), input:is([type=text], [type=search], [type=password], [type=email], [type=number], [type=tel], [type=url]), textarea, [contenteditable]:not([contenteditable=false])';
   let touch, slide, frame = 0, skipClick = 0;
   function reset() {
-    cancelAnimationFrame(frame); frame = 0; touch = null;
+    cancelAnimationFrame(frame); frame = 0; clearTouch();
     if (!slide) return;
     slide.source.style.transform = $('liveCard').style.transform = '';
-    clearIncoming();
+    for (const {pane} of slide.neighbors?.values() || []) {
+      pane.classList.remove('swipe-staged', 'swipe-incoming');
+      pane.inert = false;
+      pane.style.top = pane.style.maxHeight = pane.style.transform = '';
+    }
     stack.classList.remove('swiping'); nav.classList.remove('swiping');
     tabs.forEach(b => { b.style.color = ''; });
     slide = null;
   }
-  function clearIncoming() {
-    const incoming = slide.incoming;
-    if (!incoming) return;
-    incoming.classList.remove('swipe-incoming'); incoming.inert = false;
-    incoming.style.top = incoming.style.transform = '';
-    slide.incoming = null;
+  function stageNeighbors() {
+    const {width, index} = slide;
+    const stackTop = stack.getBoundingClientRect().top;
+    const row = $('tabRow'), wasHidden = row.hidden;
+    slide.neighbors = new Map();
+    for (const direction of [-1, 1]) {
+      const pane = panes[index + direction];
+      if (!pane) continue;
+      const next = pane.dataset.page;
+      // Measure the destination with its shared Live card and picker, once per gesture.
+      document.body.dataset.view = next;
+      row.hidden = next === 'settings' || $('tabs').children.length < 2;
+      const nextTop = stack.getBoundingClientRect().top;
+      row.hidden = wasHidden; document.body.dataset.view = page;
+      const top = Math.max(0, nextTop);
+      pane.style.top = top - stackTop + 'px';
+      pane.style.maxHeight = Math.max(0, innerHeight - top) + 'px';
+      pane.style.transform = `translate3d(${direction * width}px, 0, 0)`;
+      pane.inert = true; pane.classList.add('swipe-staged');
+      slide.neighbors.set(direction, {pane, scroll: nextTop < 0 ? Math.max(0, scrollY + nextTop) : null});
+      // IntersectionObserver reports after the first visible frame. Seed the whole
+      // viewport's worth of tiles so crossing another column doesn't reveal blanks.
+      const f = Math.floor(performance.now() * .012);
+      for (const clip of clips) {
+        if (!pane.contains(clip.cv)) continue;
+        const bounds = clip.cv.getBoundingClientRect();
+        if (bounds.height && bounds.top < innerHeight && bounds.bottom > 0) paintClip(clip, f);
+      }
+    }
   }
   function track(offset) {
-    const {index, width, source} = slide;
-    const direction = -Math.sign(offset), target = direction ? (panes[index + direction] ?? null) : null;
+    const {width, index, source, neighbors} = slide;
+    const direction = -Math.sign(offset), target = neighbors.get(direction)?.pane;
     if (target !== slide.incoming) {
-      clearIncoming();
-      if (target) {
-        // The shared Live card and picker have different heights on Control and Settings.
-        const row = $('tabRow'), wasHidden = row.hidden, next = target.dataset.page;
-        const stackTop = stack.getBoundingClientRect().top;
-        document.body.dataset.view = next;
-        row.hidden = next === 'settings' || $('tabs').children.length < 2;
-        const nextTop = stack.getBoundingClientRect().top;
-        row.hidden = wasHidden; document.body.dataset.view = page;
-        slide.incoming = target; target.inert = true;
-        slide.nextScroll = nextTop < 0 ? Math.max(0, scrollY + nextTop) : null;
-        target.style.top = Math.max(0, nextTop) - stackTop + 'px';
-        target.classList.add('swipe-incoming');
-      }
+      slide.incoming?.classList.remove('swipe-incoming');
+      target?.classList.add('swipe-incoming');
+      slide.incoming = target;
     }
     slide.offset = offset;
     const x = target ? offset : offset * .22 / (1 + Math.abs(offset) / width);
     source.style.transform = `translate3d(${x}px, 0, 0)`;
     const liveChanges = page === 'control' || ['control', 'settings'].includes(target?.dataset.page);
     $('liveCard').style.transform = liveChanges ? source.style.transform : '';
-    if (target) target.style.transform = `translate3d(${x + direction * width}px, 0, 0)`;
+    for (const [side, {pane}] of neighbors) pane.style.transform = `translate3d(${x + side * width}px, 0, 0)`;
     const progress = target ? Math.min(1, Math.abs(x) / width) * 100 : 0;
     tabs.forEach((b, i) => {
       const ink = i === index ? 100 - progress : i === index + direction ? progress : 0;
@@ -2288,11 +2323,11 @@ $('pages').onclick = e => { const b = e.target.closest('button'); if (b?.dataset
       if (commit) {
         // Keep the incoming pane in the same place when it returns to normal flow.
         const incoming = slide.incoming;
-        clearIncoming();
         showPage(tabs[index + direction].dataset.p);
         if (incoming) incoming.style.animationDuration = '0s';
-        if (slide.nextScroll != null) scrollTo({top:slide.nextScroll, behavior:'instant'});
+        const nextScroll = slide.neighbors?.get(direction)?.scroll;
         reset();
+        if (nextScroll != null) scrollTo({top:nextScroll, behavior:'instant'});
         if (incoming) setTimeout(() => { incoming.style.animationDuration = ''; }, 200);
       } else reset();
     };
@@ -2308,31 +2343,47 @@ $('pages').onclick = e => { const b = e.target.closest('button'); if (b?.dataset
     };
     frame = requestAnimationFrame(step);
   }
-  const blocked = () => document.querySelector('dialog[open], :popover-open, #askCard.open:not([hidden])') || $('app').hidden;
+  const blocked = () => colorDragging || document.activeElement?.closest(textField) ||
+    document.querySelector('dialog[open], :popover-open, #askCard.open:not([hidden])') || $('app').hidden;
+  function scrollersAt(target) {
+    const scrollers = [];
+    for (let el = target; el && el !== document.body; el = el.parentElement) {
+      if (el.scrollWidth > el.clientWidth + 1 && /^(auto|scroll)$/.test(getComputedStyle(el).overflowX)) scrollers.push(el);
+    }
+    return scrollers;
+  }
+  const horizontal = (dx, dy) => Math.abs(dx) > Math.abs(dy) * 1.15;
+  const canScroll = (scrollers, dx) => scrollers.some(el => {
+    const rtl = getComputedStyle(el).direction === 'rtl';
+    const position = rtl ? -el.scrollLeft : el.scrollLeft;
+    const towardEnd = rtl ? dx > 0 : dx < 0;
+    return towardEnd ? position < el.scrollWidth - el.clientWidth - 1 : position > 1;
+  });
   document.addEventListener('pointerdown', e => {
     skipClick = 0;
     if (e.pointerType !== 'touch') return;
-    if (!e.isPrimary) { touch = null; if (!frame) release(false); return; }
-    if (!phoneSwipe.matches || blocked() || !e.target.closest('#pageStack, #liveCard') || e.target.closest(excluded)) return;
+    if (!e.isPrimary) { clearTouch(); if (!frame) release(false); return; }
+    if (!phoneSwipe.matches || blocked() || !e.target.closest('main') ||
+        rangeStarts.has(e) || e.target.closest('input[type=range]:enabled, .wheel')) return;
     const {clientX: x, clientY: y, pointerId: id} = e;
     if (!standalone() && Math.min(x, innerWidth - x) < 24) return;  // Safari's history gesture
-    for (let el = e.target; el && el !== stack; el = el.parentElement) {
-      if (el.scrollWidth > el.clientWidth + 1 && /auto|scroll/.test(getComputedStyle(el).overflowX)) return;
-    }
     const index = tabs.findIndex(b => b.dataset.p === page);
     // Catch a settling pane without snapping to the rest position.
     if (slide?.index !== index) reset();
     const offset = slide?.offset ?? 0;
     if (slide && frame) { cancelAnimationFrame(frame); frame = 0; }
-    touch = {x, y, id, index, offset, lastX:x, lastAt:e.timeStamp, speed:0, locked:false};
+    clearTouch();
+    const scrollers = scrollersAt(e.target);
+    touch = {x, y, id, index, offset, lastX:x, lastAt:e.timeStamp, speed:0, locked:false, scrollers};
+    scrollers[0]?.addEventListener('touchmove', reserveScrollerEdge, {passive:false});
   });
   document.addEventListener('pointermove', e => {
     if (!touch || e.pointerId !== touch.id) return;
     const x = e.clientX, dx = x - touch.x, dy = e.clientY - touch.y;
     if (!touch.locked) {
       if (Math.hypot(dx, dy) < 10) return;
-      if (Math.abs(dx) <= Math.abs(dy) * 1.15 || blocked()) {
-        touch = null; release(false); return;
+      if (!horizontal(dx, dy) || blocked() || canScroll(touch.scrollers, dx)) {
+        clearTouch(); release(false); return;
       }
       touch.locked = true;
       if (themePreview) previewTheme(null);
@@ -2340,7 +2391,10 @@ $('pages').onclick = e => { const b = e.target.closest('button'); if (b?.dataset
         const source = panes[touch.index];
         slide = {source, index:touch.index, width:innerWidth, offset:0};
       }
-      if (!stillMotion.matches) { stack.classList.add('swiping'); nav.classList.add('swiping'); }
+    }
+    if (!stillMotion.matches && !slide.neighbors) {
+      stack.classList.add('swiping'); nav.classList.add('swiping');
+      stageNeighbors();
     }
     if (e.cancelable) e.preventDefault();
     const dt = e.timeStamp - touch.lastAt;
@@ -2349,9 +2403,23 @@ $('pages').onclick = e => { const b = e.target.closest('button'); if (b?.dataset
     const offset = Math.max(-slide.width, Math.min(slide.width, dx + touch.offset));
     if (stillMotion.matches) slide.offset = offset; else track(offset);
   });
+  // Browsers can start a native pan on a nested scroller before the next pointermove.
+  // Reserve only outward horizontal moves at its edge; native vertical and row scrolling stay free.
+  function reserveScrollerEdge(e) {
+    if (!touch || e.touches.length !== 1 || !e.cancelable || blocked()) return;
+    const {clientX, clientY} = e.touches[0], dx = clientX - touch.x, dy = clientY - touch.y;
+    if (touch.locked || (Math.hypot(dx, dy) >= 10 && horizontal(dx, dy) && !canScroll(touch.scrollers, dx))) e.preventDefault();
+  }
+  function clearTouch() {
+    touch?.scrollers[0]?.removeEventListener('touchmove', reserveScrollerEdge);
+    touch = null;
+  }
+  colorSorter.monitor.addEventListener('dragstart', () => {
+    if (touch) { clearTouch(); release(false); }
+  });
   const end = e => {
     if (!touch || e.pointerId !== touch.id) return;
-    const {locked, lastAt, speed} = touch; touch = null;
+    const {locked, lastAt, speed} = touch; clearTouch();
     if (!locked) { release(false); return; }
     skipClick = performance.now() + 450;
     const velocity = e.timeStamp - lastAt < 90 ? speed : 0;
@@ -2493,6 +2561,7 @@ async function loadGovee() {
     $('disconnectGovee').hidden = !govee.connected; $('goveeGroup').hidden = !govee.connected;
     $('connectGovee').textContent = govee.connected ? 'Refresh Govee' : 'Connect Govee account';
     $('goveeStatus').textContent = govee.connected ? 'Connected.' : '';
+    if (compactControls.matches && govee.connected && light && importedFor !== light) loadGoveeScenes();
     if (setupOpen) drawSetup();
   } catch (_) { $('goveeStatus').textContent = OFFLINE; }
 }
@@ -2531,26 +2600,33 @@ function markOnlightScene() {
 }
 async function loadOnlightScenes() {
   const dev = light, reading = ++onlightRead;
-  $('sceneCategories').replaceChildren(); $('sceneStatus').textContent = 'Loading scenes…'; sceneNames = new Set(); favKey = null; markOnlightScene();
+  if (!dev || dev !== scenesFor) {
+    $('sceneCategories').replaceChildren(); $('sceneStatus').textContent = dev ? 'Loading scenes…' : 'Pick a light first';
+    sceneNames = new Set(); markOnlightScene();
+  }
+  scenesFor = dev;
+  if (!dev) return;
   try {
     const r = await fetch('/api/govee-scenes?light=' + encodeURIComponent(dev));
     const j = await r.json();
     if (dev !== light || reading !== onlightRead) return;
-    if (j.error) { $('sceneStatus').textContent = j.error; return; }
-    scenePalettes = j.palettes || {}; favKey = null;
+    if (j.error) { scenesFor = ''; $('sceneStatus').textContent = j.error; return; }
+    const categories = document.createDocumentFragment();
+    sceneNames = new Set(); scenePalettes = j.palettes || {}; favKey = null;
     const count = j.categories.reduce((n, c) => n + c.scenes.length, 0);
     $('sceneStatus').textContent = j.offline ? (count ? 'Offline. Showing saved scenes.' : 'Offline. Load scenes once while connected to the internet.') : count ? '' : light === 'all' ? 'These lights have no scenes in common. Pick one light.' : 'This light has no scenes.';
     j.categories.filter(c => c.scenes.length).forEach(c => {
       const h = document.createElement('h3'); h.textContent = c.name;
       const row = document.createElement('div'); row.className = 'tabs';
       c.scenes.forEach(name => { sceneNames.add(name); row.append(sceneBtn(name)); });
-      $('sceneCategories').append(h, row);
+      categories.append(h, row);
     });
+    $('sceneCategories').replaceChildren(categories);
     markOnlightScene();
-  } catch (_) { if (reading === onlightRead) $('sceneStatus').textContent = OFFLINE; }
+  } catch (_) { if (reading === onlightRead) { scenesFor = ''; $('sceneStatus').textContent = OFFLINE; } }
 }
 async function loadGoveeScenes() {
-  const dev = light, reading = ++sceneRead; $('goveeScenes').replaceChildren();
+  const dev = light, reading = ++sceneRead; importedFor = dev; $('goveeScenes').replaceChildren();
   if (!dev || dev === 'all') { $('goveeSceneNote').textContent = 'Pick one light to read its Govee scenes.'; return; }
   $('goveeSceneNote').textContent = 'Reading Govee scenes…';
   try {
@@ -2562,7 +2638,7 @@ async function loadGoveeScenes() {
       const kind = {lightScene:'Scene', diyScene:'DIY', snapshot:'Snapshot'}[scene.instance];
       item.textContent = `${scene.name} (${kind})`; return item;
     }));
-  } catch (_) { $('goveeSceneNote').textContent = OFFLINE; }
+  } catch (_) { if (reading === sceneRead) { importedFor = ''; $('goveeSceneNote').textContent = OFFLINE; } }
 }
 function drawOutside(data) {
   const keys = light === 'all' ? ids() : [light], warnings = [], events = [];
@@ -3192,7 +3268,7 @@ async function refresh(quick) {  // quick = only the bulbs; the rest of the page
   needLan();
   if (setupOpen) { drawSetup(); $('setupDone').hidden = wsteps?.[wat] === 'network' || !!wsteps && ids().length > 0; }
   const oldLight = light; fixLight(); drawTabs(); syncControls(); draw();
-  if (page === 'scenes' && oldLight !== light) loadOnlightScenes();
+  if (oldLight && !light) { loadOnlightScenes(); loadGoveeScenes(); }
   drawUpdate(); modelAsk(); refreshPhone();
   bootStep('lights');
   if (state.phone_access?.remote) bootEnd('Ready');
