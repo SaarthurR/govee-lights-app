@@ -508,37 +508,29 @@
   #qrBox .row:not(#qrLinkRow) > .btn { flex:1 1 0; }  /* equal halves; Done alone fills the row */
   #phoneSettingsRow { display:none; }
   #phoneSteps { margin:4px 0 16px; }
-  #homeSheet { width:min(100% - 24px, 430px); }
-  .home-guide { color:var(--ink); display:grid; gap:12px; padding:24px; font-size:max(16px, 1rem); }
-  .guide-top { display:flex; flex-wrap:wrap; gap:4px 12px; align-items:center; justify-content:space-between; }
-  .guide-top .hint, #homeDetail { margin:0; }
-  .home-guide #homeTitle { font-size:max(22px, 1.5rem); margin:0; }
-  #homeDetail { color:var(--mute); }
-  .guide-actions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
-  .guide-actions .btn { min-height:52px; padding-inline:.35em; font-size:max(16px, 1rem); }
-  #homePicture { position:relative; background:var(--soft); border-radius:var(--r); padding:12px; min-height:154px; font:600 15px/1.25 system-ui,sans-serif; }
-  :is(.guide-browser,.guide-menu,.guide-add) { display:none; max-width:258px; margin:auto; border:1px solid var(--line); background:var(--card); border-radius:var(--r); padding:8px; }
-  [data-picture=share] .guide-browser, [data-picture=more] .guide-browser, [data-picture=menu] .guide-menu, [data-picture=add] .guide-add { display:grid; }
-  .guide-toolbar { display:flex; align-items:center; gap:8px; min-height:35px; }
-  .guide-toolbar.bottom { justify-content:center; padding-top:3px; border-top:1px solid var(--line); }
-  .guide-address { flex:1; height:14px; border-radius:8px; background:var(--soft); }
-  .guide-lines { display:grid; gap:8px; padding:10px 4px; }
-  .guide-lines i { height:7px; border-radius:8px; background:var(--line); width:62%; }
-  .guide-lines i + i { width:43%; }
-  .guide-target { padding:5px 8px; border:2px solid #c08222; border-radius:var(--r-sm); background:var(--warn-bg); color:var(--warn-ink); }
-  .guide-share { display:grid; place-items:center; min-width:34px; min-height:34px; padding:3px; }
-  .guide-more { min-width:32px; min-height:32px; text-align:center; font-size:22px; padding:0; }
-  [data-picture=share] .guide-more, [data-picture=more] .guide-toolbar.bottom { visibility:hidden; }
-  .guide-app { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-top:20px; padding-bottom:5px; }
-  .guide-app img { width:40px; height:40px; border-radius:9px; }
-  .guide-menu .guide-target { justify-self:start; max-width:calc(100% - 24px); }
-  .guide-arrow { position:absolute; width:42px; height:42px; fill:none; stroke:#b7791b; stroke-width:3.5; stroke-linecap:round; stroke-linejoin:round; pointer-events:none; }
-  [data-theme=dark] .guide-arrow { stroke:#efbd6b; }
-  [data-picture=share] .guide-arrow { top:59px; left:calc(50% - 7px); transform:scaleX(-1); }
-  [data-picture=more] .guide-arrow, [data-picture=add] .guide-arrow { top:51px; right:max(20px, calc(50% - 106px)); transform:scaleY(-1); }
-  [data-picture=menu] .guide-arrow { top:57px; right:max(12px, calc(50% - 116px)); transform:scaleX(-1); }
-  @media (max-width:560px) { #phoneSteps { display:none; } }
-  @media (max-height:460px) { .home-guide { gap:8px; } }
+  #homeSheet { width:min(100% - 24px, 26rem); }
+  .home-guide { display:grid; gap:12px; padding:20px; }
+  .guide-top { display:flex; gap:12px; align-items:center; justify-content:space-between; }
+  .guide-top h2 { margin:0; font-size:1.0625rem; }
+  #homeList { margin:0; padding:0; list-style:none; counter-reset:step; display:grid; gap:10px; }
+  #homeList li { counter-increment:step; display:flex; align-items:center; gap:10px; flex-wrap:wrap; font-size:max(16px, 1rem); }
+  #homeList li::before { content:counter(step); flex:none; display:grid; place-items:center; width:1.6em; height:1.6em; border-radius:50%; background:var(--soft); font-size:.8125rem; font-weight:600; }
+  .key { display:inline-flex; align-items:center; gap:6px; padding:3px 9px; border:1px solid var(--line); border-radius:var(--r-sm); background:var(--field); font-weight:600; white-space:nowrap; }
+  .key .i { width:18px; height:18px; margin:0; }
+  /* on a phone the guide sits clear of the browser's own menu and leaves the page usable, so it stays readable while that menu is open */
+  #homeSheet:not(:modal) { position:fixed; z-index:30; inset:max(12px, env(safe-area-inset-top)) 12px auto; width:auto; max-width:30rem; margin:0 auto; }
+  #homeSheet:not(:modal)[data-at=bottom] { inset:auto 12px calc(12px + env(safe-area-inset-bottom)); }
+  #homeSheet:not(:modal) .card { border-radius:var(--r-card); padding:16px; }
+  #homeArrow { position:fixed; z-index:31; width:28px; height:46px; fill:none; stroke:#c08222; stroke-width:3; stroke-linecap:round; stroke-linejoin:round; pointer-events:none; animation:nudge 1.4s var(--ease-out) infinite; }
+  [data-theme=dark] #homeArrow { stroke:#efbd6b; }
+  #homeArrow[data-at^=bottom] { bottom:calc(4px + env(safe-area-inset-bottom)); }
+  #homeArrow[data-at^=top] { top:4px; transform:rotate(180deg); }
+  #homeArrow[data-at$=left] { left:calc(20% - 14px); }
+  #homeArrow[data-at$=right] { right:calc(7% - 4px); }
+  @keyframes nudge { 0%, 100% { translate:0 0; } 50% { translate:0 8px; } }
+  #homeArrow[data-at^=top] { animation-name:nudgeUp; }
+  @keyframes nudgeUp { 0%, 100% { translate:0 0; } 50% { translate:0 -8px; } }
+  @media (prefers-reduced-motion:reduce) { #homeArrow { animation:none; } }
   #qrLinkRow { flex-wrap:nowrap; gap:8px; margin:0 0 4px; }
   #qrLink { flex:1; min-width:0; font-size:0.9375rem; color:var(--ink); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; text-align:left; }
   #copyLink { flex:none; min-height:36px; padding:0 12px; }
@@ -702,46 +694,21 @@
       </div>
     </div>
   </dialog>
-  <dialog id="homeSheet" aria-labelledby="homeTitle" onclick="if(event.target===this)this.close()">
+  <dialog id="homeSheet" aria-labelledby="homeTitle" onclick="if(event.target===this)closeHomeGuide()">
     <div class="card home-guide">
       <div class="guide-top">
-        <p id="homeCount" class="hint" aria-live="polite"></p>
-        <button class="linkbtn" onclick="$('homeSheet').close()">Close</button>
+        <h2 id="homeTitle" tabindex="-1">Add Lights to your Home Screen</h2>
+        <button class="linkbtn" onclick="closeHomeGuide()">Close</button>
       </div>
       <div class="seg" id="homePlatforms" aria-label="Phone type" hidden>
-        <button type="button" onclick="pickHomePlatform('ios')">iPhone</button>
-        <button type="button" onclick="pickHomePlatform('android')">Android</button>
+        <button type="button" data-k="safari27" onclick="pickHomePlatform('safari27')">iPhone</button>
+        <button type="button" data-k="android" onclick="pickHomePlatform('android')">Android</button>
       </div>
-      <h2 id="homeTitle" tabindex="-1"></h2>
-      <p id="homeDetail"></p>
-      <div id="homePicture" aria-hidden="true">
-        <div class="guide-browser">
-          <div class="guide-toolbar">
-            <span class="guide-address"></span>
-            <b class="guide-more guide-target">⋮</b>
-          </div>
-          <div class="guide-lines"><i></i><i></i></div>
-          <div class="guide-toolbar bottom">
-            <span class="guide-share guide-target"><svg class="i" viewBox="0 0 24 24"><path d="M12 14V3m-4 4 4-4 4 4M8 10H5v11h14V10h-3"/></svg></span>
-          </div>
-        </div>
-        <div class="guide-menu">
-          <div class="guide-lines"><i></i><i></i></div>
-          <b class="guide-target" id="homeMenuAction"></b>
-        </div>
-        <div class="guide-add">
-          <div class="guide-toolbar"><span class="guide-address"></span><b class="guide-target">Add</b></div>
-          <div class="guide-app"><img src="/docs/icon-192.png" alt=""> Lights</div>
-        </div>
-        <svg class="guide-arrow" viewBox="0 0 48 48"><path d="M7 8c5 14 15 24 32 28M26 39l13-3-5-13"/></svg>
-      </div>
-      <button class="btn" id="installLights" onclick="installLights()" hidden>Install Lights</button>
-      <div class="guide-actions">
-        <button class="btn" id="homeBack" onclick="showHomeStep(-1)">Back</button>
-        <button class="btn dark" id="homeNext" onclick="showHomeStep(1)">Next</button>
-      </div>
+      <ol id="homeList"></ol>
+      <button class="btn dark" id="installLights" onclick="installLights()" hidden>Install Lights</button>
     </div>
   </dialog>
+  <svg id="homeArrow" viewBox="0 0 24 40" aria-hidden="true" hidden><path d="M12 2v34M3 27l9 9 9-9"/></svg>
 
   <section id="setup" hidden>
   <div class="wtop"><button class="linkbtn" id="wBack" onclick="step(-1)">Back</button><div class="dots" id="dots" role="img"></div></div>
@@ -2361,7 +2328,7 @@ const androidChrome = android && /Chrome/.test(mobileUA) && !/EdgA|OPR|SamsungBr
 let installPrompt, homeGuideSeen = false, phoneChanging = false;
 window.addEventListener('beforeinstallprompt', e => {
   e.preventDefault(); installPrompt = e;
-  if ($('homeSheet').open && homePlatform === 'android' && homeIndex === 1) $('installLights').hidden = false;
+  if ($('homeSheet').open && homeOwn === 'android') $('installLights').hidden = false;
 });
 window.addEventListener('appinstalled', () => {
   installPrompt = null; $('installLights').hidden = true; $('homeSheet').close();
@@ -2371,50 +2338,45 @@ async function installLights() {
   const prompt = installPrompt; installPrompt = null; $('installLights').hidden = true;
   try { await prompt.prompt(); } catch (_) {}
 }
-const homeSteps = {
-  ios: [
-    ['Tap Share', 'Look for the square with an arrow at the bottom of Safari.', 'share'],
-    ['Tap Add to Home Screen', 'Scroll down in the Share menu to find it.', 'menu', 'Add to Home Screen'],
-    ['Tap Add', 'If you see Open as Web App, turn it on first.', 'add'],
-  ],
-  android: [
-    ['Tap the three dots', 'Look at the top right of Chrome.', 'more'],
-    ['Tap Add to Home screen', 'Chrome may call it Install app. Follow the prompt.', 'menu', 'Add to Home screen'],
-  ],
+// Steps per browser, adapted from philfung/add-to-homescreen (MIT, licenses/add-to-homescreen.txt). [steps, where the button is]
+const ico = d => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
+const keys = {
+  bars: ico('<path d="M5 7.5h14M5 12h14M5 16.5h9.5"/>'),
+  dots: ico('<circle cx="6" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="18" cy="12" r="1.2"/>'),
+  kebab: ico('<circle cx="12" cy="6" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="12" cy="18" r="1.2"/>'),
+  share: ico('<path d="M12 14V3m-4 4 4-4 4 4M8 10H5v11h14V10h-3"/>'),
+  more: ico('<circle cx="12" cy="12" r="9"/><path d="m8 10.5 4 4 4-4"/>'),
+  add: ico('<rect x="4" y="4" width="16" height="16" rx="4"/><path d="M12 8.5v7M8.5 12h7"/>'),
 };
-let homePlatform, homeIndex;
-function pickHomePlatform(platform) {
-  homePlatform = platform; homeIndex = 0;
-  $('homePlatforms').querySelectorAll('button').forEach((b, i) => {
-    const selected = i === (platform === 'ios' ? 0 : 1);
-    b.setAttribute('aria-pressed', selected); b.classList.toggle('on', selected);
-  });
-  showHomeStep(0);
-}
-function showHomeStep(direction) {
-  const steps = homeSteps[homePlatform];
-  if (homeIndex + direction >= steps.length) { $('homeSheet').close(); return; }
-  homeIndex = Math.max(0, homeIndex + direction);
-  const [title, detail, picture, label] = steps[homeIndex], last = homeIndex === steps.length - 1;
-  $('homeCount').textContent = `Step ${homeIndex + 1} of ${steps.length}`;
-  $('homeTitle').textContent = title;
-  $('homeDetail').textContent = detail;
-  $('homePicture').dataset.picture = picture;
-  $('homeMenuAction').textContent = label || '';
-  $('homeBack').disabled = homeIndex === 0;
-  $('homeNext').textContent = last ? 'Done' : 'Next';
-  $('installLights').hidden = !(last && homePlatform === 'android' && installPrompt);
-  $('homeSheet').scrollTop = 0;
-  $('homeTitle').focus();
+const key = (k, label = '') => `<span class="key">${keys[k]}${label}</span>`;
+const homeShare = [`Tap ${key('share', 'Share')}`, `Tap ${key('more', 'View More')}`, `Tap ${key('add', 'Add to Home Screen')}, then Add`];
+const homeSteps = {
+  safari27: [[`Tap ${key('bars')} at the bottom of Safari`, ...homeShare], 'bottom-left'],
+  safari26: [[`Tap ${key('dots')} at the bottom right`, ...homeShare], 'bottom-right'],
+  safari: [[`Tap ${key('share', 'Share')} at the bottom of Safari`, `Scroll down, tap ${key('add', 'Add to Home Screen')}`, 'Tap Add'], 'bottom-center'],
+  chromeIOS: [[`Tap ${key('share')} at the top right`, `Tap ${key('add', 'Add to Home Screen')} (scroll down if you don’t see it)`], 'top-right'],
+  android: [[`Tap ${key('kebab')} at the top right`, `Tap ${key('add', 'Install app')} or ${key('add', 'Add to Home screen')}`], 'top-right'],
+};
+const safariVersion = +(mobileUA.match(/Version\/(\d+)/) || [])[1] || 0;  // iOS 26+ Safari reports a frozen OS version; its Safari version is real
+const homeOwn = androidChrome ? 'android' : /CriOS/.test(mobileUA) ? 'chromeIOS' : !safari ? '' : safariVersion >= 27 ? 'safari27' : safariVersion >= 26 ? 'safari26' : 'safari';
+function pickHomePlatform(k) {
+  const [steps, at] = homeSteps[k], onPhone = k === homeOwn;
+  $('homePlatforms').querySelectorAll('button').forEach(b => { const on = b.dataset.k === k; b.setAttribute('aria-pressed', on); b.classList.toggle('on', on); });
+  $('homeList').innerHTML = steps.map(t => `<li>${t}</li>`).join('');
+  $('installLights').hidden = !(k === 'android' && installPrompt);
+  $('homeSheet').dataset.at = at.startsWith('top') ? 'bottom' : 'top';  // the card sits on the far side from the button
+  $('homeArrow').dataset.at = at; $('homeArrow').hidden = !onPhone || at.endsWith('center');
 }
 function showHomeGuide() {
   if (standalone() || $('homeSheet').open) return;
   $('qrBox').close();
-  $('homePlatforms').hidden = ios || android;
-  $('homeSheet').showModal();
-  pickHomePlatform(android ? 'android' : 'ios');
+  $('homePlatforms').hidden = !!homeOwn;
+  pickHomePlatform(homeOwn || 'safari27');
+  homeOwn ? $('homeSheet').show() : $('homeSheet').showModal();  // on the phone itself: no backdrop, the browser's menu must stay usable
   homeGuideSeen = true; keep('homeGuideSeen', '1');
 }
+function closeHomeGuide() { $('homeSheet').close(); }
+$('homeSheet').addEventListener('close', () => $('homeArrow').hidden = true);
 function syncPhone() {
   const access = state?.phone_access || {}, toggle = $('phoneAnywhere');
   toggle.disabled = phoneChanging || !!access.remote;
@@ -2457,7 +2419,7 @@ async function changePhoneAccess(change) {
 }
 function refreshPhone() {
   syncPhone();
-  if (!booting() && (safari || androidChrome) && !standalone() && !homeGuideSeen &&
+  if (!booting() && homeOwn && !standalone() && !homeGuideSeen &&
       !kept('homeGuideSeen') && !document.querySelector('dialog[open]')) showHomeGuide();
 }
 async function newPhoneLink() {
