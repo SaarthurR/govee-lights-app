@@ -133,6 +133,24 @@ class AnywhereChecks(unittest.TestCase):
         server.set_phone_access({'rotate': True})
         self.assertEqual(self.call('/', cookie=cookie, headers=conditional)[0], 403)
 
+    def test_state_forecasts_only_the_selected_animated_light(self):
+        cookie = self.pair()
+        devices = {k: {"name": k, "sku": "H805D"} for k in ("a", "b")}
+        states = {k: dict(server.DEFAULT, history=[], frame=[], error=None) for k in devices}
+        headers = ["Accept-Encoding: gzip"]
+        with patch.multiple(server, lights=devices, st=states, paused=set()):
+            for selection, expected in (("all", "a"), ("b", "b")):
+                status, response, body = self.call('/api/state?light=' + selection, cookie=cookie, headers=headers)
+                self.assertEqual(status, 200)
+                self.assertEqual(response["Content-Encoding"], "gzip")
+                data = json.loads(gzip.decompress(body))
+                self.assertEqual(data["preview"]["light"], expected)
+                self.assertNotIn("preview", data["lights"]["a"])
+                self.assertNotIn("preview", data["lights"]["b"])
+            states["b"]["effect"] = "solid"
+            _, _, body = self.call('/api/state?light=b', cookie=cookie)
+            self.assertNotIn("preview", json.loads(body))
+
     def test_first_device_and_multi_device_enrollment(self):
         self.assertEqual(self.call(self.link, headers=['Sec-Purpose: prefetch'])[0], 503)
         self.assertFalse(server.phone_device)

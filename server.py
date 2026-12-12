@@ -95,6 +95,8 @@ FPS = 12
 HISTORY = 30
 EFFECTS = ("wave", "smoothwave", "shimmer", "twinkle", "comet", "fire", "aurora",
            "solid", "pattern", "chase", "march", "breathe", "rainbow", "paint", "custom")
+STATIC_EFFECTS = ("solid", "pattern", "paint", "scene", "white")
+BLENDED_EFFECTS = ("wave", "smoothwave", "shimmer", "aurora", "breathe", "rainbow")
 KEYS = ("effect", "colors", "speed", "amount", "brightness", "on", "bulbs", "animation", "scene", "kelvin")
 DEFAULT = {"effect": "wave", "colors": [[255, 200, 80], [255, 255, 255]], "speed": 1.0, "amount": 0.3,
            "brightness": 100, "on": True, "bulbs": None, "animation": None, "scene": None, "kelvin": 2700}
@@ -1011,27 +1013,34 @@ def arm(key):
         s["error"] = f"send: {e}"
 
 
+def undo_look(last):
+    return {k: v for k, v in last.items() if k not in ("on", "brightness", "woke")} | (
+        {"on": last["on"]} if last.get("woke") else {})
+
+
 def undo(key, *, persist=True):
     with lock:
         if not st[key]["history"]:
             raise ValueError("Nothing to undo.")
-        last = st[key]["history"][-1]
-        prev = {k: v for k, v in last.items() if k not in ("on", "brightness", "woke")} | ({"on": last["on"]} if last.get("woke") else {})
-        push(key, prev, remember=False, persist=persist)
+        push(key, undo_look(st[key]["history"][-1]), remember=False, persist=persist)
         st[key]["history"].pop()
         if persist:
             save()
 
 
 def streamer():
-    t = time.time()
+    tick = -1
     while True:
-        t = max(t + 1 / FPS, time.time() - 1)  # fixed 1/12 s ticks, so frames do not drift late; resync after a stall
+        now = time.time()
+        tick = max(tick + 1, int(now * FPS))  # skip missed ticks and keep the same grid as the Live preview
+        t = tick / FPS
+        if t > now:
+            time.sleep(t - now)
         for key, s in list(st.items()):  # setup can add or forget a light mid-loop
             cap = capability(key)
             if (not cap["razer"] and not cap.get("drawing")) or not s["on"] or key in paused:
                 continue
-            if cap.get("drawing") and s["effect"] in ("solid", "pattern", "paint", "scene", "white"):
+            if cap.get("drawing") and s["effect"] in STATIC_EFFECTS:
                 continue  # Static looks persist; animated drawings use the 12 Hz render cadence (~8.3 sends/s).
             try:
                 sku = (lights.get(key) or found.get(key) or {}).get("sku")
@@ -1043,7 +1052,17 @@ def streamer():
                     razer(key, razer_frame(colors))  # the page shows the uncorrected frame
             except Exception as e:  # one bad frame or network blip must not kill the stream
                 s["error"] = f"stream: {e}"
-        time.sleep(max(0, t + 1 / FPS - time.time()))
+
+
+def live_preview(s, now):
+    if (not s or not s["on"] or s["paused"] or not per_bulb(s["capabilities"])
+            or s["effect"] in STATIC_EFFECTS or s["effect"] == "custom" and not s.get("animation")):
+        return None
+    n = s["capabilities"]["bulbs"]
+    tick = int(now * FPS) - 1
+    frames = bytes(int(v) for i in range(tick, tick + 2 * FPS + 2) for rgb in render(s, i / FPS, n) for v in rgb)
+    return {"at": now * 1000, "tick": tick, "fps": FPS, "blend": s["effect"] in BLENDED_EFFECTS,
+            "rgb": base64.b64encode(frames).decode("ascii")}
 
 
 def clean_location(lat, lon):
@@ -2472,15 +2491,18 @@ class PhoneServer(Server):
 
 
 def light_view(key, frame=True, device=None):
-    s = st[key]
-    view = {k: v for k, v in s.items() if k != "history" and (frame or k != "frame")}
+    s = st[key].copy()
+    history = s.pop("history")[:]
+    view = s if frame else {k: v for k, v in s.items() if k != "frame"}
+    if frame and history:
+        view["undo_look"] = undo_look(history[-1])
     if frame and s["effect"] == "scene":
         view["frame"] = scene_frame(key)
     elif frame and s["effect"] == "white":
         view["frame"] = render(s, 0, capability(key)["bulbs"])
-        view["before_white"] = next((h["effect"] for h in reversed(s["history"]) if h.get("effect") not in ("white", "scene")), "solid")
+        view["before_white"] = next((h["effect"] for h in reversed(history) if h.get("effect") not in ("white", "scene")), "solid")
     device = lights[key] if device is None else device
-    return view | {"undo": len(s["history"]), "short": short(key), "paused": key in paused,
+    return view | {"undo": len(history), "short": short(key), "paused": key in paused,
                    "reconnecting": bool(s["error"]) and retry.get(key, (0,))[0] < len(BACKOFF)} | device | {
                        "capabilities": capability(key), "untested": device.get("sku") in UNTESTED, "known": device.get("sku") in MODELS}
 
@@ -2541,6 +2563,12 @@ class H(BaseHTTPRequestHandler):
         if self.accepts_gzip():
             return self.reply(200, gzip.compress(data, compresslevel=1, mtime=0), headers=(("Content-Encoding", "gzip"), ("Vary", "Accept-Encoding")))
         return self.reply(200, data, headers=(("Vary", "Accept-Encoding"),))
+
+    def live_json(self, body, selected):
+        preview = live_preview(body["lights"].get(selected), time.time())
+        if preview:
+            body["preview"] = {"light": selected} | preview
+        return self.phone_json(body) if self.public else self.reply(200, body)
 
     @property
     def public(self):
@@ -2676,15 +2704,17 @@ class H(BaseHTTPRequestHandler):
         if self.path == "/api/themes":
             return self.phone_json(theme_list(cached=True)) if self.public else self.reply(200, theme_list())
         if self.path.split("?")[0] == "/api/state":
-            show = parse_qs(urlparse(self.path).query).get("light", ["all"])[0]  # the page polls 25x/s: send only the shown light's bulbs
+            show = parse_qs(urlparse(self.path).query).get("light", ["all"])[0]
             saved = list(lights.items())
             allowed = lan_allowed()
-            return self.reply(200, {"lights": {k: light_view(k, show in ("all", k), d) for k, d in saved if k in st},
+            views = {k: light_view(k, show in ("all", k), d) for k, d in saved if k in st}
+            return self.live_json({"lights": views,
                                     "found": [{"id": k, "sku": d["sku"], "short": short(k),
                                                "variable": capability(k).get("variable", False)}
                                               for k, d in found.items() if k not in lights],
                                     "n": N, "phone": PHONE, "phone_ip": PHONE_IP, "phone_access": self.phone_access(), "themes_revision": themes_revision, "version": VERSION, "claude": CLAUDE, "ask": ask_on, "untested": try_untested, "extra_dim": extra_dim, "ping": ping_on, "fav_scenes": fav_scenes, "model_ask": model_ask, "model_uses": MODEL_USES, "update": update.settings(APP_VERSION),
-                                    "lan": {"asked": lan_open(), "allowed": allowed, "fallback": allowed is False and fallback_app()}})
+                                    "lan": {"asked": lan_open(), "allowed": allowed, "fallback": allowed is False and fallback_app()}},
+                                  next(iter(views), "") if show == "all" else show)
         if self.path == "/api/previews":
             if self.public:
                 return self.phone_asset(PREVIEWS)
@@ -2897,6 +2927,9 @@ class H(BaseHTTPRequestHandler):
             keys = list(lights) if body.get("light") == "all" else [body.get("light")]
             if not keys or any(k not in st for k in keys):
                 return self.reply(400, {"error": "That light was removed. Reload the page." if lights else "Set up a light first."})
+            preview_light = body.get("preview_light")
+            if not isinstance(preview_light, str):
+                preview_light = keys[0]
             if self.path == "/api/play-scene":
                 play_scene(keys, body.get("scene"))
                 with lock:
@@ -2924,7 +2957,7 @@ class H(BaseHTTPRequestHandler):
                         push(k, p, body.get("again") is not True, persist=theme is None)
                     if theme is not None:
                         save_theme(theme, updated)
-                    return self.reply(200, {"ok": True, "lights": {k: light_view(k) for k in keys}} | ({"theme": theme, "saved": themes[theme]} if theme is not None else {}))
+                    return self.live_json({"ok": True, "lights": {k: light_view(k) for k in keys}} | ({"theme": theme, "saved": themes[theme]} if theme is not None else {}), preview_light)
             if self.path == "/api/undo":
                 with lock:
                     if any(not st[k]["history"] for k in keys):
@@ -2933,7 +2966,7 @@ class H(BaseHTTPRequestHandler):
                         light_settings(k, st[k]["history"][-1])
                     for k in keys:
                         undo(k)
-                    return self.reply(200, {"ok": True, "lights": {k: light_view(k) for k in keys}})
+                    return self.live_json({"ok": True, "lights": {k: light_view(k) for k in keys}}, preview_light)
             if self.path == "/api/schedule":  # {"light", "add": [timer], "edit": [{"id", ...changes}], "delete": [id]}
                 with lock:
                     scheds = {k: dict(schedule[k], timers=list(schedule[k]["timers"])) for k in keys}
