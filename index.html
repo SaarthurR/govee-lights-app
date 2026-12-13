@@ -1502,7 +1502,7 @@ function themePreviewGestures(tile, frames) {
   tile.addEventListener('pointerenter', e => {
     if (e.pointerType === 'mouse' && matchMedia('(any-hover:hover)').matches) startPreview(tile, frames());
   });
-  tile.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse' && themePreview?.tile === tile) stop(); });
+  tile.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') stop(); });  // also cancels a preview whose clip is still loading, or it shows up after the mouse left
   tile.addEventListener('pointerdown', e => {
     suppressTap = false;
     if (!e.isPrimary || e.pointerType !== 'touch') return;
