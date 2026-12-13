@@ -122,6 +122,10 @@ sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 lock = threading.RLock()
 scan_lock = threading.Lock()  # one LAN scan at a time: two sockets on port 4002 would split the replies
 lights = {}  # saved lights, in picker order: Govee device id -> {"name", "sku", "ip"}
+# Public app icons. The apple one is opaque: older iOS paints transparent corners black. iOS also asks the root apple-touch-icon names when a page's link is missed.
+ICONS = {"/docs/icon.svg": "docs/icon.svg", "/docs/icon-192.png": "docs/icon-192.png", "/docs/icon-512.png": "docs/icon-512.png",
+         "/docs/apple-touch-icon.png": "docs/apple-touch-icon.png",
+         "/apple-touch-icon.png": "docs/apple-touch-icon.png", "/apple-touch-icon-precomposed.png": "docs/apple-touch-icon.png"}
 found = {}   # every Govee light that answered the last scan: device id -> {"sku", "ip"}
 st = {}
 seeds = [random.Random(i).random() * 6.283 for i in range(N)]
@@ -2663,7 +2667,10 @@ class H(BaseHTTPRequestHandler):
             return True
         self.close_connection = True
         route = self.path.split("?")[0]
-        if status == "prefetch":
+        if status == "icon":
+            name = ICONS[self.path]
+            self.reply(200, (HERE / name).read_bytes(), "image/svg+xml" if name.endswith(".svg") else "image/png")
+        elif status == "prefetch":
             # No page: Safari must not keep this answer for the real tap, which then pairs.
             self.reply(503, b"", "text/plain")
         elif self.command == "GET" and (route in ("/", "/index.html") or route.startswith("/phone/")):
@@ -2681,6 +2688,8 @@ class H(BaseHTTPRequestHandler):
             host = origin.removeprefix("https://")
             if self.headers.get_all("Host") not in ([host], [host + ":443"]):
                 return "denied"
+            if self.command == "GET" and self.path in ICONS:
+                return "icon"  # iOS fetches the Home Screen icon without the pairing cookie (older versions always), so it showed an "L"
             if not phone_enabled:
                 return "off"
             if self.command == "POST" and self.headers.get_all("Origin") not in (None, [origin]):
@@ -2797,9 +2806,9 @@ class H(BaseHTTPRequestHandler):
             return self.reply(200, (HERE / asset[1:]).read_bytes(), "text/javascript; charset=utf-8")
         if self.path == "/manifest.json":
             return self.reply(200, (HERE / "manifest.json").read_bytes(), "application/manifest+json")
-        if self.path in ("/docs/icon.svg", "/docs/icon-192.png", "/docs/icon-512.png"):
-            ctype = "image/png" if self.path.endswith(".png") else "image/svg+xml"
-            return self.reply(200, (HERE / self.path[1:]).read_bytes(), ctype)
+        if self.path in ICONS:
+            name = ICONS[self.path]
+            return self.reply(200, (HERE / name).read_bytes(), "image/svg+xml" if name.endswith(".svg") else "image/png")
         self.reply(404, {"error": "not found"})
 
     def phone_access(self):

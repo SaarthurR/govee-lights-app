@@ -9,6 +9,7 @@ state*.tmp
 docs/*.png
 !docs/icon-192.png
 !docs/icon-512.png
+!docs/apple-touch-icon.png
 *.phone-tunnel
 STATE.md
 AGENTS.md

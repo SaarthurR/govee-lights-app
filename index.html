@@ -10,7 +10,7 @@
 <meta name="apple-mobile-web-app-title" content="Lights">
 <link rel="manifest" href="/manifest.json" crossorigin="use-credentials">
 <link rel="icon" href="/docs/icon.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="/docs/icon-192.png">
+<link rel="apple-touch-icon" sizes="180x180" href="/docs/apple-touch-icon.png">
 <title>Lights</title>
 <script>
   function standalone() { return navigator.standalone === true || matchMedia('(display-mode: standalone)').matches; }
@@ -586,7 +586,7 @@
   #homeList li { counter-increment:step; display:flex; align-items:center; gap:10px; font-size:max(16px, 1rem); line-height:2.1; }
   #homeList li > span { flex:1; min-width:0; }
   .key { vertical-align:middle; line-height:1.4; }
-  #homeList li::before { content:counter(step); flex:none; display:grid; place-items:center; width:1.6em; height:1.6em; border-radius:50%; background:var(--soft); font-size:.8125rem; font-weight:600; }
+  #homeList li::before { content:counter(step); flex:none; display:grid; place-items:center; width:1.6em; height:1.6em; border-radius:50%; background:var(--soft); font-size:.8125rem; font-weight:600; line-height:1; font-variant-numeric:tabular-nums; }
   .key { display:inline-flex; align-items:center; gap:6px; padding:3px 9px; border:1px solid var(--line); border-radius:var(--r-sm); background:var(--field); font-weight:600; white-space:nowrap; }
   .key .i { width:18px; height:18px; margin:0; }
   /* on a phone the guide sits clear of the browser's own menu and leaves the page usable, so it stays readable while that menu is open */

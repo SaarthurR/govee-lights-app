@@ -73,8 +73,14 @@ class AnywhereChecks(unittest.TestCase):
 
     def test_tunnel_requires_link_or_cookie_for_pages_assets_and_methods(self):
         for path in ('/', '/api/state', '/api/phone-status', '/manifest.json', '/phone-worker.js',
-                     '/phone-offline', '/vendor/qrcode.min.js', '/docs/icon-512.png'):
+                     '/phone-offline', '/vendor/qrcode.min.js'):
             self.assertEqual(self.call(path)[0], 403, path)
+        # Home Screen icons load without the cookie, or iOS shows a letter; only on the tunnel's own host
+        for path in ('/docs/icon-192.png', '/docs/apple-touch-icon.png', '/apple-touch-icon.png', '/apple-touch-icon-precomposed.png'):
+            status, headers, body = self.call(path)
+            self.assertEqual((status, headers['Content-Type'], body[:4]), (200, 'image/png', b'\x89PNG'), path)
+        self.assertEqual(self.call('/apple-touch-icon.png', host='evil.example')[0], 403)
+        self.assertEqual(self.call('/apple-touch-icon.png', public=False)[0], 200)
         self.assertEqual(self.call('/phone/wrong')[0], 403)
         self.assertEqual(self.call('/', method='HEAD')[0], 403)
         self.assertEqual(self.call('/', host='localhost', headers=['X-Forwarded-Host: ' + self.origin])[0], 403)
