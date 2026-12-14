@@ -3129,7 +3129,7 @@ async function useAsk(use) {
   const j = await post('/api/ask/use', {use}, wsteps ? null : `Ask Claude turned ${use ? 'on' : 'off'}`);
   if (j && j.ok && wsteps) step(1);
 }
-function lightRow(id, label, name, extra, isNew, bulbs, variable = false) {
+function lightRow(id, label, name, extra, isNew, bulbs, variable = false, max = 255) {
   const r = document.createElement('div'); r.className = 'lrow';
   const l = document.createElement('label'); l.className = 'small'; l.textContent = label; l.htmlFor = 'nm-' + id;
   const line = document.createElement('div'); line.className = 'row';
@@ -3140,10 +3140,10 @@ function lightRow(id, label, name, extra, isNew, bulbs, variable = false) {
   f.setAttribute('aria-label', `Flash ${label}: blink it so you can see which one it is`); f.onclick = () => flash(id, f);
   line.append(inp, f, extra); r.append(l, line);
   if (bulbs || variable) {
-    const unit = 'bulbs', max = 255;
+    const unit = 'bulbs';
     const n = document.createElement('input'); n.type = 'number'; n.className = 'field bulbs'; n.min = 1; n.max = max; n.step = 1; n.required = true;
     n.value = bulbs || '';
-    n.inputMode = 'numeric'; n.title = 'How many bulbs this light has';
+    n.inputMode = 'numeric'; n.title = max < 255 ? `How many bulbs this light has (it takes up to ${max} one by one)` : 'How many bulbs this light has';
     n.setAttribute('aria-label', `Number of bulbs on ${label}`);
     n.dataset.count = id;
     const u = document.createElement('span'); u.className = 'small'; u.textContent = unit;
@@ -3164,11 +3164,11 @@ function drawSetup() {
   const rows = saved.map(k => {
     const s = state.lights[k], label = `${s.sku} (${s.short})`, b = document.createElement('button');
     b.className = 'btn'; b.textContent = 'Forget'; b.setAttribute('aria-label', `Forget ${s.name}`); b.onclick = () => forget(k);
-    return lightRow(k, label, typed[k] ?? s.name, wsteps ? '' : b, false, perBulb(s.capabilities) && s.capabilities.bulbs, !!s.capabilities.variable);
+    return lightRow(k, label, typed[k] ?? s.name, wsteps ? '' : b, false, perBulb(s.capabilities) && s.capabilities.bulbs, !!s.capabilities.variable, s.capabilities.max);
   }).concat(found.map(f => {
     const label = `${f.sku} (${f.short})`, c = document.createElement('label'); c.className = 'chk';
     c.innerHTML = '<input type="checkbox" checked>Add'; c.firstChild.setAttribute('aria-label', `Add ${label}`);
-    return lightRow(f.id, label, typed[f.id] ?? (govee.devices.find(d => d.id.toUpperCase() === f.id.toUpperCase())?.name || next()), wsteps ? '' : c, true, null, !!f.variable);
+    return lightRow(f.id, label, typed[f.id] ?? (govee.devices.find(d => d.id.toUpperCase() === f.id.toUpperCase())?.name || next()), wsteps ? '' : c, true, null, !!f.variable, f.max);
   }));
   $('setupList').replaceChildren(...rows);
   const first = !saved.length;
@@ -3200,7 +3200,7 @@ async function saveSetup() {
   const bad = [...$('setupList').querySelectorAll('input[data-count]:invalid')].find(i => items.some(x => x.id === i.dataset.count));
   if (bad) {
     bad.focus();
-    return toast('Bulbs must be a whole number from 1 to 255.', true);
+    return toast(`Bulbs must be a whole number from 1 to ${bad.max}.`, true);
   }
   if (!items.length) return toast('Tick at least one light to add.', true);
   const blank = fields.find(i => items.some(x => x.id === i.dataset.id && !x.name));

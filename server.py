@@ -73,6 +73,15 @@ def read_variable_bulb_models(path):
         return set()
 
 
+def read_max_bulbs(path):
+    """models.json -> {model: most bulbs its per-bulb mode accepts}; past it the light goes dark (issue #8)."""
+    try:
+        return {sku: m["max"] for sku, m in json.loads(Path(path).read_text())["models"].items()
+                if type(m.get("max")) is int and 0 < m["max"] <= N}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return {}
+
+
 def read_gamma(path):
     """models.json -> {model: [gr, gg, gb]} for linear-drive fixtures measured with chroma gamma."""
     try:
@@ -93,6 +102,7 @@ STREAMED, UNTESTED = read_models(HERE / "models.json")
 DRAWING = read_drawing_models(HERE / "models.json")
 CONE = read_cone_models(HERE / "models.json")
 VARIABLE_BULBS = read_variable_bulb_models(HERE / "models.json")
+MAX_BULBS = read_max_bulbs(HERE / "models.json")
 GAMMA = read_gamma(HERE / "models.json")
 MODELS = {
     sku: ({"bulbs": n, "razer": sku not in DRAWING | CONE}
@@ -208,8 +218,10 @@ def capability(dev):
     cap = MODELS.get(sku) or ({"bulbs": UNTESTED[sku], "razer": True} if try_untested and sku in UNTESTED else BASIC)
     if sku in VARIABLE_BULBS and per_bulb(cap) and not cap.get("variable"):
         cap = dict(cap, variable=True)
+    if sku in MAX_BULBS and per_bulb(cap):
+        cap = dict(cap, max=MAX_BULBS[sku])
     n = (lights.get(dev) or {}).get("bulbs")  # the user's own count: strings can be unplugged or added
-    return dict(cap, bulbs=n) if n and per_bulb(cap) else cap
+    return dict(cap, bulbs=min(n, cap.get("max", N))) if n and per_bulb(cap) else cap
 
 
 def light_settings(key, p):
@@ -1630,6 +1642,7 @@ def save_lights(items):
         for dev, name, bulbs in named:
             if dev in lights:
                 lights[dev]["name"] = name
+                bulbs = bulbs and min(bulbs, capability(dev).get("max", N))
                 if bulbs and bulbs != capability(dev)["bulbs"] and per_bulb(capability(dev)):
                     lights[dev]["bulbs"] = bulbs
                     try:
@@ -2826,7 +2839,7 @@ class H(BaseHTTPRequestHandler):
             views = {k: light_view(k, show in ("all", k), d) for k, d in saved if k in st}
             return self.live_json({"lights": views,
                                     "found": [{"id": k, "sku": d["sku"], "short": short(k),
-                                               "variable": capability(k).get("variable", False)}
+                                               "variable": capability(k).get("variable", False), "max": capability(k).get("max", N)}
                                               for k, d in found.items() if k not in lights],
                                     "n": N, "phone": PHONE, "phone_ip": PHONE_IP, "phone_access": self.phone_access(), "themes_revision": themes_revision, "version": VERSION, "claude": CLAUDE, "ask": ask_on, "untested": try_untested, "extra_dim": extra_dim, "ping": ping_on, "fav_scenes": fav_scenes, "model_ask": model_ask, "model_uses": MODEL_USES, "update": update.settings(APP_VERSION),
                                     "lan": {"asked": lan_open(), "allowed": allowed, "fallback": allowed is False and fallback_app()}},

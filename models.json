@@ -105,7 +105,7 @@
     "H70B1": {"slots": 10, "status": "untested", "name": "1.5*2m 520LED Curtain Lights", "source": "signalrgb", "govee_lists_razer": true},
     "H70B5": {"slots": 3, "status": "untested", "name": "1560LED Curtain Lights", "source": "govee-local-api"},
     "H70C4": {"slots": 10, "status": "untested", "name": "20m Christmas String Lights 2", "source": "govee-local-api"},
-    "H70C5": {"slots": 44, "status": "untested", "name": "30m Christmas String Lights 2", "source": "user-report", "note": "issue #2: 44 looked best, colors a bit stretched; more than 44 goes dark"},
+    "H70C5": {"slots": 44, "max": 44, "status": "untested", "name": "30m Christmas String Lights 2", "source": "user-report", "note": "issues #2, #8: 300 LEDs, but per-bulb mode takes at most 44; 45+ turns the string off, so the app never sends more"},
     "H70C7": {"slots": 10, "status": "untested", "name": "50m Christmas String Lights 2", "source": "govee-local-api"},
     "H70D1": {"slots": 10, "status": "untested", "name": "10m RGBIC Outdoor Icicle Lights", "source": "govee-local-api"},
     "H70D2": {"slots": 10, "status": "untested", "name": "20m RGBIC Outdoor Icicle Lights", "source": "govee-local-api"},

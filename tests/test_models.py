@@ -51,6 +51,20 @@ class ModelChecks(unittest.TestCase):
         app.save(); app.load()
         self.assertTrue(all(app.st[k]["effect"] == "solid" for k in ("UNKNOWN", "H6008")))
 
+    def test_model_max_caps_users_bulb_count(self):
+        # issue #8: an H70C5 told it has 45+ bulbs goes dark, so the count never passes its max
+        with patch.object(app, "try_untested", True):
+            app.add_light("H70C5", "String", "H70C5", "192.168.0.21", bulbs=255)
+            self.assertEqual(app.capability("H70C5")["bulbs"], 44)
+            app.push("H70C5", dict(on=True, effect="rainbow"))
+            self.assertEqual(len(app.st["H70C5"]["frame"]), 44)
+            app.save_lights([{"id": "H70C5", "name": "String", "bulbs": 200}])
+            self.assertEqual(app.capability("H70C5")["bulbs"], 44)
+            self.assertEqual(len(app.st["H70C5"]["frame"]), 44)
+            app.save_lights([{"id": "H70C5", "name": "String", "bulbs": 30}])
+            self.assertEqual(app.capability("H70C5")["bulbs"], 30)
+        self.assertNotIn("max", app.capability("H805D"))
+
     def test_custom_animation_colors_feed_effects(self):
         pat = [[160, 0, 255], [0, 80, 255], [255, 220, 0], [160, 0, 255]]
         app.push("H805D", dict(effect="custom", colors=[[255, 200, 80], [255, 255, 255]], animation=dict(frames=[dict(pattern=pat, duration=1)])))
