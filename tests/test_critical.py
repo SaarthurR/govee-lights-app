@@ -1,6 +1,7 @@
 """The two paths that must never break: the app reaching a light, and a paired phone link controlling it.
 Real HTTP handlers and real UDP packets to a fake light on 127.0.0.1:4003 (where Govee lights listen); nothing else is mocked."""
 from contextlib import ExitStack
+import base64
 import json
 import socket
 import unittest
@@ -50,6 +51,38 @@ class CriticalPaths(unittest.TestCase):
         self.assertTrue(any(c == "colorwc" and d["color"] == {"r": 255, "g": 0, "b": 0} for c, d in got), got)
         self.assertEqual(self.call("/api/set", public=False, body=self.look(on=False))[0], 200)
         self.assertIn(("turn", {"value": 0}), self.heard())
+
+    def test_every_effect_and_preset_from_handler_to_live_and_wire(self):
+        server.lights[DEV].update(sku="H805D")
+        cases = [(e, {"effect": e}) for e in server.EFFECTS] + server.PRESETS
+        tick = 1700000000 * server.FPS
+        with patch.object(server.time, "time", return_value=tick / server.FPS), patch.object(server, "GAP", 0):
+            for name, settings in cases:
+                with self.subTest(name=name):
+                    p = server.DEFAULT | settings
+                    del p["on"]  # already on, no deferred power rearm
+                    if name == "paint":
+                        p["bulbs"] = [server.GOLD, server.SILVER]
+                    if name == "custom":
+                        p["animation"] = {"frames":[{"pattern":[server.GOLD, server.SILVER], "duration":1}], "shift":1}
+                    code, _, raw = self.call("/api/set", public=False, body=self.look(**p))
+                    self.assertEqual(code, 200, raw)
+                    result = json.loads(raw)
+                    view = result["lights"][DEV]
+                    self.assertEqual(view["effect"], p["effect"])
+                    self.assertFalse(view["error"])
+                    server.stream_frame(DEV, server.st[DEV], server.capability(DEV), tick)
+                    for _ in range(3):  # brightness, ARM, frame
+                        packet = json.loads(self.light.recv(4096))["msg"]
+                    frame = base64.b64decode(packet["data"]["pt"])
+                    self.assertEqual(frame[5], 132)
+                    rgb = bytes(v for c in view["frame"] for v in c)
+                    if p["effect"] not in server.STATIC_EFFECTS:
+                        preview = result["preview"]
+                        i = (tick - preview["tick"]) * len(rgb)
+                        self.assertEqual(base64.b64decode(preview["rgb"])[i:i+len(rgb)], rgb)
+                    colors = server.chroma_gamma(view["frame"], server.GAMMA.get("H805D"))
+                    self.assertEqual(frame[6:-1], bytes(int(v) for c in colors for v in c))
 
     def test_a_paired_phone_link_controls_the_light(self):
         self.assertEqual(self.call("/api/set", body=self.look(on=True))[0], 403)  # no link, no control
