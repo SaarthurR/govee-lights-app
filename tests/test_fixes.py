@@ -127,6 +127,33 @@ class FixChecks(unittest.TestCase):
             self.assertEqual(app.themes["Night"]["effect"], "chase")
             self.assertEqual(len(app.schedule["a"]["timers"]), 1)
 
+    def test_disconnect_wins_over_inflight_cloud_reads(self):
+        def read(*args):
+            self.assertTrue(app.govee_lock.acquire(False), "cloud fetch holds lock")
+            app.govee_lock.release()
+            app.disconnect_govee()
+            return {"code":200, "data":[]}
+
+        for fetch in (lambda: app.import_devices("key"), lambda: app.imported_scenes("a")):
+            with patch.multiple(app, govee_read=read, govee_read_at=-100, govee_cache={},
+                                govee_key="key", govee_devices=[{"device":"a"}]):
+                with self.assertRaisesRegex(ValueError, "changed"):
+                    fetch()
+                self.assertEqual(app.govee_key, "")
+                self.assertFalse(app.govee_cache)
+
+    def test_catalog_fetch_outside_lock_and_look_reads_offline(self):
+        with patch.object(app, "scene_cache", {}), patch.object(app.request, "urlopen", side_effect=OSError) as fetch:
+            with app.lock:
+                self.assertEqual(app.scene_colors("a", "Missing"), [])
+            fetch.assert_not_called()
+            def offline(*args, **kwargs):
+                self.assertFalse(app.scene_lock.locked())
+                raise OSError
+            fetch.side_effect = offline
+            self.assertTrue(app.scene_catalog("H805D")["offline"])
+            fetch.assert_called_once()
+
     def test_all_post_routes_reject_non_objects(self):
         import inspect, re
         routes = re.findall(r'self.path == "(/api/[^"]+)"', inspect.getsource(app.H.do_POST))

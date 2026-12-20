@@ -462,17 +462,21 @@ def filter_scene_catalog(catalog):
     return categories
 
 
-def scene_catalog(sku):
-    with scene_lock:
-        if sku in scene_cache:
-            return scene_cache[sku]
-        cache_file = SAVE.with_name(SAVE.stem + "-scenes.json")
-        try:
-            cached = json.loads(cache_file.read_text())
-            if not isinstance(cached, dict):
-                cached = {}
-        except (OSError, ValueError):
-            cached = {}
+def disk_scenes():
+    path = SAVE.with_name(SAVE.stem + "-scenes.json")
+    try:
+        data = json.loads(path.read_text())
+    except (OSError, ValueError, RecursionError):
+        data = {}
+    return path, data if isinstance(data, dict) else {}
+
+
+def scene_catalog(sku, *, refresh=True):
+    # Replaying saved scenes and rendering Live must never wait for a catalog request.
+    if sku in scene_cache:
+        return scene_cache[sku]
+    categories = None
+    if refresh:
         try:
             req = request.Request("https://app2.govee.com/appsku/v1/light-effect-libraries?" + urlencode({"sku": sku}), headers={
                 "AppVersion": "6.5.02", "User-Agent": "GoveeHome/6.5.02 (com.ihoment.GoVeeSensor; build:2; iOS 16.5.0) Alamofire/5.6.4"})
@@ -482,20 +486,18 @@ def scene_catalog(sku):
                 raise ValueError("Catalog too large")
             categories = filter_scene_catalog(json.loads(raw))
         except (OSError, ValueError, KeyError, TypeError):
-            if sku not in cached:
-                return {"categories": [], "offline": True}
-            result = {"categories": cached[sku], "offline": True}
-        else:
-            cached[sku] = categories
-            try:
-                tmp = cache_file.with_suffix(".tmp")
-                tmp.write_text(json.dumps(cached))
-                tmp.replace(cache_file)
-            except OSError:
-                pass  # memory catalog still works if the cache directory is read-only
-            result = {"categories": categories, "offline": False}
-        scene_cache[sku] = result
-        return result
+            pass
+    with scene_lock:
+        path, cached = disk_scenes()
+        if categories is None:
+            return {"categories": cached.get(sku, []), "offline": True}
+        cached[sku] = categories
+        try:
+            write_state(path, cached)
+        except OSError:
+            pass  # memory catalog still works if the cache directory is read-only
+        scene_cache[sku] = {"categories": categories, "offline": False}
+        return scene_cache[sku]
 
 
 def scenes_for_light(dev):
@@ -516,7 +518,7 @@ def play_scene(keys, name, *, remember=True, persist=True, settings=None, tile=N
         raise ValueError("Pick a scene")
     commands = {}
     for key in keys:
-        catalog = scene_catalog(lights[key]["sku"])
+        catalog = scene_catalog(lights[key]["sku"], refresh=False)
         scene = next((s for c in catalog["categories"] for s in c["scenes"] if s["name"] == name), None)
         if scene is None:
             raise ValueError("Scene unavailable for " + lights[key]["name"])
@@ -554,7 +556,7 @@ def scene_palette(param):
 
 
 def scene_colors(key, name):
-    catalog = scene_catalog(lights[key]["sku"])
+    catalog = scene_catalog(lights[key]["sku"], refresh=False)
     scene = next((s for c in catalog["categories"] for s in c["scenes"] if s["name"] == name), None)
     return scene_palette(scene["param"]) if scene else []
 
@@ -1985,7 +1987,11 @@ def import_devices(key):
         if time.monotonic() - govee_read_at < 60:
             raise ValueError("Wait a minute before refreshing Govee again.")
         govee_read_at = time.monotonic()
-        devices = parse_devices(govee_read(key.strip(), "user/devices"))
+        devices_before = govee_devices
+    devices = parse_devices(govee_read(key.strip(), "user/devices"))
+    with govee_lock:
+        if govee_devices is not devices_before:
+            raise ValueError("Govee account changed. Refresh again.")
         with lock:
             previous = govee_key
             govee_key = key.strip()
@@ -2009,16 +2015,22 @@ def imported_scenes(dev):
         device = next((d for d in govee_devices if d["device"].upper() == dev.upper()), None)
         if device is None:
             return {"scenes": [], "note": "Open Settings and tap Refresh Govee to load this light's scenes."}
-        scenes, notes = parse_scenes(device.get("capabilities", [])), []
-        for endpoint in ("device/scenes", "device/diy-scenes"):
-            try:
-                raw = govee_read(govee_key, endpoint, device)
-                payload = raw.get("payload")
-                more = parse_scenes(payload.get("capabilities") if isinstance(payload, dict) else None)
-                scenes.extend(row for row in more if row not in scenes)
-            except ValueError as e:
-                notes.append(str(e))
-        result = {"scenes": scenes, "note": " ".join(dict.fromkeys(notes))}
+        key, devices = govee_key, govee_devices
+    scenes, notes = parse_scenes(device.get("capabilities", [])), []
+    for endpoint in ("device/scenes", "device/diy-scenes"):
+        if govee_devices is not devices:
+            break
+        try:
+            raw = govee_read(key, endpoint, device)
+            payload = raw.get("payload")
+            more = parse_scenes(payload.get("capabilities") if isinstance(payload, dict) else None)
+            scenes.extend(row for row in more if row not in scenes)
+        except ValueError as e:
+            notes.append(str(e))
+    result = {"scenes": scenes, "note": " ".join(dict.fromkeys(notes))}
+    with govee_lock:
+        if govee_devices is not devices:
+            raise ValueError("Govee account changed. Refresh again.")
         govee_cache[dev] = (time.monotonic(), result)
         return result
 
@@ -3288,7 +3300,7 @@ class H(BaseHTTPRequestHandler):
                     with ask_guard:  # a Stop that lands now still wins: nothing is applied
                         if aid in ask_stopped:
                             raise AskStopped
-                        say, changed = apply_answer(answer, keys)
+                    say, changed = apply_answer(answer, keys)
                 except AskStopped:
                     return self.reply(200, {"stopped": True})
                 finally:
@@ -3314,6 +3326,8 @@ class H(BaseHTTPRequestHandler):
             if not isinstance(preview_light, str):
                 preview_light = keys[0]
             if self.path == "/api/play-scene":
+                for sku in {lights[k]["sku"] for k in keys}:
+                    scene_catalog(sku)
                 play_scene(keys, body.get("scene"))
                 with lock:
                     views = {k: light_view(k, remote=self.public) for k in keys if k in st}
