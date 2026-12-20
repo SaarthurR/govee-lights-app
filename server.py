@@ -1398,8 +1398,11 @@ def schedule_tick(last, now):
                 save()
             fades.pop(k, None)
             p = {"on": t["action"] == "on"}
-            if t.get("theme"):
-                p = dict(themes.get(t["theme"]) or BUILTIN.get(t["theme"]) or {}, **p)
+            name = t.get("theme")
+            tile = None
+            if name and (settings := themes.get(name) or BUILTIN.get(name)):
+                p = dict(settings, **p)
+                tile = ("saved:" if name in themes else "preset:") + name
             goal = p.get("brightness", st[k]["brightness"])
             if t.get("fade") and p["on"] and not st[k]["on"] and goal > 1:  # wake: start at 1%, rise to the look's brightness
                 p["brightness"] = 1
@@ -1408,7 +1411,10 @@ def schedule_tick(last, now):
                 fades[k] = {"t0": time.time(), "a": st[k]["brightness"], "b": 1, "last": st[k]["brightness"], "off": True, "keep": st[k]["brightness"]}
                 continue
             try:
-                push(k, p)
+                if tile:
+                    push(k, p, tile=tile)
+                else:
+                    push(k, p)
                 if k in fades:
                     fades[k]["last"] = st[k]["brightness"]
             except (OSError, ValueError) as e:

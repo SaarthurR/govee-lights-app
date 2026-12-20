@@ -270,7 +270,7 @@
   #strip.peek { position:fixed; z-index:13; inset:calc(8px + env(safe-area-inset-top)) 16px auto; margin:0;
     pointer-events:none; box-shadow:0 0 0 4px var(--card), var(--shadow-sm); }
   body.basic #strip.peek { display:block !important; }
-  :is(body:not([data-view=control]), .swipe-compact) #liveCard :is(.sub, #undo, .controls, #themeSave, #basicNote) { display:none; }  /* Themes, Scenes: strip + power only */
+  :is(body:not([data-view=control]), .swipe-compact) #liveCard :is(.sub, #undo, .controls, #themeSave, #basicNote, #mixedLook) { display:none; }  /* Themes, Scenes: strip + power only */
   .ask { display:flex; gap:8px; }
   .ask input { flex:1; min-width:0; border:1px solid var(--line); border-radius:var(--r); padding:12px 16px; font:inherit; font-size:max(16px, 1rem); color:var(--ink); background:var(--soft); }
   .ask input:focus { outline:2px solid var(--ink); outline-offset:-1px; background:var(--field); }
@@ -412,7 +412,7 @@
   .chip::after { content:""; position:absolute; inset:-4px 0; }
   .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(170px, 1fr)); gap:8px; }
   .tile { border:1px solid var(--line); background:var(--card); border-radius:var(--r); padding:8px; text-align:left; font:inherit; color:var(--ink); cursor:pointer; }
-  .tile.on { border-color:var(--ink); box-shadow:inset 0 0 0 1px var(--ink); }
+  .tile.on, .tile[aria-current=true] { border-color:var(--ink); box-shadow:inset 0 0 0 1px var(--ink); }
   .tile canvas { width:100%; height:26px; display:block; border-radius:6px; background:#141414; margin-bottom:8px; }
   :is(.tile, [data-scene]) { -webkit-touch-callout:none; -webkit-user-select:none; user-select:none; }
   .tile.previewing:not(.on) { border-color:var(--line-strong); box-shadow:var(--shadow-sm); }
@@ -960,6 +960,7 @@
     </div>
     <div class="alert" id="alert" role="alert" hidden><span id="alertText"></span><button class="btn" id="alertFix" onclick="reconnect(this)">Reconnect</button></div>
     <div class="hint" id="allNote" popover role="tooltip"></div>
+    <p class="hint" id="mixedLook" hidden></p>
     <p class="hint" id="basicNote" hidden><span id="basicText"></span> <a id="modelReport" target="_blank" rel="noopener noreferrer">Report your model</a></p>
     <div class="controls">
       <div class="ctl live-range"><label class="small" for="bright">Brightness <b id="brightVal" aria-hidden="true">100%</b></label><input type="range" id="bright" min="1" max="100" value="100"></div>
@@ -1486,7 +1487,7 @@ function previewTheme(tile, frames) {
 const stripClips = new Map();
 function stripFrames(tile, frames) {
   if (!N || !frames?.length || frames[0].length === N) return frames;
-  const look = tile.dataset.look ? JSON.parse(tile.dataset.look) : tile.dataset.e ? {...fxApplied, effect: tile.dataset.e} : null;
+  const look = tile.dataset.look ? JSON.parse(tile.dataset.look) : tile.dataset.e && cur() ? {...effectInputs(cur()), effect: tile.dataset.e} : null;
   if (tile.dataset.scene || look?.effect === 'scene') {  // drawn like a playing scene: each color covers 6 bulbs (previewFrame)
     const pal = frames[0]; return [Array.from({length:N}, (_, i) => pal[Math.floor(i / 6) % pal.length])];
   }
@@ -1584,6 +1585,14 @@ function animate(ts) {
   }
   requestAnimationFrame(animate);
 }
+// Hover, touch and All use the same settings as the effect picker.
+function effectInputs(s) {
+  const colors = s.effect === 'scene' ? s.scene_colors?.slice(0, 6) : s.colors;
+  return {speed:s.speed, amount:s.amount, ...(colors?.length ? {colors} : {})};
+}
+function effectSettings(effect) {
+  return {effect, on:true, ...(light === 'all' ? effectInputs(cur()) : {})};
+}
 async function loadPreviews() {
   try {
     const response = await apiFetch('/api/previews');
@@ -1599,7 +1608,7 @@ async function loadPreviews() {
     });
     Object.entries(p.effects).forEach(([e, frames]) => {
       const id = 'effect:' + e;
-      const b = tile($('effects'), NAMES[e] || e, frames, () => set({effect:e, on:true}, `${NAMES[e] || e} on ${where()}`, {tile:id}), blendedEffects.has(e));
+      const b = tile($('effects'), NAMES[e] || e, frames, () => set(effectSettings(e), `${NAMES[e] || e} on ${where()}`, {tile:id}), blendedEffects.has(e));
       b.dataset.e = e; b.dataset.tile = id;
     });
     fxKey = ''; syncControls(); drawTimers(); setTimeout(warmStripClips, 1500);
@@ -2012,15 +2021,14 @@ $('useSched').onclick = async () => {
 let fxKey = '', fxApplied = null;
 async function adaptEffects() {  // re-render effect previews in the current colors
   const s = cur(); if (!s || !$('effects').firstElementChild) return;
-  const colors = (s.effect === 'scene' ? s.scene_colors?.slice(0, 6) : s.colors);
-  if (!colors?.length) return;
-  const key = JSON.stringify([colors, s.speed, s.amount]); if (key === fxKey) return; fxKey = key;
+  const inputs = effectInputs(s); if (!inputs.colors) return;
+  const key = JSON.stringify(inputs); if (key === fxKey) return; fxKey = key;
   try {
-    const r = await apiFetch('/api/effect-previews', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({colors, speed:s.speed, amount:s.amount})});
+    const r = await apiFetch('/api/effect-previews', {method:'POST', headers:{'Content-Type':'application/json'}, body: key});
     if (!r.ok) throw new Error('Effect previews unavailable');
     const clipsBy = await r.json();
     if (key !== fxKey) return;
-    fxApplied = {colors, speed:s.speed, amount:s.amount};
+    fxApplied = inputs;
     document.querySelectorAll('#effects .tile').forEach(b => { const c = clips.find(c => c.cv === b.querySelector('canvas')); if (c && clipsBy[b.dataset.e]) c.frames = clipsBy[b.dataset.e]; });
     warmStripClips();
   } catch (e) { if (key === fxKey) fxKey = ''; }
@@ -2321,6 +2329,10 @@ function syncControls() {
   $('chips').hidden = !full && page === 'control';
   $('liveCard').classList.toggle('off', !s.on);
   const all = light === 'all';
+  const mixed = all && here.some(l => !samePlayback(s, l));
+  const hint = mixed ? `Showing ${nameOf(lead())} · ${s.on ? NAMES[s.effect] || s.scene || s.effect : 'Off'}. Lights differ. Pick an effect to match them.` : '';
+  if ($('mixedLook').textContent !== hint) $('mixedLook').textContent = hint;
+  $('mixedLook').hidden = !mixed;
   allInfo.hidden = !all;
   if (all) {
     const count = `${here.length} lights`, note = `Changes go to ${and(here.map(l => l.name))}. Showing ${nameOf(lead())}’s settings.`;
@@ -2351,10 +2363,11 @@ function syncControls() {
   if (lost.length) alertUI(`Can’t reach ${and(lost)}.`, 'Reconnect');
   else if (down.length) alertUI('Reconnecting', '', true);  // the dots say "…"; the server keeps trying for ~11 min
   else alertUI(s.paused && !['scene', 'white'].includes(s.effect) ? 'Changed in another app.' : '', 'Resume');
-  markLooks();
+  markLooks(mixed);
   markOnlightScene();
-  $('amountLabel').textContent = AMOUNT[s.effect] || 'Amount';
-  $('speed').disabled = NO_SPEED.includes(s.effect); $('amount').disabled = !AMOUNT[s.effect];
+  const amount = here.every(l => l.effect === s.effect) && AMOUNT[s.effect];
+  $('amountLabel').textContent = amount || 'Amount';
+  $('speed').disabled = NO_SPEED.includes(s.effect); $('amount').disabled = !amount;
   const white = s.effect === 'white'; $('whiteBtn').classList.toggle('dark', white); $('whiteBtn').setAttribute('aria-pressed', white); $('whiteBtn').firstElementChild.textContent = white ? 'Turn white off' : 'Use white'; $('whiteState').textContent = white ? `On at ${s.kelvin}K` : 'The light’s own white LEDs'; $('colors').classList.toggle('idle', white); if (white && !wasWhite) fold($('whiteBox'), true); wasWhite = white;  // opens once when white starts, so it can still be closed
   [['bright', toSlider(s.brightness)], ['speed', s.speed], ['amount', s.amount], ['kelvin', s.kelvin || 2700]].forEach(([id, v]) => { const r = $(id); if (r.value !== String(v)) { r.value = v; } slid(r); });
   if (full && !controlWrites.length) adaptEffects();
@@ -2449,9 +2462,10 @@ function paintStrip() {
   if (k !== lookKey) {  // a light switch or the first draw shows at once; dragging in the color picker would restart the sweep every poll
     const powerChanged = s?.on !== lookOn;
     const canSweep = powerChanged || !controlWrites.length && !colorDragging && !$('colorPicker').matches(':popover-open');
-    swept = !s?.preview && lookKey && light === lookLight && canSweep && !stillMotion.matches && onStrip.length === bulbs.length ? {t0: now, old: onStrip.slice()} : null;
+    swept = lookKey && light === lookLight && canSweep && !stillMotion.matches && onStrip.length === bulbs.length ? {t0: now, old: onStrip.slice()} : null;
     lookKey = k; lookLight = light; lookOn = s?.on;
   }
+  if (s?.preview) swept = null;  // an optimistic power sweep must yield to confirmed animation frames
   const front = swept ? sweepFront(now - swept.t0, bulbs.length) : Infinity;
   if (front >= bulbs.length) swept = null;
   $('strip').classList.toggle('sweeping', !!swept);
@@ -2869,8 +2883,16 @@ function markLookTile(b, on) {
   if (on) b.setAttribute('aria-label', `${b.textContent}. Tap again to stop.`);
   else b.removeAttribute('aria-label');
 }
-// Prefer the chosen tile when looks match. On All, every light must agree.
-function markLooks() {
+function samePlayback(a, b) {
+  return a.on === b.on && a.paused === b.paused && a.effect === b.effect &&
+    (NO_SPEED.includes(a.effect) || a.speed === b.speed) &&
+    (!AMOUNT[a.effect] || a.amount === b.amount) &&
+    (a.effect === 'scene' ? a.scene === b.scene : a.effect === 'white' ? a.kelvin === b.kelvin :
+     a.effect === 'custom' ? same(a.animation, b.animation) : a.effect === 'paint' ? same(a.bulbs, b.bulbs) :
+     a.effect === 'rainbow' || same(a.colors, b.colors));
+}
+// A theme and its underlying effect live on different pages. Only the chosen tile toggles off.
+function markLooks(mixed) {
   const tiles = [...document.querySelectorAll('[data-tile]')];
   const visible = tiles.filter(b => !b.hidden && !b.closest('.wrap[hidden]'));
   const matches = selected().map(k => {
@@ -2879,7 +2901,15 @@ function markLooks() {
       || visible.find(b => b.dataset.look && Object.entries(JSON.parse(b.dataset.look)).every(([f, value]) => same(value, s[f])))
       || visible.find(b => b.dataset.e === s.effect);
   });
-  tiles.forEach(b => markLookTile(b, matches[0] === b && matches.every(match => match === b)));
+  const s = cur();
+  tiles.forEach(b => {
+    const active = !mixed && matches[0] === b && matches.every(match => match === b);
+    markLookTile(b, active);
+    if (b.dataset.e) {
+      if (!active && !mixed && s?.on && !s.paused && b.dataset.e === s.effect) b.setAttribute('aria-current', 'true');
+      else b.removeAttribute('aria-current');
+    }
+  });
 }
 function askOpen(on) {
   if (!on) $('askText').blur();

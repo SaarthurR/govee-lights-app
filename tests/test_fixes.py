@@ -125,6 +125,22 @@ class FixChecks(unittest.TestCase):
         for state in app.st.values():
             app.render(state, 0)
 
+    def test_schedule_look_survives_disable_and_all_power_cycle(self):
+        app.themes["Slow"] = dict(app.BUILTIN["Rainbow march"], speed=.35)
+        for k in app.st:
+            app.push(k, dict(effect="chase", speed=.65, amount=.5, on=False), tile="effect:chase")
+            app.schedule[k]["timers"] = [dict(self.timer("18:00"), theme="Slow")]
+        app.schedule_tick(dt.datetime(2026, 12, 19, 17, 59), dt.datetime(2026, 12, 19, 18, 0))
+        self.assertEqual(self.post("/api/schedule/use", dict(light="all", use=False))[0], 200)
+        for on in (False, True):
+            status, reply = self.post("/api/set", dict(light="all", settings=dict(on=on)))
+            self.assertEqual(status, 200)
+            for light in reply["lights"].values():
+                self.assertEqual((light["effect"], light["speed"], light["tile"], light["on"]),
+                                 ("march", .35, "saved:Slow", on))
+            self.assertEqual("preview" in reply, on)
+        self.assertEqual(app.render(app.st["a"], 10), app.render(app.st["b"], 10))
+
     def test_timer_crossing_midnight(self):
         app.schedule["a"]["timers"] = [self.timer("23:59", "off")]
         with patch.object(app, "push") as push:

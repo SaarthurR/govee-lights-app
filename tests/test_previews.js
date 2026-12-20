@@ -20,7 +20,7 @@ const ctx = vm.createContext({
 });
 let adapting;
 ctx.syncControls = () => { adapting = vm.runInContext('adaptEffects()', ctx); };
-vm.runInContext(grab(/const blendedEffects = .*;/) + '\n' +
+vm.runInContext(grab(/function effectInputs\(s\) \{[\s\S]*?\n\}/) + '\n' + grab(/const blendedEffects = .*;/) + '\n' +
   grab(/let fxKey = [^;]*;\r?\nasync function adaptEffects\(\) \{[\s\S]*?\r?\n\}/) + '\n' +
   grab(/async function loadPreviews\(\) \{[\s\S]*?\r?\n\}/), ctx);
 (async () => {
@@ -32,3 +32,19 @@ vm.runInContext(grab(/const blendedEffects = .*;/) + '\n' +
   assert.deepEqual(clip.frames, colored);
   console.log('Previews: effect tiles built after the state still get the light’s colors.');
 })();
+
+// A mixed power restore keeps both looks. A deliberate All effect tap applies the previewed settings.
+const outdoor = {on:true, effect:'chase', speed:.65, amount:.5, colors:colored[0]};
+const court = {...outdoor, effect:'march', speed:.35, amount:.52};
+const picker = vm.createContext({light:'all', cur:()=>outdoor, outdoor, court});
+vm.runInContext(grab(/const AMOUNT = .*;/) + '\n' + grab(/const NO_SPEED = .*;/) + '\n' +
+  grab(/function effectInputs\(s\) \{[\s\S]*?function effectSettings\(effect\) \{[\s\S]*?\n\}/) + '\n' +
+  grab(/function samePlayback\(a, b\) \{[\s\S]*?\n\}/), picker);
+const check = code => vm.runInContext(code, picker);
+vm.runInContext(grab(/const same = .*;/), picker);
+assert.equal(check('samePlayback(outdoor, court)'), false);
+assert.equal(check('samePlayback({...outdoor, effect:"march"}, court)'), false);
+assert.equal(check('const apply = effectSettings("march"); samePlayback({...outdoor,...apply}, {...court,...apply})'), true);
+assert.equal(check('apply.speed'), .65);
+assert.equal(check('apply.amount'), .5);
+assert.equal(check('AMOUNT[apply.effect]'), undefined);
