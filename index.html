@@ -3348,7 +3348,7 @@ function bubble(who, text, isNew) {
   const d = document.createElement('div'); d.className = `msg ${who}${isNew ? ' new' : ''}`; d.textContent = text;
   $('log').appendChild(d); $('log').hidden = $('newChat').hidden = false; return d;
 }
-function actions(b) {  // only on Claude's latest reply that changed the look
+function actions(b, undoId) {  // only on Claude's latest reply that changed the look
   const a = document.createElement('div'); a.className = 'acts';
   const save = document.createElement('button'), back = document.createElement('button');
   save.className = back.className = 'chip';
@@ -3356,7 +3356,7 @@ function actions(b) {  // only on Claude's latest reply that changed the look
   save.onclick = () => saveOnce(save);
   back.onclick = async () => {
     save.disabled = back.disabled = true;
-    if ((await undo())?.ok) {
+    if ((await post('/api/undo', {ask_undo:undoId}, 'Went back one step'))?.ok) {
       save.remove(); back.remove();
       if (!a.childElementCount) a.remove();
     } else save.disabled = back.disabled = false;
@@ -3375,7 +3375,7 @@ function drawChat(c) {  // never while an ask is out or waiting: its bubbles wou
   if (asking || queued.length) return;
   const key = JSON.stringify(c.turns); if (key === chatKey) return expireIn(c.expires_in); chatKey = key;
   $('log').innerHTML = ''; $('log').hidden = $('newChat').hidden = !c.turns.length;
-  c.turns.forEach(([me, say, changed], i) => { bubble('me', me); const b = bubble('ai', say); if (changed && i === c.turns.length - 1) actions(b); });
+  c.turns.forEach(([me, say, changed], i) => { bubble('me', me); const b = bubble('ai', say); if (changed && c.ask_undo && i === c.turns.length - 1) actions(b, c.ask_undo); });
   $('log').scrollTop = $('log').scrollHeight; expireIn(c.expires_in);
 }
 function expireIn(s) { clearTimeout(chatTimer); if (s) chatTimer = setTimeout(() => drawChat({turns: []}), s * 1000); }
@@ -3395,7 +3395,7 @@ async function ask(text, mine, retry) {  // mine = its bubble, already shown dim
   const j = await post('/api/ask', {text, id}, null);
   if (asking !== id) return;  // stopped: the bubble already says so and the server applied nothing
   asking = false; b.classList.remove('busy');
-  if (j && j.say) { b.textContent = j.say; if (j.changed) actions(b); goChips(b, j.made); if (j.ring?.length) { $('mythemes').pending = [...($('mythemes').pending || []), ...j.ring]; requestAnimationFrame(ringPending); } if (j.options?.length) optionCards(j.options); chatKey = JSON.stringify(j.turns); expireIn(j.expires_in); loadThemes(); loadSchedule(); }  // chatKey: the 5 s chat poll must not redraw and drop the cards
+  if (j && j.say) { b.textContent = j.say; if (j.changed && j.ask_undo) actions(b, j.ask_undo); goChips(b, j.made); if (j.ring?.length) { $('mythemes').pending = [...($('mythemes').pending || []), ...j.ring]; requestAnimationFrame(ringPending); } if (j.options?.length) optionCards(j.options); chatKey = JSON.stringify(j.turns); expireIn(j.expires_in); loadThemes(); loadSchedule(); }  // chatKey: the 5 s chat poll must not redraw and drop the cards
   else {
     b.textContent = j?.error || 'Could not reach Claude.';
     const row = document.createElement('div'), again = document.createElement('button');

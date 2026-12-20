@@ -2340,7 +2340,7 @@ ASK_SCHEMA = json.dumps({
 def chat_view():
     if time.time() - chat["at"] > CHAT_TTL:
         chat["turns"] = []
-    return {"turns": chat["turns"], "expires_in": max(0, int(chat["at"] + CHAT_TTL - time.time()))}
+    return {"ask_undo": chat.get("undo_id") if chat["turns"] else None, "turns": chat["turns"], "expires_in": max(0, int(chat["at"] + CHAT_TTL - time.time()))}
 
 
 def ask_prompt(keys, text):
@@ -2654,7 +2654,11 @@ def _apply_answer(answer, keys):
         if plan:
             save()
     note = "".join(f" “{n}” already has this look, so I didn’t save a copy." for n in dict.fromkeys(answer.get("twins", [])))
-    return answer["say"][:300 - len(note)] + note, changed and any(st[k]["history"] != h for k, h in before_histories.items())
+    if changed:
+        # Keep references in memory only. A later edit or Undo replaces the top entry.
+        answer["undo_entries"] = {k: st[k]["history"][-1] for k, old in before_histories.items()
+                                  if st[k]["history"] and all(st[k]["history"][-1] is not h for h in old)}
+    return answer["say"][:300 - len(note)] + note, bool(answer.get("undo_entries"))
 
 
 PREVIEWS = None
@@ -3252,12 +3256,16 @@ class H(BaseHTTPRequestHandler):
                 for k in keys:
                     if k in st:
                         st[k]["said"] = say
-                if not any(a.get("type") == "clear_chat" for a in answer["actions"]):
-                    # options ride along so Claude knows "the second one" next turn; the page only reads the first three
-                    chat["turns"] = (chat["turns"] + [[text[:500], say, changed] + ([[[n, o] for n, o, _ in options]] if options else [])])[-CHAT_TURNS:]
-                    chat["at"] = time.time()
+                with lock:
+                    if not any(a.get("type") == "clear_chat" for a in answer["actions"]):
+                        # options ride along so Claude knows "the second one" next turn; the page only reads the first three
+                        chat["turns"] = (chat["turns"] + [[text[:500], say, changed] + ([[[n, o] for n, o, _ in options]] if options else [])])[-CHAT_TURNS:]
+                        chat["at"] = time.time()
+                        chat["undo_id"] = secrets.token_hex(16) if changed else None
+                        chat["undo_entries"] = answer.pop("undo_entries", {})
+                    current_chat = chat_view()
                 made = sorted({{"save_theme": "themes", "rename_theme": "themes", "schedule": "schedule"}.get(a.get("type")) for a in answer["actions"]} - {None})
-                return self.reply(200, {"say": say, "changed": changed, "options": options, "made": made, "ring": answer.get("twins", [])} | chat_view())
+                return self.reply(200, {"say": say, "changed": changed, "options": options, "made": made, "ring": answer.get("twins", [])} | current_chat)
             keys = list(lights) if body.get("light") == "all" else [body.get("light")]
             if not keys or any(k not in st for k in keys):
                 return self.reply(400, {"error": "That light was removed. Reload the page." if lights else "Set up a light first."})
@@ -3304,6 +3312,14 @@ class H(BaseHTTPRequestHandler):
             if self.path == "/api/undo":
                 stop = body.get("stop") is True
                 with lock:
+                    if "ask_undo" in body:
+                        entries = chat.get("undo_entries", {})
+                        if (not body["ask_undo"] or body["ask_undo"] != chat_view()["ask_undo"] or not entries
+                                or any(k not in st or not st[k]["history"] or st[k]["history"][-1] is not entry
+                                       for k, entry in entries.items())):
+                            raise ValueError("That look has changed. Check the lights before undoing.")
+                        keys = list(entries)
+                        chat["undo_id"] = None
                     for k in keys:
                         light_settings(k, undo_settings(k, stop))
                     for k in keys:

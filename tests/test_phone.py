@@ -245,6 +245,29 @@ class AnywhereChecks(unittest.TestCase):
             conn.close()
             worker.join(timeout=3)
 
+    def test_ask_undo_follows_the_answer_once_even_after_switching_tabs(self):
+        cookie = self.pair()
+        with patch.multiple(server, lights={}, st={}, schedule={}, paused=set(), chat={"turns": [], "at": 0}), \
+                patch.object(server, "ask_claude", return_value=dict(say="Done", actions=[
+                    dict(type="set", target="a", settings=dict(effect="fire"))])):
+            for k in ("a", "b"):
+                server.add_light(k, k, "H805D", "127.0.0.1")
+                server.push(k, {"effect": "shimmer"})
+            def ask():
+                status, _, raw = self.call("/api/ask", cookie=cookie, body={"light":"b", "text":"Change A"})
+                self.assertEqual(status, 200)
+                return {"light":"b", "ask_undo":json.loads(raw)["ask_undo"]}
+            def undo(body):
+                return self.call("/api/undo", cookie=cookie, body=body)[0]
+            first = ask()
+            self.assertEqual(undo(first), 200)
+            self.assertEqual(undo(first), 400)
+            self.assertEqual([server.st[k]["effect"] for k in ("a", "b")], ["shimmer", "shimmer"])
+            second = ask()
+            server.push("a", {"effect":"wave"})
+            self.assertEqual(undo(second), 400)
+            self.assertEqual(server.st["a"]["effect"], "wave")
+
     def test_ask_protected_and_lan_still_works(self):
         with patch.object(server, 'ask_keys', return_value=[]), patch.object(server, 'ask_claude', side_effect=ValueError('Ask reached')) as ask:
             payload = {'text': 'A wave', 'light': 'all'}
