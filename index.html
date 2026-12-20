@@ -102,8 +102,8 @@
   input[type=range]:focus-visible { outline:none; }
   input[type=range]:focus-visible::-webkit-slider-thumb { box-shadow:0 0 0 2px var(--card), 0 0 0 4px var(--ink); }
   @media (pointer:coarse) { input[type=range] { --t:26px; } }
-  .ctl label.small { display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:0 8px; line-height:1.25; }
-  .ctl label.small b { color:var(--ink); font-weight:500; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .ctl .small { display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:0 8px; line-height:1.25; }
+  .ctl .small b { color:var(--ink); font-weight:500; font-variant-numeric:tabular-nums; white-space:nowrap; }
   /* buttons: .btn secondary, .dark primary, .quiet text-only, .danger red text; 44px tall, 36px inside settings rows */
   .btn { position:relative; display:inline-flex; align-items:center; justify-content:center; gap:8px; border:1px solid var(--line); background:var(--card); border-radius:var(--r); padding:.35em 16px; min-height:44px; max-width:100%;
     font:inherit; font-size:0.9375rem; font-weight:500; line-height:1.3; text-align:center; text-decoration:none; color:var(--ink); cursor:pointer; }
@@ -257,7 +257,7 @@
   .live-range { height:calc(44px + 1.25rem); margin-top:8px; overflow:clip; overflow-clip-margin:4px;
     transition:height 200ms var(--ease-out), margin-top 200ms var(--ease-out), opacity 150ms var(--ease-out); }
   .live-range:has(> #bright), #fxCard .live-range:first-child { margin-top:0; }
-  .live-range label.small { flex-wrap:nowrap; }
+  .live-range .small { flex-wrap:nowrap; }
   .live-range:has(> input:disabled) { height:0; margin-top:0; opacity:0; visibility:hidden;
     transition:height 200ms var(--ease-out), margin-top 200ms var(--ease-out), opacity 100ms var(--ease-out), visibility 0s 200ms; }
   .paintbar { display:flex; flex-wrap:wrap; gap:8px; align-items:center; padding-top:16px; }
@@ -312,9 +312,9 @@
   /* settings rows: label left, one control right, hairlines between */
   .setrow { display:flex; align-items:center; justify-content:space-between; gap:16px; min-height:56px; padding:8px 0; font-size:1rem; }
   label.setrow, .setrow > label, .sheetrow > label[for] { cursor:pointer; }
-  .setrow > label { flex:1; min-width:0; text-wrap:pretty; }
+  .setrow > label, .setrow > .tipSetting { flex:1; min-width:0; text-wrap:pretty; }
   .setrow > span:first-child { min-width:0; text-wrap:pretty; }
-  [data-page=settings] .setrow > span:first-child { flex:1 1 33%; }
+  [data-page=settings] .setrow > span:first-child:not(.tipSetting) { flex:1 1 33%; }
   :is(.setrow, .sheetrow) small { display:block; margin-top:2px; font-size:0.8125rem; color:var(--mute); }
   .setrow:not(:has(> .switch)) { flex-wrap:wrap; }
   .setrow .btn { min-height:36px; padding:.28em 16px; border-radius:var(--r-sm); font-size:0.875rem; }
@@ -455,10 +455,10 @@
   @media (hover:none) { .more { opacity:1; pointer-events:auto; } }
   #themeMenu { position:fixed; inset:auto; margin:0; padding:4px; min-width:168px; background:var(--card); border:1px solid var(--line); border-radius:var(--r); box-shadow:var(--shadow-pop); color:var(--ink); }
   /* menus and popups: grow from their button on open, fade out faster on close */
-  :is(#themeMenu, #colorPicker, #allNote):popover-open { animation:pop 150ms var(--ease-out); }
+  :is(#themeMenu, #colorPicker):popover-open { animation:pop 150ms var(--ease-out); }
   :is(#themeMenu, #colorPicker) { transition:opacity 100ms var(--ease-out), scale 100ms var(--ease-out), display 100ms allow-discrete, overlay 100ms allow-discrete; }
   :is(#themeMenu, #colorPicker):not(:popover-open) { opacity:0; scale:.95; }
-  :is(#colorPicker, #allNote) { transform-origin:top left; }
+  #colorPicker { transform-origin:top left; }
   #themeMenu button { display:flex; align-items:center; width:100%; min-height:40px; padding:0 12px; border:0; border-radius:var(--r-sm); background:none; font:inherit; font-size:0.9375rem; color:var(--ink); text-align:left; cursor:pointer; }
   #themeMenu button.danger { color:var(--bad); }
   #themeMenu button:focus-visible { outline-offset:-2px; }
@@ -488,6 +488,9 @@
   .color-remove .i { width:12px; height:12px; }
   #colorPicker { position:fixed; inset:auto; margin:0; width:248px; max-width:calc(100vw - 24px); max-height:calc(100dvh - 24px); overflow:auto; padding:16px; background:var(--card); border:1px solid var(--line); border-radius:var(--r-card); color:var(--ink); box-shadow:var(--shadow-pop); }
   #allNote { position:fixed; inset:auto; margin:0; width:248px; max-width:calc(100vw - 24px); max-height:calc(100dvh - 24px); overflow:auto; overflow-wrap:anywhere; padding:10px 12px; background:var(--card); border:1px solid var(--line); border-radius:var(--r-sm); color:var(--ink); box-shadow:var(--shadow-pop); }
+  #allNote:popover-open { animation:fade 150ms var(--ease-out); }
+  .linkbtn.info { z-index:2; /* above the switch row’s haptic label */ min-height:24px; width:24px; padding:0; margin:-12px 0; vertical-align:middle; color:var(--mute); }
+  .linkbtn.info .i { width:14px; height:14px; margin:0; }
   #allNote.measuring { display:block; visibility:hidden; }
   #colorPicker .head { margin:-6px 0 8px; }
   #colorPicker .head p { margin:0; font-size:0.9375rem; font-weight:600; }
@@ -497,7 +500,7 @@
   #colorHex { margin-top:16px; font-variant-numeric:tabular-nums; text-transform:uppercase; }
   .slot { width:44px; height:44px; border-radius:var(--r); border:0; padding:0; cursor:pointer; box-shadow:inset 0 0 0 1px var(--ring-strong); }
   .slot.add { display:grid; place-items:center; background:var(--soft); color:var(--ink); box-shadow:inset 0 0 0 1px var(--line); }
-  label.small { font-size:0.8125rem; color:var(--mute); display:block; }
+  label.small, .tipRow { font-size:0.8125rem; color:var(--mute); display:block; }
   .hint { font-size:0.8125rem; color:var(--mute); margin-top:8px; text-wrap:pretty; }
   .hint a { color:var(--ink); font-weight:500; text-underline-offset:2px; }
   #mythemes:empty + .hint { margin-top:0; }
@@ -963,12 +966,12 @@
     <div class="head">
       <h2>Live</h2>
       <span class="acts">
-        <button class="linkbtn" id="allInfo" popovertarget="allNote" aria-describedby="allNote" aria-expanded="false" hidden><span id="allCount"></span><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4m0-4h.01"/></svg></button>
+        <button class="linkbtn" id="allInfo" popovertarget="allNote" aria-describedby="allDesc" aria-expanded="false" hidden><span id="allCount"></span><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4m0-4h.01"/></svg></button>
         <button class="linkbtn" id="undo" onclick="undo()" title="Go back to the last look" disabled><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>Undo</button><button class="power" id="power" aria-label="Power"></button>
       </span>
     </div>
     <div class="alert" id="alert" role="alert" hidden><span id="alertText"></span><button class="btn" id="alertFix" onclick="reconnect(this)">Reconnect</button></div>
-    <div class="hint" id="allNote" popover role="tooltip"></div>
+    <span hidden id="allDesc"></span><div class="hint" id="allNote" popover role="tooltip"></div>
     <p class="hint" id="mixedLook" hidden></p>
     <p class="hint" id="basicNote" hidden><span id="basicText"></span> <a id="modelReport" target="_blank" rel="noopener noreferrer">Report your model</a></p>
     <div class="controls">
@@ -1022,7 +1025,7 @@
     <div class="head"><h2>Effects</h2></div>
     <div class="controls motion-controls" id="motionControls" data-advanced>
       <div class="ctl live-range"><label class="small" for="speed">Speed <b id="speedVal" aria-hidden="true"></b></label><input type="range" id="speed" min="0.1" max="4" step="0.05" value="1"></div>
-      <div class="ctl live-range"><label class="small" for="amount"><span id="amountLabel">Amount</span> <b id="amountVal" aria-hidden="true"></b></label><input type="range" id="amount" min="0.05" max="1" step="0.01" value="0.5"></div>
+      <div class="ctl live-range"><div class="small tipRow"><span><label for="amount" id="amountLabel">Amount</label><button type="button" class="linkbtn info" id="amountInfo" aria-label="About amount" aria-describedby="amountDesc" popovertarget="allNote"></button><span hidden id="amountDesc"></span></span> <b id="amountVal" aria-hidden="true"></b></div><input type="range" id="amount" min="0.05" max="1" step="0.01" value="0.5"></div>
     </div>
     <div class="grid" id="effects"></div>
   </div>
@@ -1109,9 +1112,9 @@
     <h2>App</h2>
     <div class="setrow" id="versionRow"><span>Version<small id="appVersion"></small></span><button class="btn" id="checkUpdate" onclick="checkUpdates()">Check for updates</button></div>
     <div class="setrow"><label for="phoneAnywhere"><span>Phone access from anywhere<small id="phoneAccessHint"></small><small id="phoneAccessError" hidden></small></span></label><input type="checkbox" class="switch" role="switch" id="phoneAnywhere" onchange="changePhoneAccess({enabled:this.checked})"></div>
-    <div class="setrow" id="phoneSettingsRow"><span>Phone link<small>Open or share the app link.</small></span><button class="btn" id="phoneSettings" onclick="showQR()">View link</button></div>
-    <div class="setrow"><label for="tryUntested"><span>Try untested models<small>Try per-bulb effects. They may look wrong.</small></span></label><input type="checkbox" class="switch" role="switch" id="tryUntested" onchange="setFlag('untested', this.checked)"></div>
-    <div class="setrow"><label for="extraDim"><span>Extra dim<small>Lets brightness go below 1%. White and Govee scenes stop at 1%.</small></span></label><input type="checkbox" class="switch" role="switch" id="extraDim" onchange="setFlag('extra_dim', this.checked)"></div>
+    <div class="setrow" id="phoneSettingsRow"><span>Phone link<button type="button" class="linkbtn info" id="phoneInfo" aria-label="About the phone link" aria-describedby="phoneDesc" popovertarget="allNote"></button><span hidden id="phoneDesc">Anyone who can open this link can control your lights.</span><small>Open or share the app link.</small></span><button class="btn" id="phoneSettings" onclick="showQR()">View link</button></div>
+    <div class="setrow"><span class="tipSetting"><label for="tryUntested">Try untested models</label><button type="button" class="linkbtn info" id="tryUntestedInfo" aria-label="About Try untested models" aria-describedby="tryUntestedDesc" popovertarget="allNote"></button><span hidden id="tryUntestedDesc">If colors land on the wrong bulbs, turn this off to use one color at a time.</span><label for="tryUntested"><small>Try per-bulb effects. They may look wrong.</small></label></span><input type="checkbox" class="switch" role="switch" id="tryUntested" onchange="setFlag('untested', this.checked)"></div>
+    <div class="setrow"><span class="tipSetting"><label for="extraDim">Extra dim</label><button type="button" class="linkbtn info" id="extraDimInfo" aria-label="About Extra dim" aria-describedby="extraDimDesc" popovertarget="allNote"></button><span hidden id="extraDimDesc">Turning this off brings any light below 1% back up to 1%.</span><label for="extraDim"><small>Lets brightness go below 1%. White and Govee scenes stop at 1%.</small></label></span><input type="checkbox" class="switch" role="switch" id="extraDim" onchange="setFlag('extra_dim', this.checked)"></div>
     <div class="setrow"><label for="pingOn"><span>Share anonymous usage<small>Sends the app version and a random ID daily.</small></span></label><input type="checkbox" class="switch" role="switch" id="pingOn" onchange="setFlag('ping', this.checked)"></div>
     <label class="setrow" for="themePick"><span>Appearance<small>Choose light, dark, or system.</small></span><select class="field" id="themePick" onchange="setTheme(this.value)"><option value="system">Match system</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
     <div class="setrow" id="hapticsRow" hidden><label for="hapticsOn">Haptics<small>Feel a tap when you use controls.</small></label><input type="checkbox" class="switch" role="switch" id="hapticsOn" checked></div>
@@ -1131,7 +1134,7 @@
     <div class="seg" id="actSeg"><button data-v="on">Turn on</button><button data-v="off">Turn off</button></div>
     <div class="seg" id="whenSeg"><button data-v="time">At a time</button><button data-v="sunset">At sunset</button></div>
     <div class="wheel" id="timeWheel" role="group" aria-label="Time"></div>
-    <div class="ctl" id="offsetRow"><label class="small" for="offset"><b id="offsetVal" aria-hidden="true"></b></label><input type="range" id="offset" min="-120" max="120" step="5" value="0"></div>
+    <div class="ctl" id="offsetRow"><div class="small tipRow"><label for="offset"><b id="offsetVal"></b></label><button type="button" class="linkbtn info" id="offsetInfo" aria-label="About sunset timing" aria-describedby="offsetDesc" popovertarget="allNote"></button><span hidden id="offsetDesc">Move left to start before sunset each day or right to start after it.</span></div><input type="range" id="offset" min="-120" max="120" step="5" value="0"></div>
     <p class="hint" id="noSun">Sunset needs your location. <button type="button" class="linkbtn" onclick="$('timerSheet').close(); showPage('settings')">Set it in Settings</button></p>
     <div class="sheetrow" id="lookRow"><label for="timerLook">Look</label><select class="field" id="timerLook"></select></div>
     <div class="sheetrow"><label for="timerFade"><span>Fade slowly<small id="fadeNote"></small></span></label><input type="checkbox" class="switch" role="switch" id="timerFade"></div>
@@ -1205,6 +1208,16 @@ const hex = h => [1,3,5].map(i => parseInt(h.slice(i,i+2),16));
 const toHex = c => '#' + c.map(x => Math.round(x).toString(16).padStart(2,'0')).join('');
 const NAMES = {wave:'Wave', smoothwave:'Smooth wave', shimmer:'Shimmer', twinkle:'Twinkle', comet:'Comet', fire:'Fire', aurora:'Aurora', solid:'Solid', pattern:'Pattern', chase:'Chase', march:'March', breathe:'Breathe', rainbow:'Rainbow'};
 const AMOUNT = {wave:'Delay between bulbs', smoothwave:'Delay between bulbs', shimmer:'Depth', twinkle:'How many sparkle', comet:'How close together', fire:'Flicker', aurora:'Band size', chase:'Block size'};
+const amountTips = {
+  wave: 'Move right to make each bulb wait longer before changing color.',
+  smoothwave: 'Move right to make each bulb wait longer before changing color.',
+  shimmer: 'Move right to make the difference between bright and dim more noticeable.',
+  twinkle: 'Move right to make more bulbs sparkle at once.',
+  comet: 'Move right to bring the comets closer together.',
+  fire: 'Move right for deeper dips in brightness as the bulbs flicker.',
+  aurora: 'Move right to make each band of color narrower.',
+  chase: 'Move right to put more bulbs in each block of color.',
+};
 const CHIPS = {control: ['Surprise me', 'Make it cozy', 'Make it festive'],
   themes: ['Save this as …', 'Make a cozy theme', 'Make a party theme'], schedule: ['On at sunset', 'Off at midnight', 'Off at 11 on weekdays']};
 const ASKS = {control: 'Make it slower and more gold…', themes: 'Save this as movie night…', schedule: 'On at sunset, off at 11…'};
@@ -2344,24 +2357,51 @@ function placeMotionControls() {
 }
 compactControls.addEventListener('change', () => { askOpen(false); placeMotionControls(); }); placeMotionControls();
 const allInfo = $('allInfo'), allNote = $('allNote');
-allNote.addEventListener('beforetoggle', e => {
-  const open = e.newState === 'open';
-  allInfo.setAttribute('aria-expanded', open);
-  if (!open) return;
+let tipButton;
+function showTip(button) {
+  if (tipButton === button) return;
+  allNote.hidePopover();
+  // A modal makes everything outside it inert, including a body-level tooltip.
+  (button.closest('dialog') || document.body).append(allNote);
+  tipButton = button;
+  button.setAttribute('aria-expanded', true);
+  allNote.textContent = $(button.getAttribute('aria-describedby')).textContent;
   allNote.classList.add('measuring');
-  const anchor = allInfo.getBoundingClientRect(), height = allNote.offsetHeight;
+  const anchor = button.getBoundingClientRect(), height = allNote.offsetHeight;
   allNote.style.left = Math.max(12, Math.min(anchor.left, innerWidth - allNote.offsetWidth - 12)) + 'px';
-  allNote.style.top = Math.max(12, anchor.bottom + height <= innerHeight - 12 ? anchor.bottom : anchor.top - height) + 'px';
+  const top = anchor.top - height >= 12 ? anchor.top - height : anchor.bottom;
+  allNote.style.top = Math.max(12, Math.min(top, innerHeight - height - 12)) + 'px';
   allNote.classList.remove('measuring');
+  allNote.showPopover({source:button});
+}
+allNote.addEventListener('beforetoggle', e => {
+  if (e.newState === 'closed') {
+    tipButton.setAttribute('aria-expanded', false);
+    tipButton = null;
+  }
 });
-allInfo.addEventListener('focus', () => { if (allInfo.matches(':focus-visible')) allNote.showPopover(); });
-allInfo.addEventListener('blur', () => allNote.hidePopover());
-allInfo.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse') allNote.showPopover(); });
-for (const el of [allInfo, allNote]) el.addEventListener('pointerleave', e => {
-  if (e.pointerType === 'mouse' && !allInfo.matches(':focus-visible') && !allInfo.contains(e.relatedTarget) && !allNote.contains(e.relatedTarget)) allNote.hidePopover();
-});
+function leaveTip(e) {
+  if (e.pointerType === 'mouse' && tipButton && !tipButton.matches(':focus-visible') &&
+      !tipButton.contains(e.relatedTarget) && !allNote.contains(e.relatedTarget)) allNote.hidePopover();
+}
+for (const button of document.querySelectorAll('[popovertarget="allNote"]')) {
+  button.setAttribute('aria-expanded', false);
+  if (button !== allInfo) button.append(allInfo.querySelector('svg').cloneNode(true));
+  button.addEventListener('focus', () => { if (button.matches(':focus-visible')) showTip(button); });
+  button.addEventListener('blur', () => { if (tipButton === button) allNote.hidePopover(); });
+  button.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse') showTip(button); });
+  button.addEventListener('pointerleave', leaveTip);
+  let tappedOpen;
+  button.addEventListener('pointerdown', e => { tappedOpen = e.pointerType !== 'mouse' && tipButton === button; });
+  button.addEventListener('click', e => {
+    e.preventDefault();
+    if (tappedOpen && e.detail) allNote.hidePopover();
+    else showTip(button);
+  });
+}
+allNote.addEventListener('pointerleave', leaveTip);
 window.addEventListener('resize', () => allNote.hidePopover());
-window.addEventListener('scroll', () => allNote.hidePopover(), {passive:true});
+document.addEventListener('scroll', e => { if (tipButton && e.target !== allNote) allNote.hidePopover(); }, true);
 let shownColors = '', wasWhite = false;
 function syncControls() {
   const s = cur(); if (!s) return;
@@ -2397,8 +2437,12 @@ function syncControls() {
   if (all) {
     const count = `${here.length} lights`, note = `Changes go to ${and(here.map(l => l.name))}. Showing ${nameOf(lead())}’s settings.`;
     if ($('allCount').textContent !== count) $('allCount').textContent = count;
-    if (allNote.textContent !== note) allNote.textContent = note;
-  } else if (allNote.matches(':popover-open')) allNote.hidePopover();
+    allInfo.setAttribute('aria-label', count + ', about controlling all lights');
+    if ($('allDesc').textContent !== note) {
+      $('allDesc').textContent = note;
+      if (tipButton === allInfo) allNote.textContent = note;
+    }
+  } else if (tipButton === allInfo) allNote.hidePopover();
   document.querySelectorAll('#groups .tile, #mythemes .wrap').forEach(b => {
     const p = JSON.parse((b.dataset.look ? b : b.querySelector('.tile')).dataset.look);
     b.hidden = !full && p.effect !== 'white' && (p.effect !== 'solid' || p.colors?.length !== 1);
@@ -2426,7 +2470,10 @@ function syncControls() {
   markLooks(mixed);
   markOnlightScene();
   const amount = here.every(l => l.effect === s.effect) && AMOUNT[s.effect];
+  if (tipButton === $('amountInfo') && $('amountLabel').textContent !== amount) allNote.hidePopover();
   $('amountLabel').textContent = amount || 'Amount';
+  $('amountInfo').setAttribute('aria-label', 'About ' + (amount || 'Amount'));
+  $('amountDesc').textContent = amountTips[s.effect] || '';
   $('speed').disabled = NO_SPEED.includes(s.effect); $('amount').disabled = !amount;
   const white = s.effect === 'white'; $('whiteBtn').classList.toggle('dark', white); $('whiteBtn').setAttribute('aria-pressed', white); $('whiteBtn').firstElementChild.textContent = white ? 'Turn white off' : 'Use white'; $('whiteState').textContent = white ? `On at ${s.kelvin}K` : 'The light’s own white LEDs'; $('colors').classList.toggle('idle', white); if (white && !wasWhite) fold($('whiteBox'), true); wasWhite = white;  // opens once when white starts, so it can still be closed
   [['bright', toSlider(s.brightness)], ['speed', s.speed], ['amount', s.amount], ['kelvin', s.kelvin || 2700]].forEach(([id, v]) => { const r = $(id); if (r.value !== String(v)) { r.value = v; } slid(r); });
@@ -2647,6 +2694,7 @@ function readyToStage(p) {
   return !pageReads.has(p === 'settings' ? 'schedule' : p);
 }
 function showPage(p, swiped = false) {
+  if (tipButton) allNote.hidePopover();
   page = document.body.dataset.view = p; $('strip').inert = p !== 'control';
   if (state) updatePicker();
   if (p !== 'control' && sel.size) { sel.clear(); draw(); }
