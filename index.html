@@ -240,7 +240,7 @@
   #delTimer { margin-left:-12px; padding:0 12px; }
   .summary small { display:block; font-size:0.875rem; font-weight:400; color:var(--mute); margin-top:4px; }
   :is(body.basic, .swipe-basic) [data-advanced] { display:none !important; }
-  body.cone #paintFold, body.cone .ctl:has(#amount) { display:none !important; }
+  body.cone #paintFold { display:none !important; }
   [hidden] { display:none !important; }
   .sub { font-weight:400; color:var(--mute); }
   .controls .ctl { min-width:0; }
@@ -2279,7 +2279,17 @@ window.addEventListener('resize', () => $('colorPicker').hidePopover());
 // The row handles pointer drags while letting a vertical swipe scroll. The input stays native for keyboard and VoiceOver.
 // extra dim: slider -10..0 = 0..1% (darker colors), 1..100 = the light's own brightness
 const toSlider = b => b < 1 ? Math.round(b * 10) - 10 : b, fromSlider = v => v < 0 ? (v + 10) / 10 : Math.max(1, v);
-const SHOW = {kelvin: v => v + 'K ' + (v < 3300 ? 'warm' : v < 4800 ? 'neutral' : 'cool'), bright: v => { const b = fromSlider(+v); return b < 1 ? `${b}% extra dim` : b + '%'; }, speed: v => +(+v).toFixed(2) + '×', optSpeed: v => +(+v).toFixed(2) + '×', amount: v => Math.round(v * 100) + '%',
+function amountText(v) {
+  if (cur()?.effect !== 'chase') return Math.round(v * 100) + '%';
+  const bulbs = Math.floor(1 + v * 6);  // render() groups Chase colors in whole bulbs
+  return bulbs === 1 ? '1 bulb' : bulbs + ' bulbs';
+}
+function hasMotion(s) {
+  if (NO_SPEED.includes(s.effect)) return false;
+  if (s.capabilities?.cone || !['wave','smoothwave','chase','march','aurora','twinkle','comet'].includes(s.effect)) return true;
+  return s.colors.some(c => !same(c, s.colors[0]));
+}
+const SHOW = {kelvin: v => v + 'K ' + (v < 3300 ? 'warm' : v < 4800 ? 'neutral' : 'cool'), bright: v => { const b = fromSlider(+v); return b < 1 ? `${b}% extra dim` : b + '%'; }, speed: v => +(+v).toFixed(2) + '×', optSpeed: v => +(+v).toFixed(2) + '×', amount: amountText,
   offset: v => offsetWords(+v) + (sunsetToday ? ', at ' + fmt(timeOf(sunsetSpec(+v))) + ' today' : '')};
 function slid(r) {
   const t = SHOW[r.id](r.value);
@@ -2469,12 +2479,13 @@ function syncControls() {
   else alertUI(s.paused && !['scene', 'white'].includes(s.effect) ? 'Changed in another app.' : '', 'Resume');
   markLooks(mixed);
   markOnlightScene();
-  const amount = here.every(l => l.effect === s.effect) && AMOUNT[s.effect];
+  const moving = here.some(hasMotion);
+  const amount = moving && !tree && here.every(l => l.effect === s.effect) && AMOUNT[s.effect];
   if (tipButton === $('amountInfo') && $('amountLabel').textContent !== amount) allNote.hidePopover();
   $('amountLabel').textContent = amount || 'Amount';
   $('amountInfo').setAttribute('aria-label', 'About ' + (amount || 'Amount'));
   $('amountDesc').textContent = amountTips[s.effect] || '';
-  $('speed').disabled = NO_SPEED.includes(s.effect); $('amount').disabled = !amount;
+  $('speed').disabled = !moving; $('amount').disabled = !amount;
   const white = s.effect === 'white'; $('whiteBtn').classList.toggle('dark', white); $('whiteBtn').setAttribute('aria-pressed', white); $('whiteBtn').firstElementChild.textContent = white ? 'Turn white off' : 'Use white'; $('whiteState').textContent = white ? `On at ${s.kelvin}K` : 'The light’s own white LEDs'; $('colors').classList.toggle('idle', white); if (white && !wasWhite) fold($('whiteBox'), true); wasWhite = white;  // opens once when white starts, so it can still be closed
   [['bright', toSlider(s.brightness)], ['speed', s.speed], ['amount', s.amount], ['kelvin', s.kelvin || 2700]].forEach(([id, v]) => { const r = $(id); if (r.value !== String(v)) { r.value = v; } slid(r); });
   if (full && !controlWrites.length) adaptEffects();

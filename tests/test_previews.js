@@ -48,3 +48,16 @@ assert.equal(check('const apply = effectSettings("march"); samePlayback({...outd
 assert.equal(check('apply.speed'), .65);
 assert.equal(check('apply.amount'), .5);
 assert.equal(check('AMOUNT[apply.effect]'), undefined);
+
+// Live controls describe what changes on the selected lights.
+vm.runInContext(grab(/function hasMotion\(s\) \{[\s\S]*?\n\}/) + '\n' +
+  grab(/function amountText\(v\) \{[\s\S]*?\n\}/), picker);
+assert.equal(check('amountText(.5)'), '4 bulbs');
+assert.equal(check('amountText(.15)'), '1 bulb');
+assert.equal(check('hasMotion(outdoor)'), true);
+for (const effect of ['wave','smoothwave','chase','march','aurora','comet','twinkle']) {
+  assert.equal(check(`hasMotion({effect:"${effect}",colors:[[1,2,3],[1,2,3]]})`), false);
+}
+for (const effect of ['fire','shimmer','breathe','rainbow']) {
+  assert.equal(check(`hasMotion({effect:"${effect}",colors:[[1,2,3]]})`), true);
+}
