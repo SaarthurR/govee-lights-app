@@ -206,6 +206,20 @@ class FixChecks(unittest.TestCase):
                 second.join(2)
         self.assertEqual(seen, [("b",1), ("a",1), ("a",0)])
 
+    def test_receiver_does_not_hold_mutex_during_network_io(self):
+        sent = []
+        def check(*args):
+            self.assertTrue(app.scan_lock.acquire(False))
+            app.scan_lock.release()
+            sent.append(args)
+        sock = MagicMock()
+        sock.__enter__.return_value = sock
+        sock.sendto.side_effect = check
+        sock.recvfrom.return_value = (b'{"msg":{"cmd":"devStatus","data":{"onOff":1}}}', ("127.0.0.1",4003))
+        with patch.multiple(app, DRY=False, lan_asked=True), patch.object(app.socket, "socket", return_value=sock):
+            list(app.statuses(["127.0.0.1"], timeout=.1))
+        self.assertTrue(sent)
+
     def test_all_post_routes_reject_non_objects(self):
         import inspect, re
         routes = re.findall(r'self.path == "(/api/[^"]+)"', inspect.getsource(app.H.do_POST))

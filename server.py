@@ -4,7 +4,7 @@
 import base64, datetime as dt, errno, ipaddress, json, math, os, random, shutil, signal, socket, subprocess, sys, tempfile, threading, time
 import gzip
 from collections import deque
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from functools import lru_cache
 from hashlib import sha256
 from hmac import compare_digest, digest
@@ -143,7 +143,8 @@ MAX_BODY, MAX_THEMES, MAX_NAME = 65536, 60, 30
 sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 sock.setblocking(False)
 lock = threading.RLock()
-scan_lock = threading.Lock()  # one LAN scan at a time: two sockets on port 4002 would split the replies
+scan_lock = threading.Condition(threading.Lock())
+receiving = False
 lights = {}  # saved lights, in picker order: Govee device id -> {"name", "sku", "ip"}
 # Public app icons. The apple one is opaque: older iOS paints transparent corners black. iOS also asks the root apple-touch-icon names when a page's link is missed.
 ICONS = {"/docs/icon.svg": "docs/icon.svg", "/docs/icon-192.png": "docs/icon-192.png", "/docs/icon-512.png": "docs/icon-512.png",
@@ -1798,49 +1799,60 @@ def parse_scan(raw, sender=None):
     return dev, addr, sku
 
 
+@contextmanager
+def reply_socket(timeout=None):
+    """Only one listener can consume replies on UDP 4002. Release the mutex before socket I/O."""
+    global receiving
+    with scan_lock:
+        ready = scan_lock.wait_for(lambda: not receiving, timeout)
+        if ready:
+            receiving = True
+    if not ready:
+        yield None
+        return
+    try:
+        with closing(socket.socket(socket.AF_INET, socket.SOCK_DGRAM)) as r:
+            r.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            if timeout is None and hasattr(socket, "SO_REUSEPORT"):
+                r.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEPORT, 1)
+            r.bind(("", 4002))
+            r.settimeout(0.5)
+            yield r
+    finally:
+        with scan_lock:
+            receiving = False
+            scan_lock.notify_all()
+
+
 def discover():
     """Ask every Govee light with LAN Control on to answer; keep saved lights' IPs current (DHCP can change them)."""
     global found
-    with scan_lock:
-        if DRY:
-            replies = [(json.dumps({"msg": {"cmd": "scan", "data": {"device": f"AA:BB:CC:DD:EE:FF:{0x1A + i:02X}:{0x2B + i:02X}",
-                                                                    "ip": f"192.168.0.{20 + i}", "sku": FAKE_SKUS[i % len(FAKE_SKUS)]}}}), None) for i in range(FAKE)]
-        else:
-            lan_gate()
-            replies = []
-            r = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-            r.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-            if hasattr(socket, "SO_REUSEPORT"):  # not on Windows
-                r.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEPORT, 1)
-            try:
-                r.bind(("", 4002))
-            except OSError:
-                r.close()
-                raise
-            r.settimeout(0.5)
-            m = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    if DRY:
+        replies = [(json.dumps({"msg": {"cmd": "scan", "data": {"device": f"AA:BB:CC:DD:EE:FF:{0x1A + i:02X}:{0x2B + i:02X}",
+                                                                "ip": f"192.168.0.{20 + i}", "sku": FAKE_SKUS[i % len(FAKE_SKUS)]}}}), None) for i in range(FAKE)]
+    else:
+        lan_gate()
+        replies = []
+        with reply_socket() as r, closing(socket.socket(socket.AF_INET, socket.SOCK_DGRAM)) as m:
             msg = json.dumps({"msg": {"cmd": "scan", "data": {"account_topic": "reserve"}}}).encode()
             end = time.time() + 3
             failed = None
-            try:
-                while time.time() < end:
-                    try:
-                        m.sendto(msg, ("239.255.255.250", 4001))
-                        replies.append(r.recvfrom(4096))
-                    except socket.timeout:
-                        pass
-                    except OSError as e:
-                        failed = e
-            finally:
-                r.close(); m.close()
+            while time.time() < end:
+                try:
+                    m.sendto(msg, ("239.255.255.250", 4001))
+                    replies.append(r.recvfrom(4096))
+                except socket.timeout:
+                    pass
+                except OSError as e:
+                    failed = e
             if not replies and getattr(failed, "errno", None) == errno.EHOSTUNREACH:
                 raise failed  # blocked, not empty: say so instead of "no lights found"
-        seen = {}
-        for raw, sender in replies:
-            got = parse_scan(raw, sender and sender[0])
-            if got:
-                seen[got[0]] = {"ip": got[1], "sku": got[2]}
-        found = seen
+    seen = {}
+    for raw, sender in replies:
+        got = parse_scan(raw, sender and sender[0])
+        if got:
+            seen[got[0]] = {"ip": got[1], "sku": got[2]}
+    found = seen
     with lock:
         moved = [k for k in lights if k in seen and lights[k]["ip"] != seen[k]["ip"]]
         for k in moved:
@@ -2180,28 +2192,23 @@ def statuses(addrs, timeout=2, colors=None):
         return
     lan_gate()
     left = set(addrs)
-    if not scan_lock.acquire(timeout=timeout):
-        return
-    try:
-        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as r:
-            r.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-            r.bind(("", 4002)); r.settimeout(0.5)
-            for addr in left:
-                r.sendto(b'{"msg":{"cmd":"devStatus","data":{}}}', (addr, 4003))
-            end = time.monotonic() + timeout
-            while left and time.monotonic() < end:
-                try:
-                    raw, addr = r.recvfrom(4096)
-                    power = parse_status(raw)
-                    if addr[0] in left and power is not None:
-                        left.discard(addr[0])
-                        if colors is not None:
-                            colors[addr[0]] = json.loads(raw)["msg"]["data"].get("color")
-                        yield addr[0], power
-                except socket.timeout:
-                    pass
-    finally:
-        scan_lock.release()
+    with reply_socket(timeout) as r:
+        if r is None:
+            return
+        for addr in left:
+            r.sendto(b'{"msg":{"cmd":"devStatus","data":{}}}', (addr, 4003))
+        end = time.monotonic() + timeout
+        while left and time.monotonic() < end:
+            try:
+                raw, addr = r.recvfrom(4096)
+                power = parse_status(raw)
+                if addr[0] in left and power is not None:
+                    left.discard(addr[0])
+                    if colors is not None:
+                        colors[addr[0]] = json.loads(raw)["msg"]["data"].get("color")
+                    yield addr[0], power
+            except socket.timeout:
+                pass
 
 
 def status_loop():
