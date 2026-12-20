@@ -12,7 +12,7 @@ const view = () => run('state.lights.a');
 const json = value => ({ok:true, json:async () => value});
 const context = vm.createContext({
   light:'a', state:{lights:{a:light(true), b:light(true)}}, ids:()=>['a', 'b'], where:()=>context.light,
-  lead:()=>context.light, performance, AbortSignal,
+  lead:()=>context.light, performance, AbortSignal, AbortController,
   fetch: (path, init) => init?.method === 'POST'
     ? new Promise(resolve => writes.push({path, body:JSON.parse(init.body), resolve})) : waiting(reads),
   toast: (...args) => toasts.push(args),
@@ -31,9 +31,11 @@ run('confirmedLights = state.lights');
 
 (async () => {
   const old = run('refresh(true)');
+  const oldSignal = run('stateRequest.signal');
   const power = run('set({on:false})');
   assert.equal(view().on, false);
   const during = run('refresh(true)');
+  assert.ok(oldSignal.aborted, 'a newer read cancels the previous request');
   reads.shift()(json({lights:{a:light(true), b:light(true)}}));
   await old;
   assert.equal(view().on, false, 'a state request started before the tap cannot undo it');

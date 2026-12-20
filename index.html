@@ -1305,9 +1305,11 @@ function toast(msg, bad, act) {  // act = [label, fn]: one button in the toast, 
 }
 const where = () => light === 'all' ? 'all lights' : nameOf(light);
 const OFFLINE = 'Can’t reach the app. Check it’s still running on your computer.';
-function apiFetch(path, options, ms = 15000) {
+function apiFetch(path, options, ms = 15000, controller) {
   // The signal stays active through response.json(), even if only the headers arrived.
-  return fetch(path, {...options, signal:AbortSignal.timeout(ms)});
+  const deadline = AbortSignal.timeout(ms);
+  if (controller) deadline.addEventListener('abort', () => controller.abort(), {once:true});
+  return fetch(path, {...options, signal:controller?.signal || deadline});
 }
 async function post(path, body, okMsg, reconcile = true) {
   try {
@@ -1327,7 +1329,7 @@ const set = (settings, msg, options) => queueControl('/api/set', {settings, ...(
 const undo = () => queueControl('/api/undo', {}, 'Went back one step');
 const stopLook = () => queueControl('/api/undo', {stop:true}, 'Stopped the look');
 const lookFields = ['effect', 'colors', 'speed', 'amount', 'scene', 'kelvin', 'animation', 'bulbs'];
-let confirmedLights = {}, confirmedFlags = {}, controlEpoch = 0, stateRead = 0, stateApplied = 0, writingControl = false;
+let confirmedLights = {}, confirmedFlags = {}, controlEpoch = 0, writingControl = false;
 const controlWrites = [];
 const flagPaths = {untested:'/api/untested', extra_dim:'/api/extra-dim', ping:'/api/ping'};
 const setFlag = (key, enabled) => queueControl(flagPaths[key], {enabled}, null, {flag:key});
@@ -2389,10 +2391,11 @@ let lookKey = '', lookLight = '', lookOn, onStrip = [], swept = null, stripRaf =
 const lookOf = s => s ? JSON.stringify(['on', 'effect', 'colors', 'scene', 'animation', 'kelvin', 'bulbs'].map(k => s[k])) : '';
 const sweepFront = (ms, n) => Math.floor(ms / SWEEP_MS * n);  // bulbs before this index show the new look
 
-let clockOffset, clockTarget, clockAt, clockTime, shortestRtt = Infinity;
+let clockOffset, clockTarget, clockAt, clockTime, shortestRtt = Infinity, resyncClock = false;
 function syncPreviewClock(serverAt, sent, received) {
   const rtt = Math.max(1, received - sent);
   const offset = serverAt - (sent + received) / 2;
+  if (resyncClock || (clockOffset !== undefined && Math.abs(offset - clockOffset) > 1000 + rtt)) resetPreviewClock();
   shortestRtt = Math.min(shortestRtt, rtt);
   if (clockOffset === undefined) clockOffset = clockTarget = offset;
   else clockTarget += (offset - clockTarget) * .2 * (shortestRtt / rtt) ** 2;  // a stalled poll is a poor midpoint sample
@@ -2410,34 +2413,25 @@ function acceptPreview({preview, lights}, sent, sync = true) {
   const rgb = Uint8Array.from(atob(preview.rgb), c => c.charCodeAt(0));
   const frames = [];
   for (let i = 0; i < rgb.length; i += stride) frames.push(rgb.subarray(i, i + stride));
-  s.preview = {tick: preview.tick, fps: preview.fps, blend: preview.blend, frames};
+  s.preview = {tick: preview.tick, fps: preview.fps, frames};
 }
-const mixPreview = (a, b, fraction) => a.map((v, i) => Math.round(v + (b[i] - v) * fraction));
-let playback;
-function samplePreview(clip, key, now) {
-  if (!clip) { playback = null; return; }
-  const {tick, fps, frames, blend} = clip, last = frames.length - 1;
-  const at = Math.max(0, Math.min(last, previewTime(now) * fps / 1000 - tick));
-  const index = Math.floor(at), fraction = at - index;
-  let frame = blend && fraction ? mixPreview(frames[index], frames[index + 1], fraction) : frames[index];
-  if (playback?.key !== key) playback = {key};
-  if (playback.clip !== clip && playback.ended && at < last) {
-    playback.recovery = {from: playback.frame, start: now, nextTick: tick + index + 1};
-  }
-  if (playback.recovery) {
-    const progress = (now - playback.recovery.start) / 150;
-    if (blend && progress < 1) frame = mixPreview(playback.recovery.from, frame, progress);
-    else if (!blend && tick + index < playback.recovery.nextTick) frame = playback.recovery.from;
-    else playback.recovery = null;
-  }
-  Object.assign(playback, {clip, frame, ended: at === last});
-  return frame;
+function resetPreviewClock() {
+  resyncClock = false;
+  clockOffset = clockTarget = clockAt = clockTime = undefined;
+  shortestRtt = Infinity;
+}
+function samplePreview(clip, now) {
+  if (!clip || clockOffset === undefined) return;
+  const {tick, fps, frames} = clip;
+  const index = Math.max(0, Math.floor(previewTime(now) * fps / 1000) - tick);
+  // During an outage replay this look until a fresh forecast restores live phase.
+  return frames[index % frames.length];
 }
 function scheduleStrip() {
   if (!stripVisible || document.hidden) {
     if (stripRaf) cancelAnimationFrame(stripRaf);
     stripRaf = 0;
-  } else if (!stripRaf && (swept || cur()?.preview && !playback?.ended)) {
+  } else if (!stripRaf && (swept || cur()?.preview)) {
     stripRaf = requestAnimationFrame(() => { stripRaf = 0; paintStrip(); });
   }
 }
@@ -2455,14 +2449,14 @@ function paintStrip() {
   if (k !== lookKey) {  // a light switch or the first draw shows at once; dragging in the color picker would restart the sweep every poll
     const powerChanged = s?.on !== lookOn;
     const canSweep = powerChanged || !controlWrites.length && !colorDragging && !$('colorPicker').matches(':popover-open');
-    swept = lookKey && light === lookLight && canSweep && !stillMotion.matches && onStrip.length === bulbs.length ? {t0: now, old: onStrip.slice()} : null;
+    swept = !s?.preview && lookKey && light === lookLight && canSweep && !stillMotion.matches && onStrip.length === bulbs.length ? {t0: now, old: onStrip.slice()} : null;
     lookKey = k; lookLight = light; lookOn = s?.on;
   }
   const front = swept ? sweepFront(now - swept.t0, bulbs.length) : Infinity;
   if (front >= bulbs.length) swept = null;
   $('strip').classList.toggle('sweeping', !!swept);
   $('strip').classList.toggle('playing', !!s?.preview || controlWrites.some(w => w.keys.includes(lead()) && (w.patch || w.path === '/api/undo')));
-  const buffered = samplePreview(s?.on ? s.preview : null, s && `${lead()}|${s.speed}|${s.amount}|${bulbs.length}|${k}`, now);
+  const buffered = samplePreview(s?.on && s.preview, now);
   const f = s?.on && !buffered ? s.frame || previewFrame(s) : null;
   const level = s?.brightness ?? 100;
   bulbs.forEach((b, i) => {
@@ -3652,15 +3646,18 @@ function modelDone(how) {
   if (how === 'told') post('/api/model_ask', {sku: l.sku, action: 'told'});
   if (how === 'try' && l.untested && !state.untested) post('/api/untested', {enabled: true});
 }
-let disconnected = false, serverVersion = '', downSince = 0, newSince = 0, restarting = false, reopeningPhone = false;
+
+let disconnected = false, stateRequest, serverVersion = '', downSince = 0, newSince = 0, restarting = false, reopeningPhone = false;
 async function refresh(quick) {  // quick = only the bulbs; the rest of the page syncs every 4th poll
   if (reopeningPhone) return;
   const sent = performance.now();
-  const read = ++stateRead, epoch = controlEpoch, target = light;
+  const epoch = controlEpoch, target = light;
+  stateRequest?.abort();
+  const controller = stateRequest = new AbortController();
   const started = Date.now();
   try {
-    const response = await apiFetch('/api/state?light=' + encodeURIComponent(target || 'all'), {}, 4000);
-    if (reopeningPhone) return;
+    const response = await apiFetch('/api/state?light=' + encodeURIComponent(target || 'all'), {}, 4000, controller);
+    if (reopeningPhone || controller !== stateRequest) return;
     if (response.status === 403 && response.headers?.get('X-Lights-Response') === '1') {
       reopeningPhone = true; location.replace('/'); return;
     }
@@ -3670,8 +3667,7 @@ async function refresh(quick) {  // quick = only the bulbs; the rest of the page
       reopeningPhone = true; location.reload(); return;
     }
     const incoming = await response.json();
-    if (epoch !== controlEpoch || read < stateApplied || target !== light) return;
-    stateApplied = read;
+    if (controller !== stateRequest || epoch !== controlEpoch || target !== light) return;
     if (incoming.preview) acceptPreview(incoming, sent);
     // Polls only include the selected light's bulbs. Keep a frame for the other tabs.
     for (const [k, s] of Object.entries(incoming.lights)) {
@@ -3682,7 +3678,7 @@ async function refresh(quick) {  // quick = only the bulbs; the rest of the page
     confirmedFlags = Object.fromEntries(Object.keys(flagPaths).map(k => [k, incoming[k]]));
     state = incoming; overlayControls(); draw(); bootStep('state');
   }
-  catch (e) { if (read < stateApplied || reopeningPhone) return;
+  catch (e) { if (controller !== stateRequest || reopeningPhone || target !== light) return;
     newSince = 0; downSince ||= started;
     // a restart is back in a few seconds (an update restarts twice on a Mac): keep quiet until it is clearly gone
     if (updStep === 'installing' && $('updTitle').textContent !== 'Almost done…') { $('updTitle').animate?.([{opacity: 0}, {opacity: 1}], 200); $('updTitle').textContent = 'Almost done…'; }
@@ -3694,6 +3690,7 @@ async function refresh(quick) {  // quick = only the bulbs; the rest of the page
     $('linkDown').hidden = false;
     return;
   }
+  finally { if (controller === stateRequest) stateRequest = null; }
   downSince = 0;
   if (disconnected) { $('linkDown').hidden = true; disconnected = false; }
   if (quick) return;
@@ -3725,7 +3722,7 @@ let polls = 0, listsAt = -Infinity, chatAt = 0, readingSchedule = false, reading
 async function poll() {
   const sent = performance.now();
   try {  // one bad draw must not stop the page from updating
-    await refresh(!state?.phone_access?.remote && polls++ % 4 > 0);  // WAN polls take longer, so each also updates the controls
+    if (!stateRequest) await refresh(!state?.phone_access?.remote && polls++ % 4 > 0);  // WAN polls take longer, so each also updates the controls
     if (!document.hidden && performance.now() - listsAt > 850) { listsAt = performance.now(); refreshLists(); }
   } catch (e) { console.error(e); }
   const delay = state?.phone_access?.remote ? Math.max(150, 750 - (performance.now() - sent)) : 150;
@@ -3784,6 +3781,7 @@ if (document.documentElement.dataset.shell) {
   function resumeLink() {
     if (document.hidden) return;
     listsAt = -Infinity;
+    resyncClock = true;
     refresh();
   }
   document.addEventListener('visibilitychange', resumeLink);

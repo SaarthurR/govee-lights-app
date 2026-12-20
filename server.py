@@ -8,6 +8,7 @@ from functools import lru_cache
 from hashlib import sha256
 from hmac import compare_digest, digest
 from http.cookies import CookieError, SimpleCookie
+from concurrent.futures import ThreadPoolExecutor
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 import re
 import secrets
@@ -117,7 +118,6 @@ HISTORY = 30
 EFFECTS = ("wave", "smoothwave", "shimmer", "twinkle", "comet", "fire", "aurora",
            "solid", "pattern", "chase", "march", "breathe", "rainbow", "paint", "custom")
 STATIC_EFFECTS = ("solid", "pattern", "paint", "scene", "white")
-BLENDED_EFFECTS = ("wave", "smoothwave", "shimmer", "aurora", "breathe", "rainbow")
 KEYS = ("effect", "colors", "speed", "amount", "brightness", "on", "bulbs", "animation", "scene", "kelvin")
 DEFAULT = {"effect": "wave", "colors": [[255, 200, 80], [255, 255, 255]], "speed": 1.0, "amount": 0.3,
            "brightness": 100, "on": True, "bulbs": None, "animation": None, "scene": None, "kelvin": 2700}
@@ -140,6 +140,7 @@ BUILTIN = dict(PRESETS)
 MAX_BODY, MAX_THEMES, MAX_NAME = 65536, 60, 30
 
 sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+sock.setblocking(False)
 lock = threading.RLock()
 scan_lock = threading.Lock()  # one LAN scan at a time: two sockets on port 4002 would split the replies
 lights = {}  # saved lights, in picker order: Govee device id -> {"name", "sku", "ip"}
@@ -187,6 +188,7 @@ LOST_TRIES = 3  # a light that ignores our power command this many times in a ro
 # (H608B, H612B, H16C0, H61D3); with a gap it came on for 12 of 12 (tested Nov 11, 2026). See docs/protocol.md.
 GAP = 0.12  # seconds between commands to one light; stream frames are not held back
 sent_at = {}  # light -> when its last command went out (time.monotonic())
+DRAWING_FPS = max(f for f in range(1, FPS + 1) if FPS % f == 0 and 1 / f >= GAP)
 pace_lock = threading.Lock()
 outside = {}  # bounded, local power-change history
 scene_cache = {}  # public SKU catalogs; no account key
@@ -302,12 +304,15 @@ def restore(k):
             s["error"] = f"reconnect: {e}"
 
 
-def send(key, cmd, data):
+def send(key, cmd, data, *, streaming=False):
     if not DRY and (cmd != "razer" or data["pt"] == ARM_PT):  # stream frames are never held back
         with pace_lock:  # book this light's next slot, then wait outside `lock` so other lights keep streaming
             at = max(time.monotonic(), sent_at.get(key, 0) + GAP)
+            if streaming and at > time.monotonic():
+                return  # a command owns this slot; never queue an old drawing
             sent_at[key] = at
-        time.sleep(max(0, at - time.monotonic()))
+        if not streaming:
+            time.sleep(max(0, at - time.monotonic()))
     with lock:
         if cmd == "razer" and (not capability(key)["razer"] or key in paused or resting):
             return
@@ -568,9 +573,9 @@ def razer(key, raw):
     send(key, "razer", {"pt": base64.b64encode(bytes(raw + [x])).decode()})
 
 
-def drawing(key, colors):
+def drawing(key, colors, *, streaming=False):
     if capability(key).get("drawing"):
-        send(key, "ptReal", {"command": drawing_from_colors(colors)})
+        send(key, "ptReal", {"command": drawing_from_colors(colors)}, streaming=streaming)
 
 
 def chroma_gamma(colors, gamma):
@@ -1063,7 +1068,8 @@ def push(key, p, remember=True, *, persist=True, tile=None, group_tile=False):
         s = st[key]
         before = look_snapshot(s)
         s.update(p)
-        s["frame"] = [[int(v) for v in c] for c in render(s, time.time(), capability(key)["bulbs"])]
+        cap = capability(key)
+        s["frame"] = [[int(v) for v in c] for c in render(s, frame_time(cap, time.time()), cap["bulbs"])]
         changed = any(s[k] != before[k] for k in KEYS if k not in ("on", "brightness"))
         if tile is not None or changed:
             s["tile"] = tile or None
@@ -1135,40 +1141,62 @@ def undo(key, *, persist=True, stop=False):
             save()
 
 
+def stream_fps(cap):
+    # Drawing commands need GAP between sends. Use a divisor so shared ticks coincide.
+    return DRAWING_FPS if cap.get("drawing") else FPS
+
+
+def frame_time(cap, now):
+    fps = stream_fps(cap)
+    return int(now * fps) / fps
+
+
+def stream_frame(key, s, cap, tick):
+    try:
+        sku = (lights.get(key) or found.get(key) or {}).get("sku")
+        previous = s.get("frame")
+        frame = [[int(v) for v in c] for c in render(s, tick / FPS, cap["bulbs"])]
+        colors = dim(chroma_gamma(frame, GAMMA.get(sku)), s["brightness"])
+        with lock:
+            # A new look, reconnect or command may have superseded this render.
+            if (int(time.time() * FPS) != tick or st.get(key) is not s or s.get("frame") is not previous
+                    or not s["on"] or key in paused or resting):
+                return
+            s["frame"] = frame
+            if cap.get("drawing"):
+                drawing(key, colors, streaming=True)
+            else:
+                razer(key, razer_frame(colors))
+    except Exception as e:
+        s["error"] = f"stream: {e}"
+
+
 def streamer():
-    tick = -1
-    while True:
-        now = time.time()
-        tick = max(tick + 1, int(now * FPS))  # skip missed ticks and keep the same grid as the Live preview
-        t = tick / FPS
-        if t > now:
-            time.sleep(t - now)
-        for key, s in list(st.items()):  # setup can add or forget a light mid-loop
-            cap = capability(key)
-            if (not cap["razer"] and not cap.get("drawing")) or not s["on"] or key in paused:
-                continue
-            if cap.get("drawing") and s["effect"] in STATIC_EFFECTS:
-                continue  # Static looks persist; animated drawings use the 12 Hz render cadence (~8.3 sends/s).
-            try:
-                sku = (lights.get(key) or found.get(key) or {}).get("sku")
-                s["frame"] = [[int(v) for v in c] for c in render(s, t, cap["bulbs"])]
-                colors = dim(chroma_gamma(s["frame"], GAMMA.get(sku)), s["brightness"])
-                if cap.get("drawing"):
-                    drawing(key, colors)
-                else:
-                    razer(key, razer_frame(colors))  # the page shows the uncorrected frame
-            except Exception as e:  # one bad frame or network blip must not kill the stream
-                s["error"] = f"stream: {e}"
+    pending = {}
+    with ThreadPoolExecutor() as pool:
+        while True:
+            tick = int(time.time() * FPS)
+            pending = {k: job for k, job in pending.items() if not job.done()}
+            for key, s in list(st.items()):
+                cap = capability(key)
+                if key in pending or not per_bulb(cap) or not s["on"] or key in paused or resting:
+                    continue
+                if cap.get("drawing") and (s["effect"] in STATIC_EFFECTS or tick % (FPS // stream_fps(cap))):
+                    continue
+                pending[key] = pool.submit(stream_frame, key, s, cap, tick)
+            time.sleep(max(0, (tick + 1) / FPS - time.time()))
 
 
 def live_preview(s, now):
     if (not s or not s["on"] or s["paused"] or not per_bulb(s["capabilities"])
             or s["effect"] in STATIC_EFFECTS or s["effect"] == "custom" and not s.get("animation")):
         return None
-    n = s["capabilities"]["bulbs"]
-    tick = int(now * FPS) - 1
-    frames = bytes(int(v) for i in range(tick, tick + 2 * FPS + 2) for rgb in render(s, i / FPS, n) for v in rgb)
-    return {"at": now * 1000, "tick": tick, "fps": FPS, "blend": s["effect"] in BLENDED_EFFECTS,
+    cap = s["capabilities"]
+    fps = stream_fps(cap)
+    tick = int(now * fps) - 1
+    frames = bytes(int(v) for i in range(tick, tick + 3 * fps + 2)
+                   for rgb in render(s, i / fps, cap["bulbs"]) for v in rgb)
+    return {"at": now * 1000, "tick": tick, "fps": fps, "blend": False,
             "rgb": base64.b64encode(frames).decode("ascii")}
 
 

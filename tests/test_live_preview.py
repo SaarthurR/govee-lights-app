@@ -8,22 +8,23 @@ import server
 class LivePreview(unittest.TestCase):
     def test_forecast_matches_each_light_tick(self):
         now = 1_700_000_000.116
-        n = 48
-        for effect in ("smoothwave", "wave", "aurora", "rainbow", "chase", "march", "twinkle"):
-            with self.subTest(effect=effect):
-                s = dict(server.DEFAULT, effect=effect, paused=False, capabilities={"drawing": True, "razer": False, "bulbs": n})
-                preview = server.live_preview(s, now)
-                self.assertEqual(preview["at"], now * 1000)
-                self.assertEqual(preview["fps"], server.FPS)
-                self.assertEqual(preview["tick"], int(now * server.FPS) - 1)
-                self.assertEqual(preview["blend"], effect in ("smoothwave", "wave", "aurora", "rainbow"))
-                blob = base64.b64decode(preview["rgb"], validate=True)
-                stride = n * 3
-                self.assertEqual(len(blob), 26 * stride)
-                for index in range(26):
-                    t = (preview["tick"] + index) / server.FPS
-                    expected = bytes(int(v) for bulb in server.render(s, t, n) for v in bulb)
-                    self.assertEqual(blob[index * stride:(index + 1) * stride], expected)
+        for drawing, n, fps in ((True, 48, 6), (False, 132, 12)):
+            cap = {"drawing": drawing, "razer": not drawing, "bulbs": n}
+            for effect in ("smoothwave", "wave", "aurora", "rainbow", "chase", "march", "twinkle", "shimmer"):
+                with self.subTest(effect=effect, drawing=drawing):
+                    s = dict(server.DEFAULT, effect=effect, paused=False, capabilities=cap)
+                    preview = server.live_preview(s, now)
+                    self.assertEqual(preview["at"], now * 1000)
+                    self.assertEqual(preview["fps"], fps)
+                    self.assertEqual(preview["tick"], int(now * fps) - 1)
+                    self.assertFalse(preview["blend"])
+                    blob = base64.b64decode(preview["rgb"], validate=True)
+                    stride = n * 3
+                    self.assertEqual(len(blob), (3 * fps + 2) * stride)
+                    for index in range(3 * fps + 2):
+                        t = (preview["tick"] + index) / fps
+                        expected = bytes(int(v) for bulb in server.render(s, t, n) for v in bulb)
+                        self.assertEqual(blob[index * stride:(index + 1) * stride], expected)
 
     def test_static_and_inactive_looks_have_no_forecast(self):
         s = dict(server.DEFAULT, paused=False, capabilities={"razer": True, "bulbs": 24})
