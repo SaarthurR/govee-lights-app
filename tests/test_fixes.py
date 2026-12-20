@@ -127,9 +127,27 @@ class FixChecks(unittest.TestCase):
             self.assertEqual(app.themes["Night"]["effect"], "chase")
             self.assertEqual(len(app.schedule["a"]["timers"]), 1)
 
+    def test_all_post_routes_reject_non_objects(self):
+        import inspect, re
+        routes = re.findall(r'self.path == "(/api/[^"]+)"', inspect.getsource(app.H.do_POST))
+        self.assertGreaterEqual(len(routes), 33)
+        self.assertEqual({path.removeprefix("/api/") for path in routes}, set(app.POST_FIELDS))
+        for path in routes:
+            with self.subTest(path=path):
+                code, result = self.post(path, [])
+                self.assertEqual(code, 400)
+                self.assertIn("object", result["error"])
+
     def test_invalid_request_types_do_not_apply(self):
         for route, body in [
             ("set", {"light":"a", "settings":[]}),
+            ("set", {"light":"a", "settings":{"speed":True}}),
+            ("set", {"light":"a", "settings":{"brightness":float("nan")}}),
+            ("set", {"light":"a", "settings":{"colorz":[]}}),
+            ("set", {"light":"a", "setting":{"on":False}}),
+            ("schedule", {"light":"a", "edits":[]}),
+            ("lights", {"lights":[{"id":"a","name":[]}]}),
+            ("theme", {"light":"gone","name":"Missing"}),
             ("theme", {"name":[], "light":"a"}),
             ("theme/delete", {"name":False}),
             ("clip", {"settings":False}),

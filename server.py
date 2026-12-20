@@ -1798,7 +1798,7 @@ def save_lights(items):
         raise ValueError("Pick at least one light.")
     named = []
     for it in items:
-        if not isinstance(it, dict):
+        if not isinstance(it, dict) or not all(isinstance(it.get(k), str) for k in ("id", "name")):
             raise ValueError("send each light as {id, name}")
         dev, name = str(it.get("id", "")), " ".join(str(it.get("name", "")).split())[:MAX_NAME]
         if dev not in lights and dev not in found:
@@ -2825,6 +2825,53 @@ def light_view(key, frame=True, device=None, *, remote=False):
                        "capabilities": capability(key), "untested": device.get("sku") in UNTESTED, "known": device.get("sku") in MODELS}
 
 
+# The page includes the selected light even on account and setup requests.
+POST_FIELDS = {
+    "phone-access": "rotate multiple enabled", "govee/refresh": "key", "govee/disconnect": "",
+    "update/check": "", "update/install": "", "fav-scene": "scene on", "ping": "enabled",
+    "extra-dim": "enabled", "model_ask": "sku action", "untested": "enabled", "govee/scenes": "",
+    "clip": "bulbs settings", "effect-previews": "colors speed amount", "network": "",
+    "network/settings": "", "scan": "", "lights": "lights", "light/flash": "id", "light/forget": "id",
+    "location": "lat lon auto", "theme": "name settings replace", "theme/rename": "name new",
+    "theme/delete": "name", "chat/clear": "", "ask/use": "use", "ask/stop": "id", "ask": "text id",
+    "play-scene": "scene", "set": "settings theme tile toggle again", "undo": "settings stop ask_undo",
+    "schedule": "add edit delete", "schedule/use": "use", "reconnect": "",
+}
+
+
+def post_body(path, raw):
+    body = json.loads(raw)
+    if not isinstance(body, dict):
+        raise ValueError("send a JSON object")
+    fields = POST_FIELDS.get(path.removeprefix("/api/"), "")
+    if set(body) - {"light", "preview_light"} - set(fields.split()):
+        raise ValueError("Unexpected field in request.")
+    if body.get("light") is None:
+        body.pop("light", None)  # Ask works without a selection
+    for field in ("toggle", "again", "stop", "use", "auto", "replace", "rotate", "multiple", "enabled", "on"):
+        if field in body and type(body[field]) is not bool:
+            raise ValueError(f"{field} must be true or false.")
+    for field in ("name", "new", "id", "text", "light", "scene", "preview_light"):
+        if field in body and not isinstance(body[field], str):
+            raise ValueError(f"{field} must be text.")
+    settings = body.get("settings", {})
+    if not isinstance(settings, dict) or set(settings) - set(KEYS):
+        raise ValueError("Send a JSON object with valid look settings.")
+    for field in ("speed", "amount", "brightness"):
+        value = settings.get(field, body.get(field, 0))
+        if type(value) not in (float, int) or not math.isfinite(value):
+            raise ValueError(f"{field} must be a number.")
+    if path == "/api/set" and not settings and not body.get("toggle"):
+        raise ValueError("Choose a setting to change.")
+    if path in ("/api/ask/use", "/api/schedule/use") and "use" not in body:
+        raise ValueError("Choose whether to enable this feature.")
+    if path.startswith("/api/theme") and not body.get("name", "").strip():
+        raise ValueError("Give the theme a name.")
+    if path == "/api/ask" and not body.get("text", "").strip():
+        raise ValueError("Enter a question.")
+    return body
+
+
 class H(BaseHTTPRequestHandler):
     timeout = 30  # a client that never sends its body must not hold a thread forever
     def reply(self, code, body, ctype="application/json", *, cache="no-store", headers=()):
@@ -3096,26 +3143,11 @@ class H(BaseHTTPRequestHandler):
             raw = self.rfile.read(size)
             if self.public:
                 with lock:
-                    if not (phone_enabled and compare_digest(self.phone_token, phone_secret)
-                            and (phone_multiple or compare_digest(self.phone_device, phone_device))):
-                        return self.reply(403, {"error": "Open the current link from Lights."})
-            body = json.loads(raw)
-            if not isinstance(body, dict):
-                raise ValueError("send a JSON object")
-            for field in ("toggle", "again", "stop", "use", "auto", "replace", "rotate", "multiple", "enabled"):
-                if field in body and type(body[field]) is not bool:
-                    raise ValueError(f"{field} must be true or false.")
-            if body.get("light") is None:
-                body.pop("light", None)  # Ask works without a selection
-            for field in ("name", "new", "id", "text", "light", "scene"):
-                if field in body and not isinstance(body[field], str):
-                    raise ValueError(f"{field} must be text.")
-            if "settings" in body and not isinstance(body["settings"], dict):
-                raise ValueError("Send settings as a JSON object.")
-            if self.path in ("/api/ask/use", "/api/schedule/use") and "use" not in body:
-                raise ValueError("Choose whether to enable this feature.")
-            if self.path.startswith("/api/theme") and not body.get("name", "").strip():
-                raise ValueError("Give the theme a name.")
+                    valid = (phone_enabled and compare_digest(self.phone_token, phone_secret)
+                             and (phone_multiple or compare_digest(self.phone_device, phone_device)))
+                if not valid:
+                    return self.reply(403, {"error": "Open the current link from Lights."})
+            body = post_body(self.path, raw)
             if self.path in ("/api/set", "/api/play-scene", "/api/ask", "/api/undo"):
                 use_tick(dt.date.today().isoformat())
             if self.path == "/api/phone-access":
@@ -3211,6 +3243,8 @@ class H(BaseHTTPRequestHandler):
                     if body.get("replace") and body.get("name") not in themes:
                         raise ValueError("That theme no longer exists. Save it as a new theme instead.")
                     selected = body.get("light")
+                    if selected and selected != "all" and selected not in st:
+                        raise ValueError("Pick a saved light.")
                     light = selected if selected in st else next(iter(st), None)
                     if not body.get("settings") and not light:
                         raise ValueError("Set up a light first.")
