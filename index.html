@@ -126,10 +126,17 @@
   .pages button { position:relative; display:flex; align-items:center; gap:6px; min-height:44px; padding:0 12px; border:0; background:none; font:inherit; font-size:0.9375rem; font-weight:500; color:var(--mute); cursor:pointer; }
   .pages button.on { color:var(--ink); }
   .pages button.on::after { content:""; position:absolute; left:12px; right:12px; bottom:-1px; height:2px; border-radius:1px; background:var(--ink); }
-  #linkDown { position:fixed; top:calc(8px + env(safe-area-inset-top)); left:50%; transform:translateX(-50%); z-index:51; width:max-content; max-width:90%; padding:10px 14px; border-radius:var(--r); background:var(--bad); color:var(--on-ink); pointer-events:none; }
-  #toast { position:fixed; left:50%; bottom:calc(24px + env(safe-area-inset-bottom)); transform:translate(-50%, 20px); background:var(--ink); color:var(--on-ink); padding:12px 16px; border-radius:var(--r); font-size:0.875rem; max-width:calc(100% - 32px); opacity:0; pointer-events:none; transition:opacity 150ms var(--ease-out), transform 150ms var(--ease-out); z-index:20; box-shadow:var(--shadow-pop); }
-  #toast.show { opacity:1; transform:translate(-50%, 0); transition-duration:200ms; }
-  #toast.bad { background:var(--bad); }
+  #noticeStack { position:fixed; inset:calc(56px + env(safe-area-inset-top)) 0 auto; z-index:51; pointer-events:none; }
+  #noticeStack, #toast { display:grid; justify-items:center; gap:8px; }
+  #linkDown, .notice { width:max-content; max-width:min(420px, 100vw - 32px); height:fit-content; overflow-wrap:anywhere;
+    background:var(--ink); color:var(--on-ink); padding:10px 16px; line-height:20px; border-radius:22px; font-size:0.875rem; box-shadow:var(--shadow-pop); }
+  .notice { transition:opacity 140ms var(--ease-out); }
+  .notice.out { opacity:0; }
+  @media (prefers-reduced-motion:no-preference) {
+    .notice, #linkDown { animation:fade 160ms var(--ease-out); }
+    .notice.out { animation:none; }
+  }
+
   .seg { flex-wrap:wrap; }
   .seg button { flex:1; }
   .wheel { display:flex; gap:4px; height:132px; background:var(--soft); border-radius:var(--r); position:relative; padding:0 8px; overflow:hidden; }
@@ -340,10 +347,14 @@
   .chat-empty { margin:12px 0 14px; font-size:0.9375rem; color:var(--mute); text-wrap:balance; }
   .msg { max-width:min(82%, 520px); padding:8px 16px; border-radius:var(--r-card); font-size:0.9375rem; line-height:1.4; overflow-wrap:anywhere; text-wrap:pretty; }
   .msg.new { animation:fade 200ms var(--ease-out) backwards; }
+  @media (prefers-reduced-motion:no-preference) {
+    .msg.ai.new:not(.busy) { animation:answer 160ms var(--ease-out); }
+    @keyframes answer { from { opacity:0; } }
+  }
   .msg.me { align-self:flex-end; background:var(--ink); color:var(--on-ink); border-bottom-right-radius:4px; }
   .msg.me:not(:first-child) { margin-top:8px; }
   .msg.ai { align-self:flex-start; background:var(--soft); border-bottom-left-radius:4px; }
-  .msg.err { background:var(--bad-soft); color:var(--bad); }
+  .chip:disabled { opacity:.55; cursor:default; }
   /* thinking: three dots; the "Thinking…" text stays for screen readers */
   .msg.busy { font-size:0; padding:16px; }
   .msg.busy::after { content:""; display:block; width:32px; aspect-ratio:4; --g:no-repeat radial-gradient(circle closest-side, var(--mute) 90%, #0000);
@@ -452,8 +463,8 @@
   #themeMenu button.danger { color:var(--bad); }
   #themeMenu button:focus-visible { outline-offset:-2px; }
   @media (pointer:coarse) { #themeMenu button { min-height:44px; } }
-  #toast.act { display:flex; align-items:center; gap:8px; padding-block:4px; padding-right:4px; pointer-events:auto; }
-  #toast button { position:relative; min-height:36px; padding:0 12px; border:0; border-radius:var(--r-sm); background:none; font:inherit; font-weight:600; color:inherit; cursor:pointer; }
+  .notice.act { display:flex; align-items:center; gap:8px; padding-block:2px; padding-right:4px; pointer-events:auto; }
+  #toast button { position:relative; flex:none; min-height:36px; padding:0 12px; border:0; border-radius:var(--r-sm); background:none; font:inherit; font-weight:600; color:inherit; cursor:pointer; }
   #toast button::after { content:""; position:absolute; inset:-4px 0; }
   .field { font:inherit; font-size:max(16px, 1rem); border:1px solid var(--line); border-radius:var(--r); padding:8px 12px; background:var(--field); min-height:44px; color:var(--ink); width:100%; }
   .field::placeholder { color:var(--mute); }
@@ -683,7 +694,6 @@
     * { scale:none !important; }
     input[type=range]::-webkit-slider-thumb { scale:none !important; transition:none; }
     input[type=range]::-webkit-slider-runnable-track { transition:none; }
-    #toast { transform:translate(-50%, 0); }
   }
   #addLights { margin-right:auto; }
   #themeBtn { width:44px; min-height:44px; padding:0; margin-right:-12px; margin-left:-4px; }  /* same 8px gap as the light buttons */
@@ -739,8 +749,7 @@
     html:has(#app:not([hidden]) #askCard.open:not([hidden])) { overflow:hidden; background:var(--card); }
     body:has(#app:not([hidden]) #askCard.open:not([hidden])) { background:var(--card); }
     main:has(#app:not([hidden]) #askCard.open:not([hidden])) { visibility:hidden; }
-    #app:not([hidden]) #askCard.open:not([hidden]), body:has(#askCard.open:not([hidden])) #toast { visibility:visible; }
-    body:has(#askCard.open:not([hidden])) #toast { bottom:auto; top:calc(12px + env(safe-area-inset-top)); }
+    #app:not([hidden]) #askCard.open:not([hidden]) { visibility:visible; }
     /* Leave only enough space for the fixed controls to clear the footer (the Ask composer is 48px tall). */
     body:not([data-view=settings]) main:has(#app:not([hidden]) #askCard:not([hidden])) { padding-bottom:calc(var(--ask-edge) + 48px); }
   }
@@ -757,7 +766,6 @@
     .head-right { grid-column:1 / -1; }
     h1 { font-size:1.625rem; margin-right:auto; }
     .head-right { order:1; }
-    body:not([data-view=settings]):has(#app:not([hidden]) #askCard:not([hidden])) #toast { bottom:calc(72px + var(--nav-edge)); }
     .head-right > .btn { display:none; }
     #phoneSettingsRow { display:flex; }
     #addLights { margin-right:0; }
@@ -785,7 +793,6 @@
     /* big text or zoom: 5 labels no longer fit one row, so show icons only (labels stay for screen readers) */
     @container (max-width:18rem) { .pages span { position:absolute; width:1px; height:1px; clip-path:inset(50%); } }
     .pages .i { width:24px; height:24px; }
-    #toast { bottom:calc(16px + var(--nav-edge)); }
     .head-right { flex-direction:column; align-items:stretch; }
     .tabs button { flex:1 1 auto; }
     .strip { grid-template-columns:repeat(12, minmax(0, 1fr)); gap:4px; }
@@ -798,7 +805,10 @@
 </style>
 </head>
 <body data-view="control">
-<div id="linkDown" role="alert" hidden></div>
+<div id="noticeStack">
+  <div id="linkDown" role="alert" hidden></div>
+  <div id="toast" role="status" aria-live="polite"></div>
+</div>
 <div id="boot" role="progressbar" aria-label="Starting"><img class="upd-icon" src="/docs/icon-192.png" alt=""><p id="bootSay">Connecting to the app</p><div class="bar"><i id="bootBar"></i></div></div>
 <main>
   <header>
@@ -814,7 +824,6 @@
     </div>
     <button class="linkbtn" id="themeBtn" onclick="flipTheme()" aria-label="Dark mode" title="Dark mode"><svg class="i moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 14.5A7.5 7.5 0 0 1 9.5 4.5a7.5 7.5 0 1 0 10 10z"/></svg><svg class="i sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"/></svg></button>
   </header>
-  <div id="toast" role="status" aria-live="polite"></div>
   <input type="checkbox" switch id="hapticSwitch" tabindex="-1" aria-hidden="true">
   <dialog id="qrBox" aria-label="Open on phone" onclick="if(event.target===this)hideQR()">
     <div class="card">
@@ -1294,15 +1303,46 @@ function fold(d, open) {
 }
 document.querySelectorAll('details').forEach(d => d.querySelector('summary').addEventListener('click', e => { e.preventDefault(); fold(d, !d.open || d.classList.contains('closing')); }));
 
-let toastTimer;
-function toast(msg, bad, act) {  // act = [label, fn]: one button in the toast, e.g. Undo
+// Keep feedback above modal backdrops, including validation while a sheet stays open.
+function placeFeedback() {
+  const host = document.querySelector('dialog:modal:not(.out)') || document.body;
+  if ($('noticeStack').parentNode !== host) host.append($('noticeStack'));
+}
+document.addEventListener('close', placeFeedback, true);
+function toast(msg, bad, act) {
+  placeFeedback();
+  const stack = $('toast'), slot = act ? 'action' : bad ? 'error' : 'status';
+  const old = stack.querySelector('[data-slot="' + slot + '"]');
+  if (!act && old && !old.inert && old.textContent === (bad ? '✕ ' : '✓ ') + msg) {
+    old.resume();
+    return;
+  }
+  const t = document.createElement('div');
+  t.dataset.slot = slot;
+  t.className = 'notice' + (act ? ' act' : '');
+  t.textContent = (bad ? '✕ ' : '✓ ') + msg;
   if (bad) buzz([20, 60, 20]);
-  const t = $('toast'); t.textContent = (bad ? '✕ ' : '✓ ') + msg; t.className = 'show' + (bad ? ' bad' : '') + (act ? ' act' : '');
-  if (act) { const b = document.createElement('button'); b.textContent = act[0]; b.onclick = () => { t.className = ''; act[1](); }; tapHaptic(b); t.append(b); }
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => {
-    t.className = bad ? 'bad' : '';
-    setTimeout(() => { if (!t.classList.contains('show')) t.querySelector('button')?.remove(); }, 200);  // after the fade, so a hidden Undo can't take focus
-  }, act ? 6000 : bad ? 4500 : 2200);
+  let timer;
+  const pause = () => clearTimeout(timer);
+  t.resume = () => {
+    pause();
+    timer = setTimeout(() => {
+      t.inert = true;
+      t.classList.add('out');
+      setTimeout(() => t.remove(), 150);
+    }, act ? 6000 : bad ? 4500 : 2200);
+  };
+  if (act) {
+    const b = document.createElement('button');
+    b.textContent = act[0];
+    b.onclick = () => { pause(); t.remove(); act[1](); };
+    b.onpointerenter = b.onfocus = pause;
+    b.onpointerleave = b.onblur = () => { if (!b.matches(':hover, :focus')) t.resume(); };
+    tapHaptic(b); t.append(b);
+  }
+  old?.remove();
+  stack.prepend(t);
+  t.resume();
 }
 const where = () => light === 'all' ? 'all lights' : nameOf(light);
 const OFFLINE = 'Can’t reach the app. Check it’s still running on your computer.';
@@ -1326,10 +1366,15 @@ async function post(path, body, okMsg, reconcile = true) {
     const j = await r.json();
     if ((!r.ok || !reconcile && !j.ok) && !j.error) throw Error('Unconfirmed change');
     if (j.preview && j.preview.light === lead()) acceptPreview(j, sent, false);
-    if (j.error) toast(j.error, true); else if (okMsg) toast(okMsg);
+    if (path !== '/api/ask') {
+      if (j.error) toast(j.error, true); else if (okMsg) toast(okMsg);
+    }
     if (reconcile) await refresh();
     return j;
-  } catch (e) { toast(reconcile ? OFFLINE : 'Couldn’t confirm changes. Check the lights before trying again.', true); }
+  } catch (e) {
+    if (path === '/api/ask') return {error: OFFLINE};
+    toast(reconcile ? OFFLINE : 'Couldn’t confirm changes. Check the lights before trying again.', true);
+  }
 }
 const set = (settings, msg, options) => queueControl('/api/set', {settings, ...(options?.tile ? {tile:options.tile} : {})}, msg || `Updated ${where()}`, options);
 const undo = () => queueControl('/api/undo', {}, 'Went back one step');
@@ -1752,20 +1797,30 @@ $('themeDelete').onclick = async e => {  // no "are you sure": Undo in the toast
 function sheet(title, value, ok = 'OK') {  // value undefined = yes/no question; resolves true / the typed text / null
   const d = $('askSheet'), inp = $('sheetInput');
   $('sheetTitle').textContent = title; $('sheetOk').firstElementChild.textContent = ok; inp.hidden = value === undefined; inp.value = value || '';
+  inp.oninput = () => { $('sheetOk').disabled = !inp.hidden && !inp.value.trim(); };
+  inp.oninput();
   return new Promise(done => {
-    const end = yes => { d.close(); done(yes ? (value === undefined || inp.value.trim()) : null); };
+    const end = yes => {
+      if (yes && $('sheetOk').disabled) return;
+      d.close(); done(yes ? (value === undefined || inp.value.trim()) : null);
+    };
     $('sheetOk').onclick = () => end(true); $('sheetNo').onclick = () => end(false);
     inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); end(true); } };
     d.oncancel = () => done(null); d.onclick = e => { if (e.target === d) end(false); };
     d.showModal(); (inp.hidden ? $('sheetTitle') : inp).focus();  // the title, not a button: no stray focus ring after a tap
   });
 }
+async function saveOnce(button) {
+  button.disabled = true;
+  try { if (await saveTheme()) button.remove(); }
+  finally { button.disabled = false; }
+}
 async function saveTheme() {
   const s = cur(); if (!s) return;
   const name = await sheet('Name this theme', '', 'Save'); if (!name) return;
   await controlWrites.at(-1)?.done;
   const j = await post('/api/theme', {name}, `Saved “${name}” to My themes`);
-  if (j && j.ok) { (light === 'all' ? ids() : [light]).forEach(k => selectedThemes[k] = name); loadThemes(); }
+  if (j && j.ok) { (light === 'all' ? ids() : [light]).forEach(k => selectedThemes[k] = name); loadThemes(); return true; }
 }
 const EVERY = [0, 1, 2, 3, 4, 5, 6];  // 0 = Monday, as on the server
 let sched = {}, draft = null, sunsetToday = '', lookNames = {themes: [], presets: []};
@@ -3295,7 +3350,18 @@ function bubble(who, text, isNew) {
 }
 function actions(b) {  // only on Claude's latest reply that changed the look
   const a = document.createElement('div'); a.className = 'acts';
-  [['Save as theme', saveTheme], ['Undo', undo]].forEach(([t, fn]) => { const c = document.createElement('button'); c.className = 'chip'; c.textContent = t; c.onclick = fn; a.appendChild(c); });
+  const save = document.createElement('button'), back = document.createElement('button');
+  save.className = back.className = 'chip';
+  save.textContent = 'Save as theme'; back.textContent = 'Undo';
+  save.onclick = () => saveOnce(save);
+  back.onclick = async () => {
+    save.disabled = back.disabled = true;
+    if ((await undo())?.ok) {
+      save.remove(); back.remove();
+      if (!a.childElementCount) a.remove();
+    } else save.disabled = back.disabled = false;
+  };
+  a.append(save, back);
   b.appendChild(a);
 }
 let chatKey = '', asking = false;
@@ -3313,23 +3379,30 @@ function drawChat(c) {  // never while an ask is out or waiting: its bubbles wou
   $('log').scrollTop = $('log').scrollHeight; expireIn(c.expires_in);
 }
 function expireIn(s) { clearTimeout(chatTimer); if (s) chatTimer = setTimeout(() => drawChat({turns: []}), s * 1000); }
-async function newChat() { const j = await post('/api/chat/clear', {}, 'New chat'); if (j && j.ok) drawChat({turns: []}); }
+async function newChat() { const j = await post('/api/chat/clear', {}, 'New chat'); if (j?.ok) { chatKey = ''; drawChat({turns: []}); } }
 // asking = the id of the ask Claude is working on; the button is Stop while it works and the box is empty
-async function ask(text, mine) {  // mine = its bubble, already shown dimmed while it waited in the queue
+async function ask(text, mine, retry) {  // mine = its bubble, already shown dimmed while it waited in the queue
   if (asking) return wait(text);
   const id = Math.random().toString(36).slice(2); asking = id;
-  if (mine) mine.classList.remove('queued'); else $('askText').value = '';
+  if (mine) mine.classList.remove('queued'); else if (!retry) $('askText').value = '';
   askMode();
+  $('log').querySelectorAll('.acts').forEach(x => x.remove());
+  if (!mine && !retry) bubble('me', text, true);
+  const b = retry || bubble('ai', '', true);
+  b.textContent = 'Thinking…'; b.classList.add('busy'); $('log').scrollTop = $('log').scrollHeight;
   await refresh(); fixLight();
   if (asking !== id) return;  // stopped already
-  $('log').querySelectorAll('.acts').forEach(x => x.remove());
-  if (!mine) bubble('me', text, true);
-  const b = bubble('ai', 'Thinking…', true); b.classList.add('busy'); $('log').scrollTop = $('log').scrollHeight;
   const j = await post('/api/ask', {text, id}, null);
   if (asking !== id) return;  // stopped: the bubble already says so and the server applied nothing
   asking = false; b.classList.remove('busy');
   if (j && j.say) { b.textContent = j.say; if (j.changed) actions(b); goChips(b, j.made); if (j.ring?.length) { $('mythemes').pending = [...($('mythemes').pending || []), ...j.ring]; requestAnimationFrame(ringPending); } if (j.options?.length) optionCards(j.options); chatKey = JSON.stringify(j.turns); expireIn(j.expires_in); loadThemes(); loadSchedule(); }  // chatKey: the 5 s chat poll must not redraw and drop the cards
-  else { b.textContent = (j && j.error) || 'Could not reach Claude.'; b.classList.add('err'); if (!queued.length && !$('askText').value) $('askText').value = text; }
+  else {
+    b.textContent = j?.error || 'Could not reach Claude.';
+    const row = document.createElement('div'), again = document.createElement('button');
+    row.className = 'acts'; again.className = 'chip'; again.textContent = 'Retry';
+    again.onclick = () => { again.disabled = true; ask(text, null, b); };
+    row.append(again); b.append(row);
+  }
   $('log').scrollTop = $('log').scrollHeight;
   const next = queued.shift(); next ? ask(...next) : askMode();
 }
@@ -3377,13 +3450,16 @@ function optBar(box, o, name) {
       try { o.clip.frames = (await (await apiFetch('/api/clip', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({settings: o.look})})).json()).frames || o.clip.frames; } catch (_) {}
     }, 120); });
   }
-  bar.querySelector('[data-a=back]').onclick = async () => {
+  bar.querySelector('[data-a=back]').onclick = async e => {
+    const back = e.currentTarget;
+    back.disabled = true;
     if (optBefore && (await post('/api/undo', {}, 'Put your old look back'))?.ok) { optBefore = null; o.classList.remove('on'); bar.remove(); }
+    else back.disabled = false;
   };
   bar.querySelector('[data-a=keep]').onclick = () => {
     optBefore = null; box.classList.add('kept'); toast(`Kept ${name}`);
     bar.classList.add('kept'); bar.innerHTML = `<span class="grow kept-note">Using <b></b></span><button class="btn" data-a="save">Save as theme</button>`;
-    bar.querySelector('b').textContent = name; bar.querySelector('[data-a=save]').onclick = saveTheme;
+    bar.querySelector('b').textContent = name; bar.querySelector('[data-a=save]').onclick = e => saveOnce(e.currentTarget);
   };
   bar.scrollIntoView({block: 'nearest'}); o.scrollIntoView({block: 'nearest'});
 }

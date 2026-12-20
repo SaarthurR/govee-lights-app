@@ -53,6 +53,18 @@ drawContext.draw(); assert.equal(paintButton.disabled, false);
   assert.equal(done, false);
   release(); await posting; assert.equal(done, true);
 
+  // Ask owns its error bubble. Neither a server rejection nor a lost response gets a second toast.
+  const notices = [];
+  context.toast = (...args) => notices.push(args);
+  context.refresh = async () => {};
+  context.fetch = async () => ({ok:false, json:async () => ({error:'Connection failed'})});
+  assert.equal((await context.post('/api/ask', {})).error, 'Connection failed');
+  context.fetch = async () => { throw Error('offline'); };
+  assert.match((await context.post('/api/ask', {})).error, /reach/);
+  assert.deepEqual(notices, []);
+  await context.post('/api/theme', {});
+  assert.equal(notices.length, 1);
+
   const elements = {setupDone: {firstElementChild: {textContent: 'Done'}}};
   const element = () => ({hidden: false, value: '', style: {}, classList: {toggle() {}, add() {}, remove() {}}, close() {},
     replaceChildren() {}, setAttribute() {}, querySelectorAll: () => [], parentElement: {}});
