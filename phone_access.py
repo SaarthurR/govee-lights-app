@@ -188,7 +188,7 @@ class Tunnel:
                 self.connect()
             except FileNotFoundError:
                 problem = "OpenSSH client unavailable. Retrying…"
-            except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+            except Exception:  # a failed connection must never end the supervisor
                 pass
             with self.cv:
                 if self.enabled:

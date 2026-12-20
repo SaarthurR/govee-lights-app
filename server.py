@@ -3404,6 +3404,16 @@ class PhoneHandler(H):
         return False
 
 
+def supervise(job):
+    """Restart a long-lived worker after a failed tick or an early return."""
+    while True:
+        try:
+            job()
+        except Exception as e:
+            print(job.__name__, type(e).__name__, "retrying", flush=True)
+        time.sleep(1)
+
+
 def main():
     global PREVIEWS, phone_tunnel
     PREVIEWS = json.dumps(previews()).encode()
@@ -3411,22 +3421,17 @@ def main():
     if lan_open():
         wake()
     refresh_phone_address()
-    threading.Thread(target=phone_address_loop, daemon=True).start()
     if os.name == "nt":  # scheduled tasks start below normal priority; frames then land late and uneven
         import ctypes
         ctypes.windll.kernel32.SetPriorityClass(ctypes.windll.kernel32.GetCurrentProcess(), 0x8000)  # ABOVE_NORMAL
-    threading.Thread(target=streamer, daemon=True).start()
-    threading.Thread(target=rediscover_loop, daemon=True).start()
-    threading.Thread(target=reconnect_loop, daemon=True).start()
-    threading.Thread(target=schedule_loop, daemon=True).start()
-    threading.Thread(target=fade_loop, daemon=True).start()
-    threading.Thread(target=ping_loop, daemon=True).start()
-    threading.Thread(target=status_loop, daemon=True).start()
     print(f"Govee app: http://localhost:{PORT}" + ("   DRY RUN, lights untouched" if DRY else "") + "   Ctrl+C to stop.")
+    jobs = [phone_address_loop, streamer, rediscover_loop, reconnect_loop, schedule_loop,
+            fade_loop, ping_loop, status_loop, update_loop]
     if sys.platform == "darwin":
-        threading.Thread(target=watch_sleep, daemon=True).start()
+        jobs.append(watch_sleep)
+    for job in jobs:
+        threading.Thread(target=supervise, args=(job,), daemon=True).start()
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))  # launchd and systemd stop the app with SIGTERM
-    threading.Thread(target=update_loop, daemon=True).start()
     try:
         httpd = Server(("0.0.0.0", PORT), H)
         try:

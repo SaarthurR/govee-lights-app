@@ -24,6 +24,16 @@ class PhoneLink(unittest.TestCase):
             self.assertEqual(server.PHONE_IP, f'http://10.1.1.2:{server.PORT}')
             self.assertEqual(server.PHONE, server.PHONE_IP)
 
+    def test_unexpected_tunnel_error_retries(self):
+        with patch.object(Tunnel, "connect", side_effect=[RuntimeError(), SystemExit()]) as connect:
+            tunnel = Tunnel(None, 0)
+            try:
+                tunnel.configure(True)
+                tunnel.worker.join(2)
+                self.assertEqual(connect.call_count, 2)
+            finally:
+                tunnel.close()
+
     def test_lost_tunnel_restarts(self):
         # Local child only. Never resolve SSH tools or open a socket.
         with patch.object(Tunnel, 'command', return_value=[sys.executable, '-c',

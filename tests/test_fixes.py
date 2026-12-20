@@ -127,6 +127,14 @@ class FixChecks(unittest.TestCase):
             self.assertEqual(app.themes["Night"]["effect"], "chase")
             self.assertEqual(len(app.schedule["a"]["timers"]), 1)
 
+    def test_background_restart_after_exception(self):
+        job = MagicMock(side_effect=[RuntimeError(), SystemExit()])
+        job.__name__ = "test"
+        with patch.object(app.time, "sleep") as sleep, self.assertRaises(SystemExit):
+            app.supervise(job)
+        sleep.assert_called_once()
+        self.assertEqual(job.call_count, 2)
+
     def test_bad_state_sections_keep_original_and_good_sections(self):
         for bad in ("not json", "[]"):
             app.SAVE.write_text(bad)
