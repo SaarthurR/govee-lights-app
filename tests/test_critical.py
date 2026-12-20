@@ -117,6 +117,28 @@ class CriticalPaths(unittest.TestCase):
             self.assertEqual(raw[5], 44)
             self.assertEqual(raw[6:-1], bytes([255, 0, 0, 0, 255, 0] * 22))
 
+    def test_restore_scene_without_catalog_retries_and_respects_off(self):
+        import test_scenes
+        s = server.st[DEV]
+        s.update(effect="scene", scene="Forest", on=True)
+        with patch.multiple(server, scene_cache={}, retry={}), patch.object(server, "discover", return_value=[DEV]), \
+                patch.object(server, "disk_scenes", return_value=(None, {})), patch.object(server, "write_state"), \
+                patch.object(server.request, "urlopen") as fetch:
+            server.wake()
+            fetch.assert_not_called()
+            self.assertTrue(s["error"])
+            fetch.return_value.__enter__.return_value.read.return_value = json.dumps(test_scenes.CATALOG).encode()
+            server.reconnect_tick(0)
+            server.reconnect_tick(60)
+            self.assertFalse(s["error"])
+            self.assertEqual(self.receive("turn"), {"value": 1})
+            self.receive("brightness")
+            self.receive("ptReal")
+            server.scene_cache.clear()
+            s["on"] = False
+            server.wake()
+            self.assertEqual(self.heard(), [("turn", {"value": 0})])
+
     def test_scene_white_and_ask_on_the_wire(self):
         import test_scenes
         server.lights[DEV].update(sku="H805D")

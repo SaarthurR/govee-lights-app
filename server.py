@@ -301,7 +301,7 @@ def restore(k):
     if k not in paused or s["effect"] in ("scene", "white"):  # outside changes stay until the user resumes
         try:
             reconnect(k)
-        except OSError as e:
+        except (OSError, ValueError) as e:
             s["error"] = f"reconnect: {e}"
 
 
@@ -1581,7 +1581,13 @@ def update_loop():
 def reconnect(key):
     """Re-send power, brightness and per-bulb mode (after a power cut or a router change). Run discover() first."""
     with command_batch():
-        push(key, look(st[key]), remember=False, tile=st[key].get("tile"))
+        s = st[key]
+        if s["effect"] == "scene" and not s["on"]:
+            # Off must work even without a catalog. Scene packets can wake a light.
+            s["error"] = None
+            power(key, {"on": False})
+        else:
+            push(key, look(s), remember=False, tile=s.get("tile"))
     if st[key]["error"]:
         raise OSError(st[key]["error"])
 
@@ -2247,9 +2253,11 @@ def reconnect_tick(now):
         try:
             if k not in seen:
                 raise OSError("not found")
+            if st[k]["effect"] == "scene" and st[k]["on"]:
+                scene_catalog(lights[k]["sku"])  # refresh outside the lock, never during startup
             reconnect(k)  # clears the error
             retry.pop(k, None)
-        except (OSError, KeyError):  # KeyError: forgotten mid-try
+        except (OSError, KeyError, ValueError):  # forgotten light or unavailable scene
             n = retry.get(k, (0,))[0] + 1
             retry[k] = (n, now + (BACKOFF[n] if n < len(BACKOFF) else 120))
 
