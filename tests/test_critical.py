@@ -21,6 +21,7 @@ class CriticalPaths(unittest.TestCase):
         stack = ExitStack()
         self.addCleanup(stack.close)
         stack.enter_context(patch.multiple(server, DRY=False, lan_asked=True, lights={}, st={}, schedule={}, paused=set()))
+        stack.enter_context(patch.object(server.threading, "Timer"))  # step frames explicitly
         with server.lock:
             server.add_light(DEV, "Porch", "H6008", "127.0.0.1")  # a one-color bulb: plain commands, no stream thread
         self.light = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -83,6 +84,72 @@ class CriticalPaths(unittest.TestCase):
                         self.assertEqual(base64.b64decode(preview["rgb"])[i:i+len(rgb)], rgb)
                     colors = server.chroma_gamma(view["frame"], server.GAMMA.get("H805D"))
                     self.assertEqual(frame[6:-1], bytes(int(v) for c in colors for v in c))
+
+    def post(self, path, **body):
+        code, _, raw = self.call("/api/" + path, public=False, body={"light": DEV, **body})
+        self.assertEqual(code, 200, raw)
+        return json.loads(raw)
+
+    def receive(self, cmd):
+        msg = json.loads(self.light.recv(65535))["msg"]
+        self.assertEqual(msg["cmd"], cmd)
+        return msg["data"]
+
+    def test_native_backends_and_slot_limit(self):
+        colors = [[255, 0, 0], [0, 255, 0]]
+        for sku in ("H6840", "H6841"):
+            server.lights[DEV].update(sku=sku)
+            view = self.post("set", settings=dict(effect="chase", colors=colors, speed=.6))["lights"][DEV]
+            self.assertTrue(view["capabilities"]["cone"])
+            for _ in range(2):
+                self.assertEqual(self.receive("ptReal")["command"], server.encode_cone(6, colors, .6))
+        server.lights[DEV].update(sku="H705B", bulbs=72)
+        view = self.post("set", settings=dict(effect="paint", bulbs=colors))["lights"][DEV]
+        self.assertEqual(view["frame"], colors * 36)
+        self.assertEqual(self.receive("ptReal")["command"], server.drawing_from_colors(view["frame"]))
+        server.lights[DEV].update(sku="H70C5", bulbs=200)
+        with patch.object(server, "try_untested", True), patch.object(server.time, "time", return_value=100):
+            view = self.post("set", settings=dict(effect="pattern", colors=colors))["lights"][DEV]
+            self.receive("razer")
+            server.stream_frame(DEV, server.st[DEV], server.capability(DEV), 100 * server.FPS)
+            raw = base64.b64decode(self.receive("razer")["pt"])
+            self.assertEqual(len(view["frame"]), 44)
+            self.assertEqual(raw[5], 44)
+            self.assertEqual(raw[6:-1], bytes([255, 0, 0, 0, 255, 0] * 22))
+
+    def test_scene_white_and_ask_on_the_wire(self):
+        import test_scenes
+        server.lights[DEV].update(sku="H805D")
+        catalog = {"categories":server.filter_scene_catalog(test_scenes.CATALOG)}
+        with patch.object(server, "scene_cache", {"H805D":catalog}):
+            view = self.post("play-scene", scene="Forest")["lights"][DEV]
+            self.assertEqual(view["scene"], "Forest")
+            self.assertEqual([base64.b64decode(c).hex() for c in self.receive("ptReal")["command"]], test_scenes.VECTOR)
+            self.post("set", settings={"effect":"white","kelvin":3200})
+            self.assertEqual(self.receive("colorwc")["colorTemInKelvin"], 3200)
+            answer = dict(say="Off", actions=[dict(type="set", settings={"on":False})])
+            with patch.object(server, "ask_claude", return_value=answer), patch.object(server, "chat", {"turns":[]}):
+                self.post("ask", text="Off")
+                self.assertEqual(self.receive("turn"), {"value":0})
+
+    def test_saved_theme_sunset_day_once_and_fade(self):
+        day = server.dt.date(2026, 12, 20)
+        server.st[DEV]["on"] = False
+        colors = [[12, 34, 56]]
+        with patch.multiple(server, location=[37, -122], themes={}, fades={}, fired=set()):
+            self.post("theme", name="Dusk", settings=dict(effect="solid", colors=colors, brightness=80))
+            timer = dict(time="sunset-15", action="on", days=[day.weekday()], once=True, fade=True, theme="Dusk")
+            self.post("schedule", add=[timer])
+            at = server.when(timer["time"], day)
+            server.schedule_tick(at - server.dt.timedelta(minutes=1), at)
+            self.assertEqual(self.receive("colorwc")["color"], dict(zip("rgb", colors[0])))
+            self.assertEqual(self.receive("turn"), {"value":1})
+            self.assertEqual(self.receive("brightness"), {"value":1})
+            self.assertEqual(server.schedule[DEV]["timers"], [])
+            server.fade_tick(server.fades[DEV]["t0"] + server.FADE)
+            self.receive("colorwc")
+            self.assertEqual(self.receive("brightness"), {"value":80})
+            self.assertEqual(server.st[DEV]["brightness"], 80)
 
     def test_a_paired_phone_link_controls_the_light(self):
         self.assertEqual(self.call("/api/set", body=self.look(on=True))[0], 403)  # no link, no control
