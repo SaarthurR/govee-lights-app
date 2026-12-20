@@ -52,6 +52,11 @@ class SceneChecks(unittest.TestCase):
         finally:
             app.fav_scenes = favs
 
+    def test_reconnect_preserves_saved_scene_selection(self):
+        app.push('H805D', {'effect': 'scene', 'scene': 'Forest'}, tile='saved:Trees')
+        app.reconnect('H805D')
+        self.assertEqual(app.st['H805D']['tile'], 'saved:Trees')
+
     def test_forest_vector_and_boundaries(self):
         self.assertEqual([base64.b64decode(p).hex() for p in app.encode_scene(PARAM, 212)], VECTOR)
         for size in (1, 14, 15, 31, 32, 48):

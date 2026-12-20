@@ -1511,7 +1511,7 @@ def update_loop():
 
 def reconnect(key):
     """Re-send power, brightness and per-bulb mode (after a power cut or a router change). Run discover() first."""
-    push(key, look(st[key]), remember=False)
+    push(key, look(st[key]), remember=False, tile=st[key].get("tile"))
     if st[key]["error"]:
         raise OSError(st[key]["error"])
 
