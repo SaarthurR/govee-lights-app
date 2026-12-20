@@ -1449,10 +1449,13 @@ def launcher_config():
 
 
 PING = "https://us.i.posthog.com/i/v0/e/"
+COUNTED = __name__ == "__main__"  # only the real app counts: tests import this file and would add a new fake user every run
 PING_KEY = "phc_uUqzxV3xpsTFSgt3J8BQzSNw873NjX5kEWQKScPCj9qH"  # a write-only project key: it can send events, never read them
 
 
 def send_event(event):
+    if not COUNTED:
+        return False
     body = json.dumps({"api_key": PING_KEY, "event": event, "distinct_id": install_id,
                        "properties": {"$process_person_profile": False, "$geoip_disable": True, "version": APP_VERSION}}).encode()
     try:
