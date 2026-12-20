@@ -49,6 +49,26 @@ class FixChecks(unittest.TestCase):
         h.do_GET()
         return out[0]["lights"][k]
 
+    def test_slow_control_reply_does_not_block_streams(self):
+        sent = threading.Event()
+        frames = []
+
+        def slow_reply(handler, body, selected):
+            frame = threading.Thread(target=app.stream_frame,
+                                     args=("b", app.st["b"], app.capability("b"), 10 * app.FPS))
+            frames.append(frame)
+            frame.start()
+            handler.reply(200, sent.wait(.3))
+
+        with patch.object(app.H, "live_json", slow_reply), patch.object(app.time, "time", return_value=10), \
+                patch.object(app, "razer", side_effect=lambda k, data: sent.set() if k == "b" else None):
+            for path, settings in [("/api/set", {"effect": "march"}), ("/api/undo", {})]:
+                sent.clear()
+                status, streamed = self.post(path, dict(light="a", settings=settings))
+                frames[-1].join(1)
+                self.assertEqual(status, 200)
+                self.assertTrue(streamed, path)
+
     def test_power_toggle_resolves_inside_the_lock(self):
         class PendingPowerChange:
             def __enter__(self):

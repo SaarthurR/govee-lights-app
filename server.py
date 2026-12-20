@@ -3262,7 +3262,8 @@ class H(BaseHTTPRequestHandler):
             if self.path == "/api/play-scene":
                 play_scene(keys, body.get("scene"))
                 with lock:
-                    return self.reply(200, {"ok": True, "lights": {k: light_view(k) for k in keys if k in st}})
+                    views = {k: light_view(k) for k in keys if k in st}
+                return self.reply(200, {"ok": True, "lights": views})
             if self.path == "/api/set":
                 settings = dict(body.get("settings", {}))
                 theme = body.get("theme")
@@ -3291,7 +3292,10 @@ class H(BaseHTTPRequestHandler):
                              group_tile=tile is not None and len(keys) > 1)
                     if theme is not None:
                         save_theme(theme, updated)
-                    return self.live_json({"ok": True, "lights": {k: light_view(k) for k in keys}} | ({"theme": theme, "saved": themes[theme]} if theme is not None else {}), preview_light)
+                    response = {"ok": True, "lights": {k: light_view(k) for k in keys}}
+                    if theme is not None:
+                        response.update(theme=theme, saved=themes[theme])
+                return self.live_json(response, preview_light)
             if self.path == "/api/undo":
                 stop = body.get("stop") is True
                 with lock:
@@ -3299,7 +3303,8 @@ class H(BaseHTTPRequestHandler):
                         light_settings(k, undo_settings(k, stop))
                     for k in keys:
                         undo(k, stop=stop)
-                    return self.live_json({"ok": True, "lights": {k: light_view(k) for k in keys}}, preview_light)
+                    views = {k: light_view(k) for k in keys}
+                return self.live_json({"ok": True, "lights": views}, preview_light)
             if self.path == "/api/schedule":  # {"light", "add": [timer], "edit": [{"id", ...changes}], "delete": [id]}
                 with lock:
                     scheds = {k: dict(schedule[k], timers=list(schedule[k]["timers"])) for k in keys}
