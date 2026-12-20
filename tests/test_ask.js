@@ -5,7 +5,7 @@ const vm = require('node:vm');
 const html = fs.readFileSync(`${__dirname}/../index.html`, 'utf8');
 const extract = (start, end) => html.slice(html.indexOf(start), html.indexOf(end, html.indexOf(start)));
 const context = {
-  performance,
+  performance, AbortSignal,
   light: '', page: 'control', state: {lights: {}}, localStorage: {light: 'forgotten'},
   ids() { return Object.keys(context.state.lights); },
   pickTab(k) { context.light = k; },
@@ -43,10 +43,10 @@ drawContext.draw(); assert.equal(paintButton.disabled, false);
   // A setup POST must not resolve until the fresh selection is available.
   let release;
   Object.assign(context, {
-    fetch: async () => ({json: async () => ({ok: true})}),
+    fetch: async () => ({ok:true, json: async () => ({ok: true})}),
     refresh: () => new Promise(resolve => { release = resolve; }),
   });
-  vm.runInContext(extract('async function post(', 'const set ='), context);
+  vm.runInContext(extract('const OFFLINE', 'const set ='), context);
   let done = false;
   const posting = context.post('/api/lights', {}, null).then(() => { done = true; });
   await new Promise(resolve => setImmediate(resolve));
@@ -80,10 +80,9 @@ drawContext.draw(); assert.equal(paintButton.disabled, false);
   assert.equal(elements.noLights.hidden, false); // skipped setup still offers Find lights
   let reloaded = 0, cleared = 0;
   context.location = {reload() { reloaded++; }};
-  context.alertUI = message => { if (!message) cleared++; };
   let clock = 0, shown = 0;
   context.Date = {now: () => clock};
-  context.alertUI = message => { if (message) shown++; else cleared++; };
+  elements.linkDown = {set hidden(value) { if (value) cleared++; else shown++; }};
   const down = async () => { context.fetch = async () => { throw Error('restarting'); }; await context.refresh(); };
   const up = async version => { context.fetch = async () => ({ok: true, json: async () => ({lights: {}, update: {version}})}); await context.refresh(); };
   await up('old'); clock = 1000; await down(); clock = 4000; await down();
@@ -107,7 +106,7 @@ drawContext.draw(); assert.equal(paintButton.disabled, false);
   context.refresh = async () => { context.state.lights.a = {name: 'First'}; };
   Object.assign(context, {asking: false, bubble: element, expireIn() {}, loadThemes() {}, loadSchedule() {}, goChips() {},
     post: async () => { selected = context.light; return {say: 'Done'}; }});
-  vm.runInContext(extract('async function ask(', "fetch('/api/chat')"), context);
+  vm.runInContext(extract('async function ask(', "apiFetch('/api/chat')"), context);
   await context.ask('question');
   assert.equal(selected, 'a');
 

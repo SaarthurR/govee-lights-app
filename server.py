@@ -2622,6 +2622,25 @@ def phone_address(ip):
     return f"http://{name}:{PORT}"
 
 
+def refresh_phone_address():
+    global PHONE, PHONE_IP
+    try:  # A UDP connect selects the route without sending a packet.
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as route:
+            route.connect(("8.8.8.8", 80))
+            ip = route.getsockname()[0]
+    except OSError:
+        return
+    address = f"http://{ip}:{PORT}"
+    if address != PHONE_IP:
+        PHONE, PHONE_IP = phone_address(ip), address
+
+
+def phone_address_loop():
+    while True:
+        time.sleep(5)
+        refresh_phone_address()
+
+
 def set_phone_access(body):
     global phone_enabled, phone_secret, phone_multiple, phone_device, phone_old_link
     with lock:
@@ -2780,8 +2799,11 @@ class H(BaseHTTPRequestHandler):
                              "img-src 'self' data:; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'")
         if getattr(self, "phone_session", ""):
             self.send_header("Set-Cookie", f"{PHONE_COOKIE}={self.phone_session}; Path=/; Max-Age=34560000; Secure; HttpOnly; SameSite=Lax")
-        self.end_headers()
-        self.wfile.write(data)
+        try:
+            self.end_headers()
+            self.wfile.write(data)
+        except (BrokenPipeError, ConnectionResetError):  # Phone gave up during a network change.
+            self.close_connection = True
 
     def accepts_gzip(self):
         weights = {}
@@ -3282,18 +3304,13 @@ class PhoneHandler(H):
 
 
 def main():
-    global PREVIEWS, PHONE, PHONE_IP, phone_tunnel
+    global PREVIEWS, phone_tunnel
     PREVIEWS = json.dumps(previews()).encode()
     load()
     if lan_open():
         wake()
-    me = "localhost"
-    try:  # which address the phone should use; a UDP connect sends no packet
-        u = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); u.connect(("8.8.8.8", 80)); me = u.getsockname()[0]; u.close()
-    except OSError:
-        pass
-    PHONE_IP = f"http://{me}:{PORT}"
-    PHONE = phone_address(me)
+    refresh_phone_address()
+    threading.Thread(target=phone_address_loop, daemon=True).start()
     if os.name == "nt":  # scheduled tasks start below normal priority; frames then land late and uneven
         import ctypes
         ctypes.windll.kernel32.SetPriorityClass(ctypes.windll.kernel32.GetCurrentProcess(), 0x8000)  # ABOVE_NORMAL
@@ -3316,10 +3333,11 @@ def main():
             threading.Thread(target=Server(("127.0.0.1", PORT), H).serve_forever, daemon=True).start()
         except OSError:
             pass  # Linux refuses the second bind and already blocks intruders
-        phone_server = PhoneServer(("127.0.0.1", 0), PhoneHandler)
-        phone_tunnel = Tunnel(SAVE.resolve().with_suffix(".phone-tunnel"), phone_server.server_address[1])
-        threading.Thread(target=phone_server.serve_forever, daemon=True).start()
-        phone_tunnel.configure(phone_enabled)
+        if not DRY:  # A copied state must never take over the owner's relay.
+            phone_server = PhoneServer(("127.0.0.1", 0), PhoneHandler)
+            phone_tunnel = Tunnel(SAVE.resolve().with_suffix(".phone-tunnel"), phone_server.server_address[1])
+            threading.Thread(target=phone_server.serve_forever, daemon=True).start()
+            phone_tunnel.configure(phone_enabled)
         if (update.HERE / ".launcher.json").exists():
             # An older launch.py still in memory installs main by itself unless this file exists; launch.py ignores it now.
             (update.HERE / ".auto-update-off").touch()

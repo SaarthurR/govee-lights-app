@@ -144,8 +144,8 @@ class Tunnel:
                 "-o", f'UserKnownHostsFile="{known.as_posix()}"', "-o", "GlobalKnownHostsFile=none",
                 "-o", "StrictHostKeyChecking=yes",
                 "-o", "HostKeyAlgorithms=ssh-ed25519", "-o", "BatchMode=yes", "-o", "IdentitiesOnly=yes",
-                "-o", "IdentityAgent=none", "-o", "ExitOnForwardFailure=yes", "-o", "ConnectTimeout=10",
-                "-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=3",
+                "-o", "IdentityAgent=none", "-o", "ExitOnForwardFailure=yes", "-o", "ConnectTimeout=5",
+                "-o", "ServerAliveInterval=2", "-o", "ServerAliveCountMax=2",
                 "-R", f"1:127.0.0.1:{self.port}", f"nomatch@{HOST}"]
 
     def connect(self):
@@ -156,7 +156,7 @@ class Tunnel:
             proc = self.process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                                   stdin=subprocess.DEVNULL, text=True, **HIDDEN)
         close_job = lambda: None
-        timer = threading.Timer(25, proc.kill)  # if SSH never announces a URL
+        timer = threading.Timer(7, proc.kill)  # if SSH never announces a URL
         timer.daemon = True
         try:
             close_job = windows_job(proc)
@@ -193,4 +193,4 @@ class Tunnel:
             with self.cv:
                 if self.enabled:
                     self.error = problem
-                    self.cv.wait(timeout=5)
+                    self.cv.wait(timeout=1)

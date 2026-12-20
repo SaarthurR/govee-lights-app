@@ -12,7 +12,7 @@ const view = () => run('state.lights.a');
 const json = value => ({ok:true, json:async () => value});
 const context = vm.createContext({
   light:'a', state:{lights:{a:light(true), b:light(true)}}, ids:()=>['a', 'b'], where:()=>context.light,
-  lead:()=>context.light, performance,
+  lead:()=>context.light, performance, AbortSignal,
   fetch: (path, init) => init?.method === 'POST'
     ? new Promise(resolve => writes.push({path, body:JSON.parse(init.body), resolve})) : waiting(reads),
   toast: (...args) => toasts.push(args),
@@ -106,5 +106,25 @@ run('confirmedLights = state.lights');
   assert.equal(restore.body.stop, true);
   restore.resolve(json({ok:true, lights:{a:original, b:original}})); await stopped;
   assert.equal(context.state.lights.a.tile, 'saved:Ocean');
+  // A stalled response must release the queue without replaying dependent taps.
+  const requests = [];
+  context.updStep = '';
+  context.AbortSignal = {timeout(ms) {
+    assert.ok(ms > 3000 && ms <= 5000);
+    return AbortSignal.timeout(10);
+  }};
+  context.fetch = (_, init) => {
+    const signal = init.signal;
+    requests.push(signal);
+    return new Promise((_, reject) => signal?.addEventListener('abort', () => reject(signal.reason)));
+  };
+  const stalled = run('set({on:false})'), queued = run('set({on:true})');
+  assert.ok(requests[0], 'write needs a deadline');
+  await Promise.race([Promise.all([stalled, queued]), new Promise((_, reject) =>
+    setTimeout(() => reject(Error('write queue stuck')), 100))]);
+  assert.equal(run('controlWrites.length'), 0);
+  assert.match(toasts.at(-1)[0], /confirm/i);
+  assert.equal(requests.length, 2);
+  assert.ok(requests[1], 'reconciliation on Wi-Fi needs a deadline');
   console.log('Live controls: stale polls, reconciliation, rollback, throttled edits, target isolation and queued scene restore on All passed.');
 })().catch(error => { console.error(error); process.exitCode = 1; });

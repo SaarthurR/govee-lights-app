@@ -11,7 +11,7 @@ const colored = [[[255, 0, 0], [0, 160, 0], [255, 255, 255]]];
 const ctx = vm.createContext({
   posts, lookNames: {}, NAMES: {}, clips: [clip], setTimeout,
   cur: () => ({colors: [[255, 0, 0], [0, 160, 0], [255, 255, 255]], speed: .3, amount: .5}),
-  fetch: async (url, o) => {
+  apiFetch: async (url, o) => {
     if (o) posts.push(url);
     return {ok: true, json: async () => url === '/api/previews' ? {groups: [], effects: {wave: []}} : {wave: colored}};
   },

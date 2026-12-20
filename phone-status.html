@@ -108,7 +108,9 @@
     }
     addEventListener('online', retry);
     if (issue === 'offline') action.onclick = retry;
-    setInterval(retry, 4000);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) retry(); });
+    addEventListener('pageshow', event => { if (event.persisted) retry(); });
+    setInterval(retry, 2000);
   }
 </script>
 </body>

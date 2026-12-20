@@ -126,6 +126,7 @@
   .pages button { position:relative; display:flex; align-items:center; gap:6px; min-height:44px; padding:0 12px; border:0; background:none; font:inherit; font-size:0.9375rem; font-weight:500; color:var(--mute); cursor:pointer; }
   .pages button.on { color:var(--ink); }
   .pages button.on::after { content:""; position:absolute; left:12px; right:12px; bottom:-1px; height:2px; border-radius:1px; background:var(--ink); }
+  #linkDown { position:fixed; top:calc(8px + env(safe-area-inset-top)); left:50%; transform:translateX(-50%); z-index:51; width:max-content; max-width:90%; padding:10px 14px; border-radius:var(--r); background:var(--bad); color:var(--on-ink); pointer-events:none; }
   #toast { position:fixed; left:50%; bottom:calc(24px + env(safe-area-inset-bottom)); transform:translate(-50%, 20px); background:var(--ink); color:var(--on-ink); padding:12px 16px; border-radius:var(--r); font-size:0.875rem; max-width:calc(100% - 32px); opacity:0; pointer-events:none; transition:opacity 150ms var(--ease-out), transform 150ms var(--ease-out); z-index:20; box-shadow:var(--shadow-pop); }
   #toast.show { opacity:1; transform:translate(-50%, 0); transition-duration:200ms; }
   #toast.bad { background:var(--bad); }
@@ -797,6 +798,7 @@
 </style>
 </head>
 <body data-view="control">
+<div id="linkDown" role="alert" hidden></div>
 <div id="boot" role="progressbar" aria-label="Starting"><img class="upd-icon" src="/docs/icon-192.png" alt=""><p id="bootSay">Connecting to the app</p><div class="bar"><i id="bootBar"></i></div></div>
 <main>
   <header>
@@ -1303,16 +1305,23 @@ function toast(msg, bad, act) {  // act = [label, fn]: one button in the toast, 
 }
 const where = () => light === 'all' ? 'all lights' : nameOf(light);
 const OFFLINE = 'Can’t reach the app. Check it’s still running on your computer.';
+function apiFetch(path, options, ms = 15000) {
+  // The signal stays active through response.json(), even if only the headers arrived.
+  return fetch(path, {...options, signal:AbortSignal.timeout(ms)});
+}
 async function post(path, body, okMsg, reconcile = true) {
   try {
     const sent = performance.now();
-    const r = await fetch(path, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({light, ...body})});
+    const control = !reconcile || path === '/api/set' || path === '/api/undo';
+    const ms = control ? 4500 : path === '/api/ask' ? 75000 : 30000;
+    const r = await apiFetch(path, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({light, ...body})}, ms);
     const j = await r.json();
+    if ((!r.ok || !reconcile && !j.ok) && !j.error) throw Error('Unconfirmed change');
     if (j.preview && j.preview.light === lead()) acceptPreview(j, sent, false);
     if (j.error) toast(j.error, true); else if (okMsg) toast(okMsg);
     if (reconcile) await refresh();
     return j;
-  } catch (e) { toast(OFFLINE, true); }
+  } catch (e) { toast(reconcile ? OFFLINE : 'Couldn’t confirm changes. Check the lights before trying again.', true); }
 }
 const set = (settings, msg, options) => queueControl('/api/set', {settings, ...(options?.tile ? {tile:options.tile} : {})}, msg || `Updated ${where()}`, options);
 const undo = () => queueControl('/api/undo', {}, 'Went back one step');
@@ -1421,6 +1430,12 @@ async function writeControls() {
   }
   controlEpoch++;
   controlWrites.shift(); writingControl = false;
+  if (!result) {  // Later edits depend on a write whose outcome is unknown.
+    for (const pending of controlWrites.splice(0)) {
+      clearTimeout(pending.timer);
+      pending.resolve();
+    }
+  }
   drawControls();
   item.resolve(result);
   if (!result?.lights) refresh();
@@ -1475,7 +1490,7 @@ function stripFrames(tile, frames) {
   }
   if (!look) return frames;
   const key = JSON.stringify([look, N]);
-  if (!stripClips.has(key)) stripClips.set(key, fetch('/api/clip', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({settings: look, bulbs: N})})
+  if (!stripClips.has(key)) stripClips.set(key, apiFetch('/api/clip', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({settings: look, bulbs: N})})
     .then(r => r.ok ? r.json() : Promise.reject()).then(r => r.frames).catch(() => { stripClips.delete(key); return frames; }));
   return stripClips.get(key);
 }
@@ -1569,7 +1584,7 @@ function animate(ts) {
 }
 async function loadPreviews() {
   try {
-    const response = await fetch('/api/previews');
+    const response = await apiFetch('/api/previews');
     if (!response.ok) throw new Error('Previews unavailable');
     const p = await response.json();
     bootStep('looks');
@@ -1660,7 +1675,7 @@ function ringPending(scroll = true) {  // new themes or timers Claude made while
   }
 }
 async function loadThemes() {
-  const reading = ++themesRead, response = await fetch('/api/themes');
+  const reading = ++themesRead, response = await apiFetch('/api/themes');
   if (!response.ok) throw new Error('Themes unavailable');
   const list = await response.json();
   bootStep('themes');
@@ -1861,7 +1876,7 @@ function drawScheduleUse() {
 async function loadSchedule() {
   const epoch = scheduleEpoch, target = light;
   try {
-    const d = await (await fetch('/api/schedule')).json();
+    const d = await (await apiFetch('/api/schedule')).json();
     if (epoch !== scheduleEpoch || target !== light) return;
     scheduleReadFor = target;
     const key = JSON.stringify([light, d]); if (key === schedKey) return; schedKey = key;  // unchanged: keep the rows and focus
@@ -1999,7 +2014,7 @@ async function adaptEffects() {  // re-render effect previews in the current col
   if (!colors?.length) return;
   const key = JSON.stringify([colors, s.speed, s.amount]); if (key === fxKey) return; fxKey = key;
   try {
-    const r = await fetch('/api/effect-previews', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({colors, speed:s.speed, amount:s.amount})});
+    const r = await apiFetch('/api/effect-previews', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({colors, speed:s.speed, amount:s.amount})});
     if (!r.ok) throw new Error('Effect previews unavailable');
     const clipsBy = await r.json();
     if (key !== fxKey) return;
@@ -2982,7 +2997,7 @@ function fixLight() {  // keep the picked light valid when lights are added, ren
 }
 async function loadGovee() {
   try {
-    govee = await (await fetch('/api/govee')).json();
+    govee = await (await apiFetch('/api/govee')).json();
     $('disconnectGovee').hidden = !govee.connected; $('goveeGroup').hidden = !govee.connected;
     $('connectGovee').textContent = govee.connected ? 'Refresh Govee' : 'Connect Govee account';
     $('goveeStatus').textContent = govee.connected ? 'Connected.' : '';
@@ -3033,7 +3048,7 @@ async function loadOnlightScenes() {
   scenesFor = dev;
   if (!dev) return;
   try {
-    const r = await fetch('/api/govee-scenes?light=' + encodeURIComponent(dev));
+    const r = await apiFetch('/api/govee-scenes?light=' + encodeURIComponent(dev));
     const j = await r.json();
     if (dev !== light || reading !== onlightRead) return;
     if (j.error) { scenesFor = ''; $('sceneStatus').textContent = j.error; return; }
@@ -3056,7 +3071,7 @@ async function loadGoveeScenes() {
   if (!dev || dev === 'all') { $('goveeSceneNote').textContent = 'Pick one light to read its Govee scenes.'; return; }
   $('goveeSceneNote').textContent = 'Reading Govee scenes…';
   try {
-    const j = await (await fetch('/api/govee/scenes', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({light:dev})})).json();
+    const j = await (await apiFetch('/api/govee/scenes', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({light:dev})})).json();
     if (light !== dev || reading !== sceneRead) return;
     $('goveeSceneNote').textContent = j.error || j.note || (j.scenes.length ? '' : 'Govee has no scenes for this light.');
     $('goveeScenes').replaceChildren(...(j.scenes || []).map(scene => {
@@ -3330,7 +3345,7 @@ function optBar(box, o, name) {
     r.addEventListener('input', () => { clearTimeout(t); t = setTimeout(async () => {
       o.look.speed = +r.value; o.querySelector('small').textContent = optMeta(o.look);
       post('/api/set', {settings: {speed: o.look.speed}, again: true}, null);
-      try { o.clip.frames = (await (await fetch('/api/clip', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({settings: o.look})})).json()).frames || o.clip.frames; } catch (_) {}
+      try { o.clip.frames = (await (await apiFetch('/api/clip', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({settings: o.look})})).json()).frames || o.clip.frames; } catch (_) {}
     }, 120); });
   }
   bar.querySelector('[data-a=back]').onclick = async () => {
@@ -3349,7 +3364,7 @@ function wait(text) {
 }
 function stopAsk() {
   const id = asking; if (!id) return;
-  asking = false; fetch('/api/ask/stop', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({id})}).catch(() => {});
+  asking = false; apiFetch('/api/ask/stop', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({id})}).catch(() => {});
   queued.splice(0).forEach(([, b]) => b.remove());
   const b = $('log').querySelector('.busy') || bubble('note', '', true); b.className = 'msg note'; b.textContent = 'Stopped.';
   askMode();
@@ -3359,7 +3374,7 @@ function askMode() {
   b.disabled = !hasText && !stop;
   b.classList.toggle('stop', stop); b.setAttribute('aria-label', stop ? 'Stop' : 'Send');
 }
-fetch('/api/chat').then(r => r.json()).then(drawChat).catch(() => {});
+apiFetch('/api/chat').then(r => r.json()).then(drawChat).catch(() => {});
 $('askText').addEventListener('input', askMode);
 $('askForm').onsubmit = e => { e.preventDefault(); const t = $('askText').value.trim(); if (t) ask(t); else stopAsk(); };
 
@@ -3642,10 +3657,9 @@ async function refresh(quick) {  // quick = only the bulbs; the rest of the page
   if (reopeningPhone) return;
   const sent = performance.now();
   const read = ++stateRead, epoch = controlEpoch, target = light;
-  const controller = state?.phone_access?.remote ? new AbortController() : null;
-  const timeout = controller && setTimeout(() => controller.abort(), 6000);
+  const started = Date.now();
   try {
-    const response = await fetch('/api/state?light=' + encodeURIComponent(target || 'all'), {signal:controller?.signal});
+    const response = await apiFetch('/api/state?light=' + encodeURIComponent(target || 'all'), {}, 4000);
     if (reopeningPhone) return;
     if (response.status === 403 && response.headers?.get('X-Lights-Response') === '1') {
       reopeningPhone = true; location.replace('/'); return;
@@ -3668,18 +3682,20 @@ async function refresh(quick) {  // quick = only the bulbs; the rest of the page
     confirmedFlags = Object.fromEntries(Object.keys(flagPaths).map(k => [k, incoming[k]]));
     state = incoming; overlayControls(); draw(); bootStep('state');
   }
-  catch (e) { if (epoch !== controlEpoch || read < stateApplied || target !== light) return;
-    newSince = 0; downSince ||= Date.now();
+  catch (e) { if (read < stateApplied || reopeningPhone) return;
+    newSince = 0; downSince ||= started;
     // a restart is back in a few seconds (an update restarts twice on a Mac): keep quiet until it is clearly gone
     if (updStep === 'installing' && $('updTitle').textContent !== 'Almost done…') { $('updTitle').animate?.([{opacity: 0}, {opacity: 1}], 200); $('updTitle').textContent = 'Almost done…'; }
-    if (Date.now() - downSince < (updStep === 'installing' || restarting ? 30000 : 5000)) return;
-    if (location.protocol === 'https:' && typeof navigator !== 'undefined' && navigator.serviceWorker?.controller) {
-      reopeningPhone = true; location.replace('/'); return;
-    }
-    disconnected = true; bootEnd('Can’t reach the app'); alertUI(location.protocol === 'https:' ? 'Can’t reach the app. Check the computer is awake and your link is current.' : 'Can’t reach the app. Check this computer is awake and on the same Wi-Fi.', ''); return; }
-  finally { if (timeout) clearTimeout(timeout); }
+    if (Date.now() - downSince < (updStep === 'installing' || restarting ? 30000 : 4000)) return;
+    if (disconnected) return;
+    disconnected = true;
+    bootEnd('Can’t reach the app');
+    $('linkDown').textContent = location.protocol === 'https:' ? 'Link lost. Reconnecting…' : 'Link lost. Check Wi-Fi. Retrying…';
+    $('linkDown').hidden = false;
+    return;
+  }
   downSince = 0;
-  if (disconnected) { alertUI('', ''); disconnected = false; }
+  if (disconnected) { $('linkDown').hidden = true; disconnected = false; }
   if (quick) return;
   if (serverVersion && state.update?.version !== serverVersion) {  // new version: reload once its server has stayed up a moment
     restarting = true; newSince ||= Date.now();
@@ -3726,7 +3742,7 @@ function refreshLists() {  // other phones and Claude change these too; each red
       .finally(() => { readingThemes = false; });
   }
   if (!$('askCard').hidden && performance.now() - chatAt > 5000) {
-    chatAt = performance.now(); fetch('/api/chat').then(r => r.json()).then(drawChat).catch(() => {});
+    chatAt = performance.now(); apiFetch('/api/chat').then(r => r.json()).then(drawChat).catch(() => {});
   }
 }
 // Launch bar: show real start-up progress while waiting, then fill and fade into the app.
@@ -3741,6 +3757,8 @@ function bootStep(id) {
   if (bootSeen.size === BOOT.length) bootEnd('Ready');
 }
 function bootTick() {
+  // Optional lists retry independently. Don't lock working controls behind them.
+  if (bootSeen.has('lights') && performance.now() > 4000) return bootEnd('Loading looks…');
   const [id, text] = BOOT[bootI];
   if (bootSeen.has(id)) { $('bootSay').textContent = text; bootFill(.2 + .7 * ++bootI / BOOT.length); }
   else bootFill(bootAt + (.2 + .7 * (bootI + 1) / BOOT.length - bootAt) * .1);
@@ -3763,7 +3781,14 @@ if (location.protocol === 'https:' && navigator.serviceWorker) {
   navigator.serviceWorker.register('/phone-worker.js', {updateViaCache:'none'}).catch(() => {});
 }
 if (document.documentElement.dataset.shell) {
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
+  function resumeLink() {
+    if (document.hidden) return;
+    listsAt = -Infinity;
+    refresh();
+  }
+  document.addEventListener('visibilitychange', resumeLink);
+  addEventListener('pageshow', event => { if (event.persisted) resumeLink(); });
+  addEventListener('online', resumeLink);
 }
 // Let the header leave in normal flow before switching on the sticky overlay.
 {
