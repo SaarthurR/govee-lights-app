@@ -311,11 +311,18 @@ def send(key, cmd, data):
     with lock:
         if cmd == "razer" and (not capability(key)["razer"] or key in paused or resting):
             return
-        if cmd == "turn":
-            command_at[key] = time.monotonic()
-        if not DRY:
-            lan_gate()
-            sock.sendto(json.dumps({"msg": {"cmd": cmd, "data": data}}).encode(), ((lights.get(key) or found[key])["ip"], 4003))
+        with wire:
+            if resting and threading.current_thread() is not restorer:
+                return
+            transmit(key, cmd, data)
+
+
+def transmit(key, cmd, data):
+    if cmd == "turn":
+        command_at[key] = time.monotonic()
+    if not DRY:
+        lan_gate()
+        sock.sendto(json.dumps({"msg": {"cmd": cmd, "data": data}}).encode(), ((lights.get(key) or found[key])["ip"], 4003))
 
 
 def checksum(data):
@@ -1070,7 +1077,7 @@ def push(key, p, remember=True, *, persist=True, tile=None, group_tile=False):
             m["uses"] = m.get("uses", 0) + 1
         if persist:
             save()
-    if s["on"] and not white and not failed:
+    if s["on"] and not white and not failed and not resting:
         if "on" in p and not DRY:  # a power command makes the light reload its own last look; an ARM sent before that is undone
             threading.Timer(ARM_WAIT, arm, (key,)).start()
         else:
@@ -1475,47 +1482,156 @@ def reconnect(key):
         raise OSError(st[key]["error"])
 
 
-resting = False  # the Mac is going to sleep or the app is quitting: no stream until resume()
+resting = False
+wire = threading.Lock()  # only held for a datagram, never for pacing, disk, discovery or HTTP
+sleep_id = 0
+restorer = None
+
+
+def power_log(event, results):
+    detail = " | ".join(f"{lights.get(k, {}).get('name', short(k))!r} {v}" for k, v in results.items())
+    print(dt.datetime.now().isoformat(timespec="seconds"), event, detail, flush=True)
+
+
+def rest_command(k, s):
+    if k in paused or s["effect"] in ("scene", "white"):
+        return None
+    if s["on"]:
+        cap = capability(k)
+        if not cap["razer"]:
+            if not cap.get("drawing") or s["effect"] in ("solid", "pattern", "paint"):
+                return None
+        # One sample of a moving effect can happen to be uniform. Check the actual palette.
+        colors = (s.get("bulbs") if s["effect"] == "paint" else None) or s["colors"]
+        if s["effect"] == "solid":
+            colors = colors[:1]
+        if s["effect"] not in ("custom", "rainbow", "shimmer", "comet") and colors and all(c == colors[0] for c in colors):
+            rgb = dim(colors[:1], s["brightness"])[0]
+            return "colorwc", {"color": dict(zip("rgb", rgb)), "colorTemInKelvin": 0}
+    return "turn", {"value": 0}
 
 
 def rest():
-    """Before sleep or quit. A light that loses the stream falls back to whatever Govee Home last set, so a one-color look
-    is held as that color; any other streamed look can't run without us, so that light turns off (resume() brings it back).
-    Static drawing lights hold their own look and need no shutdown command."""
-    global resting
-    resting = True
+    """Stop all producers before the first off. Send the whole group twice before waiting for replies."""
+    global resting, sleep_id, restorer
+    with wire:
+        resting = True
+        sleep_id += 1
+        restorer = None
+        cycle = sleep_id
+    pending = {}
+    results = {}
     for k, s in list(st.items()):
-        if k in paused or s["effect"] == "scene" or s["on"] and not capability(k)["razer"]:
-            continue  # white, outside changes, Govee scenes, basic colors and static drawings already hold
         try:
-            f = render(s, 0, capability(k)["bulbs"])
-            if s["on"] and s["effect"] != "custom" and all(c == f[0] for c in f):
-                send(k, "colorwc", {"color": dict(zip("rgb", dim([[int(v) for v in s["colors"][0]]], s["brightness"])[0])), "colorTemInKelvin": 0})
-            else:
-                send(k, "turn", {"value": 0})
-        except (OSError, KeyError):
-            pass
+            cmd = rest_command(k, s)
+        except (KeyError, TypeError, ValueError, IndexError):
+            cmd = "turn", {"value": 0}  # a broken look must not strand the other lights
+        if cmd:
+            pending[k] = cmd
+        else:
+            results[k] = "unchanged"
+    for attempt in range(1, 5):
+        if not pending:
+            break
+        targets = {}
+        for k, (cmd, data) in pending.items():
+            label = "off" if cmd == "turn" else f"hold {tuple(data['color'].values())}"
+            try:
+                with wire:
+                    if cycle != sleep_id or not resting:
+                        return
+                    transmit(k, cmd, data)
+                results[k] = f"{label} attempt {attempt} unconfirmed" if not DRY else f"dry {label}"
+                targets[lights[k]["ip"]] = k
+            except (OSError, KeyError) as e:
+                results[k] = f"{label} attempt {attempt} failed {e}"
+        if DRY:
+            break
+        time.sleep(GAP)
+        if attempt == 1 or not targets:
+            continue
+        try:
+            colors = {}
+            for addr, on in statuses(targets, timeout=0.5, colors=colors):
+                k = targets[addr]
+                cmd, data = pending[k]
+                matched = not on if cmd == "turn" else on and colors.get(addr) == data["color"]
+                if matched:
+                    results[k] = results[k].replace("unconfirmed", "confirmed")
+                    del pending[k]
+        except OSError:
+            pass  # no reply port or Wi-Fi: keep sending the remaining commands
+    power_log("rest", results)
 
 
-def resume(wait=20):
-    """After wake: each light gets its look back the moment it answers at its saved address (Wi-Fi takes a few seconds
-    to return; a fixed wait plus a 3 s scan made this ~10 s). One that never answers is retried by reconnect_tick."""
-    global resting
+def resume(wait=20, cycle=None):
+    """Wait for Wi-Fi, restore power/brightness, then arm all streams together."""
+    global resting, restorer
+    if cycle is None:
+        cycle = sleep_id
     left = {d["ip"]: k for k, d in list(lights.items()) if k in st}
     answered = []
     end = time.monotonic() + wait
-    while left and time.monotonic() < end:
+    while left and cycle == sleep_id and time.monotonic() < end:
         try:
             answered += [left.pop(addr) for addr, _ in statuses(list(left))]
-        except OSError:  # no network yet
+        except OSError:
             pass
         if left:
             time.sleep(0.5)
-    resting = False
-    for k in answered:
-        restore(k)
-    for k in left.values():
-        st[k]["error"] = "no answer"
+    results = {}
+    with wire:
+        if cycle != sleep_id:
+            return
+        restorer = threading.current_thread()
+    streams = []
+    expected = {}
+    try:
+        for k in left.values():
+            if k in st:
+                st[k]["error"] = "no answer"
+                results[k] = "no answer, retry pending"
+        for k in answered:
+            if cycle != sleep_id or k not in st:
+                continue
+            s = st[k]
+            if k in paused and s["effect"] not in ("scene", "white"):
+                results[k] = "paused"
+                continue
+            try:
+                restore(k)
+                if s["on"] and k not in paused and per_bulb(capability(k)) and not s["error"]:
+                    streams.append(k)
+                results[k] = s["effect"] if s["on"] else "off"
+                expected[lights[k]["ip"]] = (k, s["on"])
+            except (OSError, ValueError, KeyError) as e:
+                s["error"] = f"restore: {e}"
+                results[k] = "failed"
+        if streams and not DRY:
+            time.sleep(ARM_WAIT)
+    finally:
+        with lock:
+            with wire:
+                if cycle == sleep_id:
+                    resting = False
+                    restorer = None
+            if cycle == sleep_id:
+                for k in streams:
+                    arm(k)
+        confirmed = set()
+        if expected and not DRY and cycle == sleep_id:
+            try:
+                for addr, on in statuses(expected, timeout=0.5):
+                    k, wanted = expected[addr]
+                    if on == wanted:
+                        confirmed.add(k)
+            except OSError:
+                pass
+        for k in answered:
+            if k in results and results[k] != "paused":
+                status = "power confirmed" if k in confirmed else "unconfirmed"
+                results[k] += " " + (st.get(k, {}).get("error") or status)
+        power_log("resume" if cycle == sleep_id else "resume cancelled", results)
 
 
 def watch_sleep():
@@ -1541,12 +1657,12 @@ def watch_sleep():
         elif msg == 0xE0000270:  # kIOMessageCanSystemSleep
             iokit.IOAllowPowerChange(root[0], arg)
         elif msg == 0xE0000300:  # kIOMessageSystemHasPoweredOn
-            threading.Thread(target=resume, daemon=True).start()
+            threading.Thread(target=resume, kwargs={"cycle": sleep_id}, daemon=True).start()
 
     callback, port, notifier = CB(on_power), ctypes.c_void_p(), ctypes.c_uint()
     root.append(iokit.IORegisterForSystemPower(None, ctypes.byref(port), callback, ctypes.byref(notifier)))
     if not root[0]:
-        print("sleep watch: could not register")
+        print("sleep watch: could not register", flush=True)
         return
     cf.CFRunLoopAddSource(cf.CFRunLoopGetCurrent(), iokit.IONotificationPortGetRunLoopSource(port), ctypes.c_void_p.in_dll(cf, "kCFRunLoopDefaultMode"))
     cf.CFRunLoopRun()
@@ -1881,7 +1997,7 @@ def repeated_changes(events):
 
 def observe_power(dev, power, now, stamp):
     with lock:
-        if dev not in st:
+        if resting or dev not in st:
             return
         previous = observed.get(dev)
         observed[dev] = (power, stamp)
@@ -1931,26 +2047,34 @@ def observe_power(dev, power, now, stamp):
         save()
 
 
-def statuses(addrs):
+def statuses(addrs, timeout=2, colors=None):
     """Ask each address for devStatus; yield (ip, on) as replies come in, for up to 2 seconds."""
+    if DRY:
+        return
     lan_gate()
     left = set(addrs)
-    with scan_lock:  # scans and devStatus share the reply port
+    if not scan_lock.acquire(timeout=timeout):
+        return
+    try:
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as r:
             r.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             r.bind(("", 4002)); r.settimeout(0.5)
             for addr in left:
                 r.sendto(b'{"msg":{"cmd":"devStatus","data":{}}}', (addr, 4003))
-            end = time.monotonic() + 2
+            end = time.monotonic() + timeout
             while left and time.monotonic() < end:
                 try:
                     raw, addr = r.recvfrom(4096)
                     power = parse_status(raw)
                     if addr[0] in left and power is not None:
                         left.discard(addr[0])
+                        if colors is not None:
+                            colors[addr[0]] = json.loads(raw)["msg"]["data"].get("color")
                         yield addr[0], power
                 except socket.timeout:
                     pass
+    finally:
+        scan_lock.release()
 
 
 def status_loop():
