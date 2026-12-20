@@ -139,6 +139,24 @@ class AnywhereChecks(unittest.TestCase):
         server.set_phone_access({'rotate': True})
         self.assertEqual(self.call('/', cookie=cookie, headers=conditional)[0], 403)
 
+    def test_remote_views_keep_pairing_and_network_details_local(self):
+        cookie = self.pair()
+        device = dict(name="Lamp", sku="H805D", ip="127.0.0.1")
+        state = dict(server.DEFAULT, history=[], frame=[], error="send: 127.0.0.1", said="private answer")
+        with patch.multiple(server, lights={"a": device}, st={"a": state}, schedule={}, found={},
+                            PHONE="private.local", PHONE_IP="127.0.0.1", location=[12.34, 56.78]), \
+                patch.object(server, "push"):
+            local = json.loads(self.call("/api/state", public=False)[2])
+            self.assertTrue(local["phone_access"]["link"].endswith(self.link))
+            for path, data in (("/api/state", None), ("/api/set", {"light":"a", "settings":{"on":False}})):
+                status, _, raw = self.call(path, cookie=cookie, body=data)
+                self.assertEqual(status, 200)
+                view = json.loads(raw)
+                self.assertEqual(view["lights"]["a"]["name"], "Lamp")
+                for private in (self.link, "private.local", "127.0.0.1", "private answer"):
+                    self.assertFalse(private.encode() in raw, path)
+            self.assertIs(json.loads(self.call("/api/schedule", cookie=cookie)[2])["location"], True)
+
     def test_state_forecasts_only_the_selected_animated_light(self):
         cookie = self.pair()
         devices = {k: {"name": k, "sku": "H805D"} for k in ("a", "b")}

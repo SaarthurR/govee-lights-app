@@ -3560,7 +3560,7 @@ function closeHomeGuide() { $('homeSheet').close(); }
 $('homeSheet').addEventListener('close', () => $('homeArrow').toggleAttribute('hidden', true));
 function syncPhone() {
   const access = state?.phone_access || {}, toggle = $('phoneAnywhere');
-  $('versionRow').hidden = !!access.remote;
+  $('phoneBtn').hidden = $('phoneSettingsRow').hidden = $('versionRow').hidden = !!access.remote;
   toggle.disabled = phoneChanging || !!access.remote;
   if (!phoneChanging) toggle.checked = !!access.enabled;
   $('phoneAccessHint').textContent = 'Use the app away from home. ' +

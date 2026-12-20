@@ -2802,7 +2802,7 @@ class PhoneServer(Server):
     public = True
 
 
-def light_view(key, frame=True, device=None):
+def light_view(key, frame=True, device=None, *, remote=False):
     s = st[key].copy()
     history = s.pop("history")[:]
     view = s if frame else {k: v for k, v in s.items() if k != "frame"}
@@ -2818,6 +2818,11 @@ def light_view(key, frame=True, device=None):
         view["frame"] = render(s, 0, capability(key)["bulbs"])
         view["before_white"] = next((h["effect"] for h in reversed(history) if h.get("effect") not in ("white", "scene")), "solid")
     device = lights[key] if device is None else device
+    if remote:
+        device = {k: v for k, v in device.items() if k != "ip"}
+        view.pop("said", None)
+        if view["error"]:
+            view["error"] = "Light unavailable"
     return view | {"undo": len(history), "short": short(key), "paused": key in paused,
                    "reconnecting": bool(s["error"]) and retry.get(key, (0,))[0] < len(BACKOFF)} | device | {
                        "capabilities": capability(key), "untested": device.get("sku") in UNTESTED, "known": device.get("sku") in MODELS}
@@ -3021,7 +3026,7 @@ class H(BaseHTTPRequestHandler):
             for k, sc in schedule.items():
                 n = next_run(sc["timers"], now)
                 out[k] = dict(sc, next=n and {"at": n[0].isoformat(timespec="minutes"), "id": n[1]["id"]})
-            return self.reply(200, out | {"sunset": ss.strftime("%H:%M") if ss else "", "location": location,
+            return self.reply(200, out | {"sunset": ss.strftime("%H:%M") if ss else "", "location": bool(location) if self.public else location,
                 "outside": {k: {"events": outside.get(k, []), "warnings": repeated_changes([e for e in outside.get(k, []) if e["at"] >= week_ago])} for k in lights}})
         if self.path == "/api/chat":
             return self.reply(200, chat_view())
@@ -3031,12 +3036,12 @@ class H(BaseHTTPRequestHandler):
             show = parse_qs(urlparse(self.path).query).get("light", ["all"])[0]
             saved = list(lights.items())
             allowed = lan_allowed()
-            views = {k: light_view(k, show in ("all", k), d) for k, d in saved if k in st}
+            views = {k: light_view(k, show in ("all", k), d, remote=self.public) for k, d in saved if k in st}
             return self.live_json({"lights": views,
                                     "found": [{"id": k, "sku": d["sku"], "short": short(k),
                                                "variable": capability(k).get("variable", False), "max": capability(k).get("max", N)}
                                               for k, d in found.items() if k not in lights],
-                                    "n": N, "phone": PHONE, "phone_ip": PHONE_IP, "phone_access": self.phone_access(), "themes_revision": themes_revision, "version": VERSION, "claude": CLAUDE, "ask": ask_on, "untested": try_untested, "extra_dim": extra_dim, "ping": ping_on, "fav_scenes": fav_scenes, "model_ask": model_ask, "model_uses": MODEL_USES, "update": update.settings(APP_VERSION),
+                                    "n": N, "phone": None if self.public else PHONE, "phone_ip": None if self.public else PHONE_IP, "phone_access": self.phone_access(), "themes_revision": themes_revision, "version": VERSION, "claude": CLAUDE, "ask": ask_on, "untested": try_untested, "extra_dim": extra_dim, "ping": ping_on, "fav_scenes": fav_scenes, "model_ask": model_ask, "model_uses": MODEL_USES, "update": update.settings(APP_VERSION),
                                     "lan": {"asked": lan_open(), "allowed": allowed, "fallback": allowed is False and fallback_app()}},
                                   next(iter(views), "") if show == "all" else show)
         if self.path == "/api/previews":
@@ -3067,7 +3072,7 @@ class H(BaseHTTPRequestHandler):
 
     def phone_access(self):
         if self.public:
-            return {"enabled": True, "remote": True, "link": f"{self.phone_origin}/phone/{invite_secret(self.phone_token)}"}
+            return {"enabled": True, "remote": True}
         with lock:
             origin = phone_tunnel and phone_tunnel.url
             active_since = time.monotonic() - 60
@@ -3262,7 +3267,7 @@ class H(BaseHTTPRequestHandler):
             if self.path == "/api/play-scene":
                 play_scene(keys, body.get("scene"))
                 with lock:
-                    views = {k: light_view(k) for k in keys if k in st}
+                    views = {k: light_view(k, remote=self.public) for k in keys if k in st}
                 return self.reply(200, {"ok": True, "lights": views})
             if self.path == "/api/set":
                 settings = dict(body.get("settings", {}))
@@ -3292,7 +3297,7 @@ class H(BaseHTTPRequestHandler):
                              group_tile=tile is not None and len(keys) > 1)
                     if theme is not None:
                         save_theme(theme, updated)
-                    response = {"ok": True, "lights": {k: light_view(k) for k in keys}}
+                    response = {"ok": True, "lights": {k: light_view(k, remote=self.public) for k in keys}}
                     if theme is not None:
                         response.update(theme=theme, saved=themes[theme])
                 return self.live_json(response, preview_light)
@@ -3303,7 +3308,7 @@ class H(BaseHTTPRequestHandler):
                         light_settings(k, undo_settings(k, stop))
                     for k in keys:
                         undo(k, stop=stop)
-                    views = {k: light_view(k) for k in keys}
+                    views = {k: light_view(k, remote=self.public) for k in keys}
                 return self.live_json({"ok": True, "lights": views}, preview_light)
             if self.path == "/api/schedule":  # {"light", "add": [timer], "edit": [{"id", ...changes}], "delete": [id]}
                 with lock:
