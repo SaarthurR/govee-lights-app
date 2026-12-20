@@ -127,6 +127,23 @@ class FixChecks(unittest.TestCase):
             self.assertEqual(app.themes["Night"]["effect"], "chase")
             self.assertEqual(len(app.schedule["a"]["timers"]), 1)
 
+    def test_invalid_request_types_do_not_apply(self):
+        for route, body in [
+            ("set", {"light":"a", "settings":[]}),
+            ("theme", {"name":[], "light":"a"}),
+            ("theme/delete", {"name":False}),
+            ("clip", {"settings":False}),
+            ("schedule/use", {"light":"a", "use":"false"}),
+            ("ask/use", {}),
+            ("location", {"auto":[], "lat":1, "lon":2}),
+            ("set", {"light":"a", "again":1, "settings":{"on":True}}),
+            ("schedule", {"light":"a", "add":[None]}),
+        ]:
+            with self.subTest(route=route, body=body):
+                code, result = self.post("/api/" + route, body)
+                self.assertEqual(code, 400, result)
+                self.assertTrue(result["error"])
+
     def test_background_restart_after_exception(self):
         job = MagicMock(side_effect=[RuntimeError(), SystemExit()])
         job.__name__ = "test"

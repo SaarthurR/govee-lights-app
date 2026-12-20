@@ -3130,9 +3130,23 @@ class H(BaseHTTPRequestHandler):
                     if not (phone_enabled and compare_digest(self.phone_token, phone_secret)
                             and (phone_multiple or compare_digest(self.phone_device, phone_device))):
                         return self.reply(403, {"error": "Open the current link from Lights."})
-            body = json.loads(raw or "{}")
+            body = json.loads(raw)
             if not isinstance(body, dict):
                 raise ValueError("send a JSON object")
+            for field in ("toggle", "again", "stop", "use", "auto", "replace", "rotate", "multiple", "enabled"):
+                if field in body and type(body[field]) is not bool:
+                    raise ValueError(f"{field} must be true or false.")
+            if body.get("light") is None:
+                body.pop("light", None)  # Ask works without a selection
+            for field in ("name", "new", "id", "text", "light", "scene"):
+                if field in body and not isinstance(body[field], str):
+                    raise ValueError(f"{field} must be text.")
+            if "settings" in body and not isinstance(body["settings"], dict):
+                raise ValueError("Send settings as a JSON object.")
+            if self.path in ("/api/ask/use", "/api/schedule/use") and "use" not in body:
+                raise ValueError("Choose whether to enable this feature.")
+            if self.path.startswith("/api/theme") and not body.get("name", "").strip():
+                raise ValueError("Give the theme a name.")
             if self.path in ("/api/set", "/api/play-scene", "/api/ask", "/api/undo"):
                 use_tick(dt.date.today().isoformat())
             if self.path == "/api/phone-access":
@@ -3239,8 +3253,8 @@ class H(BaseHTTPRequestHandler):
                 apply_answer({"say": "", "actions": [{"type": "rename_theme", "name": body.get("name"), "new": body.get("new")}]}, [])
                 return self.reply(200, {"ok": True})
             if self.path == "/api/theme/delete":
-                themes.pop(str(body.get("name", "")), None)
                 with lock:
+                    themes.pop(body["name"], None)
                     save()
                 return self.reply(200, {"ok": True})
             if self.path == "/api/chat/clear":
@@ -3377,7 +3391,7 @@ class H(BaseHTTPRequestHandler):
             self.reply(404, {"error": "unknown endpoint"})
         except subprocess.TimeoutExpired:
             self.reply(504, {"error": "Claude took too long. Try again."})
-        except (ValueError, TypeError, KeyError, OverflowError) as e:
+        except (ValueError, TypeError, KeyError, OverflowError, RecursionError) as e:
             self.reply(400, {"error": str(e)})
         except Exception as e:  # never leave the phone hanging without an answer
             code = getattr(e, "errno", None)
