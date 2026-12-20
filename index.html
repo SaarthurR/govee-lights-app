@@ -1266,7 +1266,8 @@ function addHapticLabel(el) {
 }
 function syncHaptics() {
   $('hapticsRow').hidden = !(IOS || touchHaptics.matches);
-  $('sliderTicks').hidden = IOS || !touchHaptics.matches;
+  if (IOS) return;  // iPhone sliders have no tick modes
+  $('sliderTicks').hidden = !touchHaptics.matches;
   $('sliderTicks').querySelectorAll('button').forEach(b => {
     const on = (b.dataset.ticks === 'percent') === percentTicks;
     b.classList.toggle('on', on);
@@ -1280,7 +1281,8 @@ hapticsOn.onchange = () => {
   else document.querySelectorAll('label.haptic').forEach(label => label.remove());
   syncHaptics();
 };
-$('sliderTicks').onclick = e => {
+if (IOS) $('sliderTicks').remove();
+else $('sliderTicks').onclick = e => {
   if (!e.target.dataset.ticks) return;
   percentTicks = e.target.dataset.ticks === 'percent';
   keep('sliderTicks', percentTicks ? 'percent' : null);
@@ -3633,8 +3635,7 @@ function syncPhone() {
   $('phoneBtn').hidden = $('phoneSettingsRow').hidden = $('versionRow').hidden = !!access.remote;
   toggle.disabled = phoneChanging || !!access.remote;
   if (!phoneChanging) toggle.checked = !!access.enabled;
-  $('phoneAccessHint').textContent = 'Use the app away from home. ' +
-    (access.remote ? 'Change this on home Wi-Fi.' : 'Keep this computer awake.');
+  $('phoneAccessHint').textContent = access.remote ? 'Manage on your home Wi-Fi.' : 'Use the app away from home. Keep this computer awake.';
   $('phoneAccessError').hidden = !!access.remote || !access.error;
   $('phoneAccessError').textContent = access.error || '';
   if (!$('qrBox').open) return;
