@@ -29,6 +29,18 @@ class Rest(unittest.TestCase):
         app.SAVE = self.old_save
         self.tmp.cleanup()
 
+    def test_power_logs_omit_names_and_network_errors(self):
+        app.lights["on"].update(name="Private room", ip="127.0.0.1")
+        with patch("builtins.print") as log, patch.object(app, "transmit", side_effect=OSError("127.0.0.1")), \
+                patch.object(app, "statuses", side_effect=lambda addrs: [(a, False) for a in addrs]):
+            app.rest()
+            app.resume()
+        for event in ("rest", "resume"):
+            detail, = [c.args[-1] for c in log.call_args_list if c.args[1] == event]
+            self.assertNotIn("Private room", detail)
+            self.assertNotIn("127.0.0.1", detail)
+            self.assertIn("failed", detail)
+
     def test_rest_holds_one_color_looks_and_turns_the_rest_off(self):
         with patch.object(app, "transmit") as send:
             app.rest()

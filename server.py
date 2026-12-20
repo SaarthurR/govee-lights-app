@@ -1527,7 +1527,7 @@ wake_edits = set()  # commands blocked after discovery need the latest saved loo
 
 
 def power_log(event, results):
-    detail = " | ".join(f"{lights.get(k, {}).get('name', short(k))!r} {v}" for k, v in results.items())
+    detail = " | ".join(results.values())
     print(dt.datetime.now().isoformat(timespec="seconds"), event, detail, flush=True)
 
 
@@ -1582,7 +1582,7 @@ def rest():
                 results[k] = f"{label} attempt {attempt} unconfirmed" if not DRY else f"dry {label}"
                 targets[lights[k]["ip"]] = k
             except (OSError, KeyError) as e:
-                results[k] = f"{label} attempt {attempt} failed {e}"
+                results[k] = f"{label} attempt {attempt} failed {type(e).__name__}"
         if DRY:
             break
         time.sleep(GAP)
@@ -1679,7 +1679,7 @@ def resume(wait=20, cycle=None):
         for k in answered:
             if k in results and results[k] != "paused":
                 status = "power confirmed" if k in confirmed else "unconfirmed"
-                results[k] += " " + (st.get(k, {}).get("error") or status)
+                results[k] += " " + ("failed" if st.get(k, {}).get("error") else status)
         power_log("resume" if cycle == sleep_id else "resume cancelled", results)
 
 
