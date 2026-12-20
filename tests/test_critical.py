@@ -158,7 +158,9 @@ class CriticalPaths(unittest.TestCase):
         day = server.dt.date(2026, 12, 20)
         server.st[DEV]["on"] = False
         colors = [[12, 34, 56]]
-        with patch.multiple(server, location=[37, -122], themes={}, fades={}, fired=set()):
+        # sunset pinned to the test's date: CI clocks run in UTC, where Cupertino's sunset falls on the next day
+        evening = lambda d, where=None: server.dt.datetime(d.year, d.month, d.day, 17)
+        with patch.multiple(server, location=[37, -122], themes={}, fades={}, fired=set(), sunset=evening):
             self.post("theme", name="Dusk", settings=dict(effect="solid", colors=colors, brightness=80))
             timer = dict(time="sunset-15", action="on", days=[day.weekday()], once=True, fade=True, theme="Dusk")
             self.post("schedule", add=[timer])
