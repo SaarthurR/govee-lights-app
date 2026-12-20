@@ -190,7 +190,9 @@ class ModelChecks(unittest.TestCase):
                 frame = app.render(settings, 1.7, n)
                 self.assertEqual(len(frame), n)
                 self.assertEqual(app.razer_frame(frame)[5], n)
-        with patch.object(app, "send") as send, patch.object(app.time, "sleep", side_effect=InterruptedError):
+        # This test runs one tick. A real clock boundary would correctly discard a late frame.
+        with patch.object(app.time, "time", return_value=10), patch.object(app, "send") as send, \
+                patch.object(app.time, "sleep", side_effect=InterruptedError):
             with self.assertRaises(InterruptedError):
                 app.streamer()
             self.assertEqual({c.args[0] for c in send.call_args_list}, {"H805D", "H619A"})
@@ -261,7 +263,9 @@ class ModelChecks(unittest.TestCase):
         app.add_light("floor", "Floor", "H16C0", "192.168.0.22")
         app.push("neon", dict(on=True, effect="solid", colors=[[82, 0, 10]]))
         app.push("floor", dict(on=True, effect="solid", colors=[[82, 0, 10]]))
-        with patch.object(app, "send") as send, patch.object(app.time, "sleep", side_effect=InterruptedError):
+        # This test runs one tick. A real clock boundary would correctly discard a late frame.
+        with patch.object(app.time, "time", return_value=10), patch.object(app, "send") as send, \
+                patch.object(app.time, "sleep", side_effect=InterruptedError):
             with self.assertRaises(InterruptedError):
                 app.streamer()
             neon_raw = [base64.b64decode(c.args[2]["pt"]) for c in send.call_args_list if c.args[0] == "neon"][-1]
