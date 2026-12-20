@@ -318,6 +318,8 @@ def send(key, cmd, data, *, streaming=False):
             return
         with wire:
             if resting and threading.current_thread() is not restorer:
+                if restorer is not None:
+                    wake_edits.add(key)
                 return
             transmit(key, cmd, data)
 
@@ -1511,7 +1513,8 @@ def update_loop():
 
 def reconnect(key):
     """Re-send power, brightness and per-bulb mode (after a power cut or a router change). Run discover() first."""
-    push(key, look(st[key]), remember=False, tile=st[key].get("tile"))
+    with lock:
+        push(key, look(st[key]), remember=False, tile=st[key].get("tile"))
     if st[key]["error"]:
         raise OSError(st[key]["error"])
 
@@ -1520,6 +1523,7 @@ resting = False
 wire = threading.Lock()  # only held for a datagram, never for pacing, disk, discovery or HTTP
 sleep_id = 0
 restorer = None
+wake_edits = set()  # commands blocked after discovery need the latest saved look at release
 
 
 def power_log(event, results):
@@ -1617,6 +1621,7 @@ def resume(wait=20, cycle=None):
     with wire:
         if cycle != sleep_id:
             return
+        wake_edits.clear()
         restorer = threading.current_thread()
     streams = []
     expected = {}
@@ -1633,6 +1638,7 @@ def resume(wait=20, cycle=None):
                 results[k] = "paused"
                 continue
             try:
+                wake_edits.discard(k)
                 restore(k)
                 cap = capability(k)
                 if s["on"] and k not in paused and (per_bulb(cap) or cap.get("cone")) and not s["error"]:
@@ -1652,7 +1658,15 @@ def resume(wait=20, cycle=None):
                     restorer = None
             if cycle == sleep_id:
                 for k in streams:
-                    arm(k)
+                    if k not in wake_edits:
+                        arm(k)
+                for k in wake_edits.intersection(st):
+                    try:
+                        reconnect(k)
+                        expected[lights[k]["ip"]] = (k, st[k]["on"])
+                        results[k] = st[k]["effect"] if st[k]["on"] else "off"
+                    except (OSError, ValueError, KeyError) as e:
+                        st[k]["error"] = f"restore: {e}"
         confirmed = set()
         if expected and not DRY and cycle == sleep_id:
             try:

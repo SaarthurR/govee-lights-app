@@ -121,6 +121,24 @@ class Rest(unittest.TestCase):
             self.assertTrue(app.resting)
             self.assertEqual(send.call_count, 4)
 
+    def test_off_during_wake_reaches_already_restored_light(self):
+        import threading
+        addr = app.lights["on"]["ip"] = "127.0.0.1"
+        app.rest()
+        restore = app.restore
+
+        def restore_then_tap(k):
+            restore(k)
+            tap = threading.Thread(target=app.push, args=(k, {"on": False}))
+            tap.start()
+            tap.join(1)
+
+        with patch.object(app, "lights", {"on": app.lights["on"]}), \
+                patch.object(app, "statuses", return_value=[(addr, False)]), \
+                patch.object(app, "restore", side_effect=restore_then_tap), patch.object(app, "transmit") as sent:
+            app.resume()
+        self.assertEqual(sent.call_args, call("on", "turn", {"value": 0}))
+
     def test_wake_restarts_cone_motion(self):
         addr = "127.0.0.1"
         app.add_light("tree", "Tree", "H6840", addr)
