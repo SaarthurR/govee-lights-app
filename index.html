@@ -3427,14 +3427,19 @@ function optionCards(list) {
   $('log').appendChild(box); $('log').scrollTop = $('log').scrollHeight;
 }
 async function tryOption(box, o, name) {
-  if (o.classList.contains('on')) return;
-  const j = await post('/api/set', {settings: {...o.look, on: true}, again: !!optBefore}, null);
-  if (!j?.ok) return;
-  optBefore = true;
+  if (box.pending || o.classList.contains('on') && optBefore?.light === light) return;
+  const trial = optBefore?.light === light ? optBefore : {light};
+  box.pending = true;
+  try {
+    const j = await queueControl('/api/set', {settings: {...o.look, on: true}, again: trial === optBefore}, null, trial);
+    if (!j?.ok) return;
+  } finally { box.pending = false; }
+  optBefore = trial;
   document.querySelectorAll('.opt').forEach(x => x.classList.toggle('on', x === o));
   box.classList.remove('kept'); optBar(box, o, name);
 }
 function optBar(box, o, name) {
+  const trial = optBefore;
   document.querySelectorAll('.optbar').forEach(x => x.remove());
   const bar = document.createElement('div'); bar.className = 'optbar';
   const speedy = !NO_SPEED.includes(o.look.effect);
@@ -3446,17 +3451,23 @@ function optBar(box, o, name) {
     const r = $('optSpeed'); r.value = o.look.speed ?? 1; wireRange(r); let t;
     r.addEventListener('input', () => { clearTimeout(t); t = setTimeout(async () => {
       o.look.speed = +r.value; o.querySelector('small').textContent = optMeta(o.look);
-      post('/api/set', {settings: {speed: o.look.speed}, again: true}, null);
+      if (optBefore !== trial || box.pending || !bar.isConnected) return;
+      queueControl('/api/set', {settings: {speed: o.look.speed}, again: true}, null, trial);
       try { o.clip.frames = (await (await apiFetch('/api/clip', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({settings: o.look})})).json()).frames || o.clip.frames; } catch (_) {}
     }, 120); });
   }
   bar.querySelector('[data-a=back]').onclick = async e => {
     const back = e.currentTarget;
-    back.disabled = true;
-    if (optBefore && (await post('/api/undo', {}, 'Put your old look back'))?.ok) { optBefore = null; o.classList.remove('on'); bar.remove(); }
-    else back.disabled = false;
+    if (box.pending || optBefore !== trial) return;
+    box.pending = back.disabled = true;
+    try {
+      if ((await queueControl('/api/undo', {}, 'Put your old look back', trial))?.ok) {
+        optBefore = null; o.classList.remove('on'); bar.remove();
+      }
+    } finally { box.pending = back.disabled = false; }
   };
   bar.querySelector('[data-a=keep]').onclick = () => {
+    if (box.pending || optBefore !== trial) return;
     optBefore = null; box.classList.add('kept'); toast(`Kept ${name}`);
     bar.classList.add('kept'); bar.innerHTML = `<span class="grow kept-note">Using <b></b></span><button class="btn" data-a="save">Save as theme</button>`;
     bar.querySelector('b').textContent = name; bar.querySelector('[data-a=save]').onclick = e => saveOnce(e.currentTarget);

@@ -122,6 +122,19 @@ drawContext.draw(); assert.equal(paintButton.disabled, false);
   await context.ask('question');
   assert.equal(selected, 'a');
 
+  // Two taps while the phone is waiting must create only one option trial.
+  let finishTrial, trials = 0;
+  const trial = () => { trials++; return new Promise(resolve => { finishTrial = resolve; }); };
+  const options = vm.createContext({light:'a', post:trial, queueControl:trial,
+    document:{querySelectorAll:()=>[]}, optBar() {}});
+  vm.runInContext('let optBefore = null;' + extract('async function tryOption(', 'function optBar('), options);
+  const box = element(), card = {look:{effect:'wave'}, classList:{contains:()=>false}};
+  const first = options.tryOption(box, card, 'Wave');
+  const second = options.tryOption(box, card, 'Wave');
+  assert.equal(trials, 1);
+  finishTrial({ok:true});
+  await Promise.all([first, second]);
+
   // macOS Local Network step: stays while not allowed (each poll of /api/state), goes on by itself once it is.
   let now = 0, steps = 0, closed = 0, posted = [];
   const lan = l => { context.state = {lights: {}, lan: l}; context.needLan(); };
