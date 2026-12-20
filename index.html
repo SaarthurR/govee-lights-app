@@ -1308,6 +1308,11 @@ const where = () => light === 'all' ? 'all lights' : nameOf(light);
 const OFFLINE = 'Can’t reach the app. Check it’s still running on your computer.';
 function apiFetch(path, options, ms = 15000, controller) {
   // The signal stays active through response.json(), even if only the headers arrived.
+  if (!AbortSignal.timeout) {
+    controller ||= new AbortController();
+    setTimeout(() => controller.abort(), ms);
+    return fetch(path, {...options, signal:controller.signal});
+  }
   const deadline = AbortSignal.timeout(ms);
   if (controller) deadline.addEventListener('abort', () => controller.abort(), {once:true});
   return fetch(path, {...options, signal:controller?.signal || deadline});

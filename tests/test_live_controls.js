@@ -30,6 +30,13 @@ run(section('let disconnected =', '// A poll refreshes'));
 run('confirmedLights = state.lights');
 
 (async () => {
+  // Browsers with AbortController but no AbortSignal.timeout must still start polling.
+  context.AbortSignal = {};
+  const startup = run("apiFetch('/api/chat')");
+  reads.shift()(json({}));
+  await startup;
+  timers.clear();
+  context.AbortSignal = AbortSignal;
   const old = run('refresh(true)');
   const oldSignal = run('stateRequest.signal');
   const power = run('set({on:false})');
