@@ -806,6 +806,14 @@ def tile_id(value):
             return value
 
 
+def write_state(path, data):
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.touch(mode=0o600, exist_ok=True)
+    tmp.chmod(0o600)
+    tmp.write_text(json.dumps(data))
+    tmp.replace(path)
+
+
 def save():
     global themes_revision, saved_themes
     data = {k: {"look": look_snapshot(s), "history": s["history"]} for k, s in st.items()}
@@ -827,12 +835,15 @@ def save():
     data["_lan_asked"] = lan_asked
     data["_phone_access"] = {"enabled": phone_enabled, "secret": phone_secret,
                              "multiple": phone_multiple, "device": phone_device, "old": phone_old_link}
-    tmp = SAVE.with_suffix(".tmp")
     try:
-        tmp.touch(mode=0o600, exist_ok=True)
-        tmp.chmod(0o600)
-        tmp.write_text(json.dumps(data))
-        tmp.replace(SAVE)  # atomic, so a crash mid-write never loses the saved look
+        write_state(SAVE, data)
+        # Restore content without ever reviving a revoked phone link or cloud key.
+        try:
+            content = {k: data[k] for k in (*st, "_lights", "_themes", "_schedule",
+                                             "_location", "_try_untested", "_extra_dim", "_paused")}
+            write_state(SAVE.with_name(SAVE.name + ".recovery"), content)
+        except OSError as e:
+            print("could not save recovery copy:", type(e).__name__)
         if themes != saved_themes:
             themes_revision += 1
             saved_themes = themes.copy()
@@ -856,12 +867,22 @@ def load():
         data = json.loads(SAVE.read_text())
     except OSError:
         return
-    except ValueError:
-        keep_bad()
-        return
+    except (ValueError, RecursionError):
+        data = None
     if not isinstance(data, dict):
         keep_bad()
-        return
+        data = {}
+    if any(not isinstance(data.get(k), dict) for k in ("_lights", "_themes", "_schedule")):
+        try:
+            recovery = json.loads(SAVE.with_name(SAVE.name + ".recovery").read_text())
+        except (OSError, ValueError, RecursionError):
+            recovery = None
+        if isinstance(recovery, dict) and isinstance(recovery.get("_lights"), dict):
+            keep_bad()
+            for k in (*recovery.get("_lights", {}), "_lights", "_themes", "_schedule",
+                      "_location", "_try_untested", "_extra_dim", "_paused"):
+                if k in recovery and (k not in data or k in ("_lights", "_themes", "_schedule") and not isinstance(data[k], dict)):
+                    data[k] = recovery[k]
     def section(name):
         nonlocal bad
         value = data.get(name, {})

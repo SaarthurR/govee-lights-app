@@ -113,6 +113,20 @@ class FixChecks(unittest.TestCase):
     def timer(self, time, action="on", id=None):
         return app.clean_timer(dict(time=time, action=action), dict(id=id or time))
 
+    def test_recover_last_saved_user_content(self):
+        app.st["a"]["effect"] = "march"
+        app.themes["Night"] = {"effect": "chase"}
+        app.schedule["a"]["timers"].append(self.timer("18:00"))
+        self.assertTrue(app.save())
+        for broken in ('{"_lights":', '{}', '{"_themes":null}'):
+            app.SAVE.write_text(broken)
+            for table in (app.st, app.lights, app.themes, app.schedule):
+                table.clear()
+            app.load()
+            self.assertEqual(app.st["a"]["effect"], "march")
+            self.assertEqual(app.themes["Night"]["effect"], "chase")
+            self.assertEqual(len(app.schedule["a"]["timers"]), 1)
+
     def test_bad_state_sections_keep_original_and_good_sections(self):
         for bad in ("not json", "[]"):
             app.SAVE.write_text(bad)

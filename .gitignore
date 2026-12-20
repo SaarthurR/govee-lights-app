@@ -10,3 +10,5 @@ state-scenes.tmp
 *.phone-tunnel/
 AGENTS.md
 CLAUDE.md
+
+state.json.*
