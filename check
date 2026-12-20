@@ -1,0 +1,60 @@
+#!/bin/bash
+# The one gate: tests, then lint/build, then a look step for UI apps. The exit code is the verdict.
+# usage: ./check [--install-hook]   (--install-hook: every git push runs ./check first)
+# It finds npm scripts (test, lint, typecheck, build) and tests/test_*.py by itself. Add project steps at the bottom.
+cd "$(git rev-parse --show-toplevel 2>/dev/null || dirname "$0")" || exit 1
+
+if [ "$1" = --install-hook ]; then
+  h=$(git rev-parse --git-common-dir)/hooks/pre-push
+  [ -e "$h" ] && { echo "check: $h already exists, left alone"; exit 0; }
+  printf '#!/bin/sh\n# The one gate. Never --no-verify.\ncd "$(git rev-parse --show-toplevel)" || exit 1\n[ -x ./check ] || exit 0\nexec ./check\n' >"$h" &&
+    chmod +x "$h" && echo "check: installed $h"; exit
+fi
+
+fail=0
+step() {   # step <name> <command...>: quiet on success, last 30 lines on failure
+  local name=$1 out; shift
+  if out=$("$@" 2>&1); then echo "ok    $name"; else printf 'FAIL  %s\n%s\n' "$name" "$(tail -30 <<<"$out")"; fail=1; fi
+}
+
+# 1 · tests   2 · lint / build
+if [ -f package.json ]; then
+  for s in $(node -p "Object.keys(require('./package.json').scripts||{}).join(' ')"); do
+    case $s in test|lint|typecheck|build) step "npm $s" npm run -s "$s";; esac
+  done
+fi
+ls tests/test_*.py >/dev/null 2>&1 && step "python tests" python3 -m unittest discover -s tests
+files() { git ls-files -co --exclude-standard "$@" 2>/dev/null; }
+py=$(files '*.py'); [ -n "$py" ] && step "python syntax" python3 -m py_compile $py
+for f in $(files '*.sh' check); do step "shell syntax $f" bash -n "$f"; done
+
+# 3 · look (UI apps, when scripts/look.mjs exists): start the app, screenshot 1440 + 390, stop it.
+# Set START and URL for this project. Open the shots before calling a UI change done.
+START="python3 -m http.server 4173"   # e.g. "npm run dev -- --port 4173"
+URL=http://localhost:4173
+if [ -f scripts/look.mjs ]; then
+  stop() { for c in $(pgrep -P "$1"); do stop "$c"; done; kill "$1" 2>/dev/null; }
+  if ! curl -fs "$URL" >/dev/null; then
+    $START >/dev/null 2>&1 & pid=$!; trap 'stop $pid' EXIT
+    for _ in $(seq 50); do curl -fs "$URL" >/dev/null && break; sleep 0.2; done
+  fi
+  step "look" node scripts/look.mjs "$URL"
+fi
+
+# Personal info and agent files that are tracked by git (this Mac only; CI has no guard)
+g=~/.config/git/push-guard.py; [ -f $g ] && step "push guard" python3 $g --audit .
+
+# 4 · bans: every live line of ./bans is "<regex><TAB><why>"; any match in a tracked file fails
+if [ -f bans ]; then
+  while IFS=$'\t' read -r re why; do
+    case $re in ''|'#'*) continue;; esac
+    step "ban: $why" sh -c '! git grep -nE "$1" -- . ":!bans" ":!check"' _ "$re"
+  done <bans
+fi
+
+# Project steps (same as CI .github/workflows/test.yml)
+for f in tests/*.js; do step "node $f" node "$f"; done
+step "install check" python3 tests/install_check.py
+
+[ $fail = 0 ] || { echo "check: FAIL"; exit 1; }
+echo "check: PASS (${SECONDS}s)"

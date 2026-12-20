@@ -1,0 +1,5 @@
+# Hard rules for this repo. One per line: <regex><TAB><why>. ./check fails on any match (this file and ./check are skipped).
+# A correction given twice becomes a line here, not a sentence in CLAUDE.md. Examples (remove the # to turn on):
+#console\.log\(	debug print left in
+#useEffect\(	React: derive state or use an event handler instead
+GOVEE_DRY.?=.?.0	never turn dry mode off in code or tests: real lights would get commands
