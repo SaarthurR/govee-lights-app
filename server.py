@@ -288,9 +288,9 @@ def wake():
     """Startup scan, then every saved look again, off lights too: a light that lost the stream (quit, update, sleep)
     may be playing an old Govee look, and the app must never say off while it is on. status_loop then checks."""
     try:
-        print("found:", {short(k): d["ip"] for k, d in discover().items()} or "no lights yet (turn on LAN Control in the Govee Home app)")
+        print("found:", len(discover()) or "no lights yet (turn on LAN Control in the Govee Home app)")
     except OSError as e:
-        print("scan failed:", e)
+        print("scan failed:", type(e).__name__)
     for k in list(st):
         restore(k)
 
@@ -838,7 +838,7 @@ def save():
             saved_themes = themes.copy()
         return True
     except OSError as e:
-        print("could not save:", e)
+        print("could not save:", type(e).__name__)
 
 
 def load():
@@ -851,7 +851,7 @@ def load():
                 shutil.copy2(SAVE, backup)
                 backup.chmod(0o600)
         except OSError as e:  # a read-only folder must not stop the app from starting
-            print("could not back up state.json:", e)
+            print("could not back up state.json:", type(e).__name__)
     try:
         data = json.loads(SAVE.read_text())
     except OSError:
@@ -2175,7 +2175,7 @@ def reconnect_loop():
         try:
             reconnect_tick(time.monotonic())
         except Exception as e:  # never let one bad try stop the loop
-            print("reconnect:", e)
+            print("reconnect:", type(e).__name__)
 
 
 def flash(dev, step=0.35):
@@ -2989,7 +2989,7 @@ class H(BaseHTTPRequestHandler):
                 if len(phone_seen) >= 100 and device not in phone_seen:
                     phone_seen.pop(min(phone_seen, key=phone_seen.get))
                 phone_seen[device] = now
-            self.phone_token, self.phone_origin, self.phone_device = phone_secret, origin, device
+            self.phone_token, self.phone_device = phone_secret, device
             return "ok"
 
     def allowed(self):
@@ -3358,7 +3358,7 @@ class H(BaseHTTPRequestHandler):
             if self.public:
                 print("Phone request failed:", type(e).__name__)
             else:
-                print("error:", self.path, repr(e))
+                print("Request failed:", type(e).__name__)
             self.reply(500, {"error": LAN_BLOCKED if sys.platform == "darwin" and code == errno.EHOSTUNREACH
                 else "Another app is using Govee's LAN port 4002. Close it, then tap Scan again." if code == errno.EADDRINUSE
                 else "Can't reach your lights. Check this computer is on the same Wi-Fi, then tap Reconnect." if isinstance(e, OSError)
@@ -3396,7 +3396,7 @@ def main():
     threading.Thread(target=fade_loop, daemon=True).start()
     threading.Thread(target=ping_loop, daemon=True).start()
     threading.Thread(target=status_loop, daemon=True).start()
-    print(f"Govee app: http://localhost:{PORT}   phone (same Wi-Fi): {PHONE}" + ("   DRY RUN, lights untouched" if DRY else "") + "   Ctrl+C to stop.")
+    print(f"Govee app: http://localhost:{PORT}" + ("   DRY RUN, lights untouched" if DRY else "") + "   Ctrl+C to stop.")
     if sys.platform == "darwin":
         threading.Thread(target=watch_sleep, daemon=True).start()
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))  # launchd and systemd stop the app with SIGTERM

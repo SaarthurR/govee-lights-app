@@ -8,6 +8,14 @@ from phone_access import Tunnel
 
 
 class PhoneLink(unittest.TestCase):
+    def test_startup_logs_counts_without_device_or_network_details(self):
+        with patch.object(server, "st", {}), patch("builtins.print") as log, \
+                patch.object(server, "discover", side_effect=[{"private": {"ip": "127.0.0.1"}}, OSError("private.local")]):
+            server.wake()
+            server.wake()
+        self.assertNotIn("127.0.0.1", str(log.call_args_list))
+        self.assertNotIn("private", str(log.call_args_list))
+
     def test_new_network_refreshes_fallback(self):
         with patch.object(server, 'PHONE_IP', 'http://10.1.1.1:8765'), patch.object(server, 'PHONE', 'old'), \
              patch.object(server.socket, 'socket') as sock, patch.object(server.socket, 'gethostbyname', side_effect=OSError):
