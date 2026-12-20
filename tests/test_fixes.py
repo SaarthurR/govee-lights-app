@@ -259,6 +259,15 @@ class FixChecks(unittest.TestCase):
         self.assertFalse(app.st["a"]["error"])
         self.assertFalse(app.outside.get("a"))  # ambiguous timing is not a warning event
 
+    def test_matching_option_still_undoes_wake(self):
+        app.push("a", dict(effect="wave", on=False))
+        app.st["a"]["history"] = []
+        trial = dict(light="a", settings=dict(effect="wave", on=True), again=False)
+        self.assertEqual(self.post("/api/set", trial)[0], 200)
+        self.assertTrue(app.st["a"]["on"])
+        self.assertEqual(self.post("/api/undo", dict(light="a"))[0], 200)
+        self.assertFalse(app.st["a"]["on"])
+
     def test_undo_after_trying_options_goes_back_to_off(self):
         app.push("a", dict(effect="solid", on=False))
         app.st["a"]["history"] = []

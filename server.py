@@ -3299,10 +3299,12 @@ class H(BaseHTTPRequestHandler):
                         if not fields or fields - {"speed", "amount", "brightness"}:
                             raise ValueError("Only speed, amount and brightness can be auto-saved.")
                         updated = clean(dict(themes[theme], **{f: settings[f] for f in fields}))
-                    for k, p in changes.items():  # again: another option card tried, so one Undo goes back to before the first
+                    # The first option explicitly sends again=false. Even a matching look may wake an off light.
+                    first_trial = body.get("again") is False
+                    for k, p in changes.items():
                         push(k, p, body.get("again") is not True, persist=theme is None,
                              tile=tile if tile else st[k].get("tile") if theme else None,
-                             group_tile=tile is not None and len(keys) > 1)
+                             group_tile=first_trial or (tile is not None and len(keys) > 1))
                     if theme is not None:
                         save_theme(theme, updated)
                     response = {"ok": True, "lights": {k: light_view(k, remote=self.public) for k in keys}}
