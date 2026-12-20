@@ -17,7 +17,7 @@ class LivePreview(unittest.TestCase):
                     self.assertEqual(preview["at"], now * 1000)
                     self.assertEqual(preview["fps"], fps)
                     self.assertEqual(preview["tick"], int(now * fps) - 1)
-                    self.assertFalse(preview["blend"])
+                    self.assertNotIn("blend", preview)
                     blob = base64.b64decode(preview["rgb"], validate=True)
                     stride = n * 3
                     self.assertEqual(len(blob), (3 * fps + 2) * stride)

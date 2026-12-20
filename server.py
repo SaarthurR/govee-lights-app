@@ -569,10 +569,7 @@ def scene_frame(key, colors=None):
 def razer(key, raw):
     if not capability(key)["razer"]:
         return
-    x = 0
-    for v in raw:
-        x ^= v
-    send(key, "razer", {"pt": base64.b64encode(bytes(raw + [x])).decode()})
+    send(key, "razer", {"pt": base64.b64encode(bytes(raw + [checksum(raw)])).decode()})
 
 
 def drawing(key, colors, *, streaming=False):
@@ -1219,7 +1216,7 @@ def live_preview(s, now):
     tick = int(now * fps) - 1
     frames = bytes(int(v) for i in range(tick, tick + 3 * fps + 2)
                    for rgb in render(s, i / fps, cap["bulbs"]) for v in rgb)
-    return {"at": now * 1000, "tick": tick, "fps": fps, "blend": False,
+    return {"at": now * 1000, "tick": tick, "fps": fps,
             "rgb": base64.b64encode(frames).decode("ascii")}
 
 
@@ -1393,12 +1390,6 @@ def fade_tick(now):
                 s["error"] = f"fade: {e}"
 
 
-def fade_loop():
-    while True:
-        time.sleep(2)
-        fade_tick(time.time())
-
-
 def schedule_tick(last, now):
     with lock:
         fired.intersection_update({x for x in fired if x[2] >= now.date() - dt.timedelta(days=1)})
@@ -1451,15 +1442,6 @@ def schedule_loop():
         now = dt.datetime.now()
         schedule_tick(last, now)
         last = now
-
-
-def rediscover_loop():
-    while True:
-        time.sleep(120)
-        try:
-            discover()
-        except OSError:
-            pass
 
 
 def launcher_config():
@@ -2193,15 +2175,6 @@ def reconnect_tick(now):
             retry[k] = (n, now + (BACKOFF[n] if n < len(BACKOFF) else 120))
 
 
-def reconnect_loop():
-    while True:
-        time.sleep(1)
-        try:
-            reconnect_tick(time.monotonic())
-        except Exception as e:  # never let one bad try stop the loop
-            print("reconnect:", type(e).__name__)
-
-
 def flash(dev, step=0.35):
     """Blink a found or saved light 3 times (about 2 s) so the user can see which one it is, then put it back."""
     if dev not in lights and dev not in found:
@@ -2271,12 +2244,14 @@ def save_theme(name, p, *, persist=True):
     if not name:
         raise ValueError("Give the theme a name.")
     with lock:
-        if same := twin(name, clean(dict(p)), themes):
+        settings = clean(dict(p))
+        settings.pop("on", None)
+        if same := twin(name, settings, themes):
             raise ValueError(f"This look is already saved as “{same}”.")
         if name not in themes and len(themes) >= MAX_THEMES:
             raise ValueError(f"You can keep up to {MAX_THEMES} themes. Delete one first.")
         previous = themes.get(name)
-        themes[name] = {k: v for k, v in clean(dict(p)).items() if k != "on"}
+        themes[name] = settings
         if persist and not save():
             if previous is None:
                 themes.pop(name)
@@ -2710,12 +2685,6 @@ def refresh_phone_address():
     address = f"http://{ip}:{PORT}"
     if address != PHONE_IP:
         PHONE, PHONE_IP = phone_address(ip), address
-
-
-def phone_address_loop():
-    while True:
-        time.sleep(5)
-        refresh_phone_address()
 
 
 def set_phone_access(body):
@@ -3418,14 +3387,17 @@ class PhoneHandler(H):
         return False
 
 
-def supervise(job):
+def supervise(job, interval=0):
     """Restart a long-lived worker after a failed tick or an early return."""
     while True:
         try:
+            if interval:
+                time.sleep(interval)
             job()
         except Exception as e:
             print(job.__name__, type(e).__name__, "retrying", flush=True)
-        time.sleep(1)
+        if not interval:
+            time.sleep(1)
 
 
 def main():
@@ -3439,12 +3411,13 @@ def main():
         import ctypes
         ctypes.windll.kernel32.SetPriorityClass(ctypes.windll.kernel32.GetCurrentProcess(), 0x8000)  # ABOVE_NORMAL
     print(f"Govee app: http://localhost:{PORT}" + ("   DRY RUN, lights untouched" if DRY else "") + "   Ctrl+C to stop.")
-    jobs = [phone_address_loop, streamer, rediscover_loop, reconnect_loop, schedule_loop,
-            fade_loop, ping_loop, status_loop, update_loop]
+    jobs = [(streamer,), (schedule_loop,), (ping_loop,), (status_loop,), (update_loop,),
+            (refresh_phone_address, 5), (discover, 120), (lambda: reconnect_tick(time.monotonic()), 1),
+            (lambda: fade_tick(time.time()), 2)]
     if sys.platform == "darwin":
-        jobs.append(watch_sleep)
+        jobs.append((watch_sleep,))
     for job in jobs:
-        threading.Thread(target=supervise, args=(job,), daemon=True).start()
+        threading.Thread(target=supervise, args=job, daemon=True).start()
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))  # launchd and systemd stop the app with SIGTERM
     try:
         httpd = Server(("0.0.0.0", PORT), H)
