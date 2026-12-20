@@ -154,6 +154,58 @@ class FixChecks(unittest.TestCase):
             self.assertTrue(app.scene_catalog("H805D")["offline"])
             fetch.assert_called_once()
 
+    def test_command_wait_and_datagram_leave_other_lights_free(self):
+        busy = []
+        def probe(*args):
+            busy.append(app.lock._is_owned() or app.wire._is_owned())
+        with patch.object(app, "DRY", False), patch.object(app, "transmit", side_effect=probe), \
+                patch.object(app.time, "sleep", side_effect=probe):
+            self.assertEqual(self.post("/api/set", dict(light="a", settings={"brightness":60}))[0], 200)
+            app.stream_frame("a", app.st["a"], app.capability("a"), int(app.time.time()*app.FPS))
+        self.assertGreaterEqual(len(busy), 4)
+        self.assertFalse(any(busy))
+
+    def test_command_error_reaches_live_after_dispatch(self):
+        with patch.object(app, "transmit", side_effect=OSError("unreachable")):
+            code, data = self.post("/api/set", dict(light="a", settings={"on":False}))
+        self.assertEqual(code, 200)
+        self.assertTrue(data["lights"]["a"]["error"])
+        self.assertTrue(data["lights"]["a"]["reconnecting"])
+
+    def test_arm_delay_starts_after_power_reaches_wire(self):
+        events = []
+        with patch.object(app, "DRY", False), patch.object(app, "GAP", 0), \
+                patch.object(app, "transmit", side_effect=lambda k, cmd, data: events.append(cmd)), \
+                patch.object(app.threading, "Timer") as timer:
+            timer.return_value.start.side_effect = lambda: events.append("arm delay")
+            self.post("/api/set", {"light":"a", "settings":{"on":True}})
+        self.assertEqual(events, ["turn", "brightness", "arm delay"])
+
+    def test_slow_light_does_not_block_other_lights_or_reorder_commands(self):
+        started, release = threading.Event(), threading.Event()
+        seen = []
+        def send(key, cmd, data):
+            if key == "a" and data["value"] == 1:
+                started.set()
+                release.wait(2)
+            seen.append((key, data["value"]))
+        def change(key, value):
+            app.send(key, "turn", {"value":value})
+        with patch.object(app, "transmit", side_effect=send):
+            first = threading.Thread(target=change, args=("a",1))
+            second = threading.Thread(target=change, args=("a",0))
+            first.start()
+            try:
+                self.assertTrue(started.wait(1))
+                second.start()
+                change("b", 1)
+                self.assertEqual(seen, [("b",1)])
+            finally:
+                release.set()
+                first.join(2)
+                second.join(2)
+        self.assertEqual(seen, [("b",1), ("a",1), ("a",0)])
+
     def test_all_post_routes_reject_non_objects(self):
         import inspect, re
         routes = re.findall(r'self.path == "(/api/[^"]+)"', inspect.getsource(app.H.do_POST))

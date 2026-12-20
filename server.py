@@ -4,6 +4,7 @@
 import base64, datetime as dt, errno, ipaddress, json, math, os, random, shutil, signal, socket, subprocess, sys, tempfile, threading, time
 import gzip
 from collections import deque
+from contextlib import contextmanager
 from functools import lru_cache
 from hashlib import sha256
 from hmac import compare_digest, digest
@@ -189,7 +190,6 @@ LOST_TRIES = 3  # a light that ignores our power command this many times in a ro
 GAP = 0.12  # seconds between commands to one light; stream frames are not held back
 sent_at = {}  # light -> when its last command went out (time.monotonic())
 DRAWING_FPS = max(f for f in range(1, FPS + 1) if FPS % f == 0 and 1 / f >= GAP)
-pace_lock = threading.Lock()
 outside = {}  # bounded, local power-change history
 scene_cache = {}  # public SKU catalogs; no account key
 scene_lock = threading.Lock()
@@ -304,24 +304,79 @@ def restore(k):
             s["error"] = f"reconnect: {e}"
 
 
+# Commit state together, then pace and send without holding the state lock.
+# Each light waits only for earlier commands for that light. Frames never queue.
+batch = threading.local()
+tails = {}
+
+
+@contextmanager
+def command_batch(*, direct=False):
+    if hasattr(batch, "out"):
+        yield
+        return
+    out = batch.out = []
+    rearm = batch.rearm = set()
+    errors = {}
+    try:
+        with lock:
+            yield errors
+    finally:
+        del batch.out, batch.rearm
+        for key, cmd, data, streaming, cycle, previous, done in out:
+            try:
+                if previous:
+                    previous.wait()
+                if cycle == sleep_id:
+                    dispatch(key, cmd, data, streaming, cycle)
+            except Exception as e:
+                if direct:
+                    raise
+                if key in st:
+                    errors[key] = st[key]["error"] = f"send: {e}"
+            finally:
+                done.set()
+        for key in rearm - errors.keys():
+            threading.Timer(ARM_WAIT, arm, (key,)).start()
+
+
 def send(key, cmd, data, *, streaming=False):
+    if not hasattr(batch, "out"):
+        with command_batch(direct=True):
+            send(key, cmd, data, streaming=streaming)
+        return
+    if cmd == "razer" and (not capability(key)["razer"] or key in paused or resting):
+        return
+    previous = tails.get(key)
+    if previous and not previous.is_set() and (streaming or cmd == "razer" and data["pt"] != ARM_PT):
+        return
+    tails[key] = done = threading.Event()
+    batch.out.append((key, cmd, data, streaming, sleep_id, previous, done))
+
+
+def dispatch(key, cmd, data, streaming, cycle):
     if not DRY and (cmd != "razer" or data["pt"] == ARM_PT):  # stream frames are never held back
-        with pace_lock:  # book this light's next slot, then wait outside `lock` so other lights keep streaming
-            at = max(time.monotonic(), sent_at.get(key, 0) + GAP)
-            if streaming and at > time.monotonic():
-                return  # a command owns this slot; never queue an old drawing
-            sent_at[key] = at
+        at = max(time.monotonic(), sent_at.get(key, 0) + GAP)
+        if streaming and at > time.monotonic():
+            return  # a command owns this slot; never queue an old drawing
+        sent_at[key] = at
         if not streaming:
             time.sleep(max(0, at - time.monotonic()))
-    with lock:
-        if cmd == "razer" and (not capability(key)["razer"] or key in paused or resting):
+    global sending
+    with wire:
+        if cycle != sleep_id:
             return
+        if resting and threading.current_thread() is not restorer:
+            if restorer is not None:
+                wake_edits.add(key)
+            return
+        sending += 1
+    try:
+        transmit(key, cmd, data)
+    finally:
         with wire:
-            if resting and threading.current_thread() is not restorer:
-                if restorer is not None:
-                    wake_edits.add(key)
-                return
-            transmit(key, cmd, data)
+            sending -= 1
+            wire.notify_all()
 
 
 def transmit(key, cmd, data):
@@ -523,7 +578,7 @@ def play_scene(keys, name, *, remember=True, persist=True, settings=None, tile=N
         if scene is None:
             raise ValueError("Scene unavailable for " + lights[key]["name"])
         commands[key] = encode_scene(scene["param"], scene["code"])
-    with lock:
+    with command_batch():
         for key, packets in commands.items():
             paused.add(key)
             try:
@@ -1107,7 +1162,10 @@ def push(key, p, remember=True, *, persist=True, tile=None, group_tile=False):
             save()
     if s["on"] and not white and not failed and not resting:
         if "on" in p and not DRY:  # a power command makes the light reload its own last look; an ARM sent before that is undone
-            threading.Timer(ARM_WAIT, arm, (key,)).start()
+            if hasattr(batch, "rearm"):
+                batch.rearm.add(key)
+            else:
+                threading.Timer(ARM_WAIT, arm, (key,)).start()
         else:
             arm(key)
     return added
@@ -1153,7 +1211,7 @@ def undo_settings(key, stop=False):
 
 
 def undo(key, *, persist=True, stop=False):
-    with lock:
+    with command_batch():
         settings = undo_settings(key, stop)
         tile = settings.pop("tile", "")
         push(key, settings, remember=False, persist=False, tile=tile)
@@ -1179,7 +1237,7 @@ def stream_frame(key, s, cap, tick):
         previous = s.get("frame")
         frame = [[int(v) for v in c] for c in render(s, tick / FPS, cap["bulbs"])]
         colors = dim(chroma_gamma(frame, GAMMA.get(sku)), s["brightness"])
-        with lock:
+        with command_batch():
             # A new look, reconnect or command may have superseded this render.
             if (int(time.time() * FPS) != tick or st.get(key) is not s or s.get("frame") is not previous
                     or not s["on"] or key in paused or resting):
@@ -1371,7 +1429,7 @@ fades = {}  # light -> {"t0", "a", "b", "last", "off", "keep"}; shortcut: lost o
 
 def fade_tick(now):
     """Step each fading light's brightness. Anyone else changing its brightness or power stops the fade."""
-    with lock:
+    with command_batch():
         for k, f in list(fades.items()):
             s = st.get(k)
             if not s or s["brightness"] != f["last"] or not s["on"]:
@@ -1393,7 +1451,7 @@ def fade_tick(now):
 
 
 def schedule_tick(last, now):
-    with lock:
+    with command_batch():
         fired.intersection_update({x for x in fired if x[2] >= now.date() - dt.timedelta(days=1)})
         runs = []
         day = last.date() - dt.timedelta(days=1)  # sunset offsets can spill into a neighboring date
@@ -1521,14 +1579,15 @@ def update_loop():
 
 def reconnect(key):
     """Re-send power, brightness and per-bulb mode (after a power cut or a router change). Run discover() first."""
-    with lock:
+    with command_batch():
         push(key, look(st[key]), remember=False, tile=st[key].get("tile"))
     if st[key]["error"]:
         raise OSError(st[key]["error"])
 
 
 resting = False
-wire = threading.Lock()  # only held for a datagram, never for pacing, disk, discovery or HTTP
+wire = threading.Condition()
+sending = 0
 sleep_id = 0
 restorer = None
 wake_edits = set()  # commands blocked after discovery need the latest saved look at release
@@ -1565,6 +1624,7 @@ def rest():
         sleep_id += 1
         restorer = None
         cycle = sleep_id
+        wire.wait_for(lambda: sending == 0)
     pending = {}
     results = {}
     for k, s in list(st.items()):
@@ -1586,7 +1646,7 @@ def rest():
                 with wire:
                     if cycle != sleep_id or not resting:
                         return
-                    transmit(k, cmd, data)
+                transmit(k, cmd, data)
                 results[k] = f"{label} attempt {attempt} unconfirmed" if not DRY else f"dry {label}"
                 targets[lights[k]["ip"]] = k
             except (OSError, KeyError) as e:
@@ -1659,7 +1719,7 @@ def resume(wait=20, cycle=None):
         if streams and not DRY:
             time.sleep(ARM_WAIT)
     finally:
-        with lock:
+        with command_batch():
             with wire:
                 if cycle == sleep_id:
                     resting = False
@@ -2458,7 +2518,7 @@ def apply_answer(answer, keys):
     if (isinstance(actions, list) and len(actions) == 1 and isinstance(actions[0], dict) and
         actions[0].get("type") in ("flash", "reconnect", "forget_light", "scan", "save_lights", "govee_refresh", "govee_disconnect", "govee_scenes", "ask_use", "extra_dim", "clear_chat")):
         return _apply_answer(answer, keys)
-    with lock:
+    with command_batch():
         return _apply_answer(answer, keys)
 
 
@@ -3338,7 +3398,7 @@ class H(BaseHTTPRequestHandler):
                 tile = tile_id(body.get("tile"))
                 if "tile" in body and tile is None:
                     raise ValueError("Invalid look tile.")
-                with lock:
+                with command_batch() as errors:
                     if body.get("toggle") is True:
                         if body.get("light") == "all" or settings or theme is not None:
                             raise ValueError("Toggle one light without other changes.")
@@ -3365,10 +3425,12 @@ class H(BaseHTTPRequestHandler):
                     response = {"ok": True, "lights": {k: light_view(k, remote=self.public) for k in keys}}
                     if theme is not None:
                         response.update(theme=theme, saved=themes[theme])
+                for key, error in errors.items():
+                    response["lights"][key].update(error="Light unavailable" if self.public else error, reconnecting=True)
                 return self.live_json(response, preview_light)
             if self.path == "/api/undo":
                 stop = body.get("stop") is True
-                with lock:
+                with command_batch():
                     if "ask_undo" in body:
                         entries = chat.get("undo_entries", {})
                         if (not body["ask_undo"] or body["ask_undo"] != chat_view()["ask_undo"] or not entries
@@ -3381,6 +3443,7 @@ class H(BaseHTTPRequestHandler):
                         light_settings(k, undo_settings(k, stop))
                     for k in keys:
                         undo(k, stop=stop)
+                with lock:
                     views = {k: light_view(k, remote=self.public) for k in keys}
                 return self.live_json({"ok": True, "lights": views}, preview_light)
             if self.path == "/api/schedule":  # {"light", "add": [timer], "edit": [{"id", ...changes}], "delete": [id]}
