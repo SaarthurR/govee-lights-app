@@ -121,6 +121,16 @@ class Rest(unittest.TestCase):
             self.assertTrue(app.resting)
             self.assertEqual(send.call_count, 4)
 
+    def test_wake_restarts_cone_motion(self):
+        addr = "127.0.0.1"
+        app.add_light("tree", "Tree", "H6840", addr)
+        app.push("tree", {"effect": "wave", "on": True})
+        app.rest()
+        with patch.object(app, "statuses", return_value=[(addr, True)]), \
+                patch.object(app, "lights", {"tree": app.lights["tree"]}), patch.object(app, "transmit") as sent:
+            app.resume()
+        self.assertEqual([c.args[1] for c in sent.call_args_list], ["turn", "brightness", "ptReal", "ptReal"])
+
     def test_wake_arms_both_streams_after_both_power_commands(self):
         for k in ("off", "white", "bulb"):
             del app.lights[k], app.st[k]

@@ -1634,7 +1634,8 @@ def resume(wait=20, cycle=None):
                 continue
             try:
                 restore(k)
-                if s["on"] and k not in paused and per_bulb(capability(k)) and not s["error"]:
+                cap = capability(k)
+                if s["on"] and k not in paused and (per_bulb(cap) or cap.get("cone")) and not s["error"]:
                     streams.append(k)
                 results[k] = s["effect"] if s["on"] else "off"
                 expected[lights[k]["ip"]] = (k, s["on"])
