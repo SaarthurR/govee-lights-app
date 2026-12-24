@@ -115,8 +115,8 @@ class ModelChecks(unittest.TestCase):
             bad = Path(d) / "models.json"
             for text in ("not json", '{"models": {"H1": {"slots": 0, "status": "tested"}}}', '{"models": {"H1": {"status": "tested"}}}', '{}'):
                 bad.write_text(text)
-                self.assertEqual(app.read_models(bad), (app.BUILTIN, {}), text)
-            self.assertEqual(app.read_models(Path(d) / "missing.json"), (app.BUILTIN, {}))
+                self.assertEqual(app.read_models(bad), ({"H805D": 132, "H619A": 20}, {}), text)
+            self.assertEqual(app.read_models(Path(d) / "missing.json"), ({"H805D": 132, "H619A": 20}, {}))
             bad.write_text('{"models": {"H1": {"slots": 5, "status": "tested"}, "H2": {"slots": 9, "status": "untested"}, "H3": {"slots": 4, "status": "untested", "stream": true}}}')
             self.assertEqual(app.read_models(bad), ({"H1": 5, "H3": 4}, {"H2": 9}))
 

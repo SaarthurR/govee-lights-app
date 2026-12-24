@@ -32,7 +32,7 @@ PHONE_COOKIE = "__Host-lights-phone"
 DEVICE_KEY = re.compile(r"[a-zA-Z0-9_-]{22}")
 N = 255   # one-byte bulb index/count limit for the supported per-bulb protocols
 # Addressable slots, not always physical LED counts. models.json has one model per line.
-BUILTIN = {"H805D": 132, "H619A": 20}  # used when models.json is missing or unreadable
+FALLBACK_MODELS = {"H805D": 132, "H619A": 20}  # used when models.json is missing or unreadable
 
 
 def read_models(path):
@@ -45,7 +45,7 @@ def read_models(path):
             (streamed if m.get("stream", m.get("status") == "tested") else untested)[sku] = m["slots"]
         return streamed, untested
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
-        return dict(BUILTIN), {}
+        return dict(FALLBACK_MODELS), {}
 
 
 def read_drawing_models(path):
