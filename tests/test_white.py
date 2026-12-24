@@ -51,7 +51,10 @@ class White(unittest.TestCase):
         app.push("a", {"effect": "smoothwave"})
         app.push("a", {"effect": "white", "kelvin": 2700})
         app.push("a", {"kelvin": 4000})
-        self.assertEqual(next(h["effect"] for h in reversed(app.st["a"]["history"]) if h["effect"] not in ("white", "scene")), "smoothwave")
+        app.st["a"]["history"] += [dict(app.look(app.st["a"]), effect=e) for e in ("scene", "white")]
+        self.assertEqual(app.light_view("a")["before_white"], "smoothwave")
+        app.st["a"]["history"] = []
+        self.assertEqual(app.light_view("a")["before_white"], "solid")
         app.push("a", {"effect": "smoothwave"})
         self.assertNotIn("a", app.paused)
 

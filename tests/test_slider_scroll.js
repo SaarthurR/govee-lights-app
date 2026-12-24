@@ -2,7 +2,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
-const html = fs.readFileSync(`${__dirname}/../index.html`, 'utf8');
+const html = fs.readFileSync(`${__dirname}/../index.html`, 'utf8').replace(/\r\n/g, '\n');
 const start = html.indexOf('function wireRange(r)');
 const src = html.slice(start, html.indexOf('\n}\n', start) + 2);
 
