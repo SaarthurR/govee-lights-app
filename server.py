@@ -3476,12 +3476,23 @@ class H(BaseHTTPRequestHandler):
                 return self.reply(200, {"ok": True})
             if self.path == "/api/reconnect":
                 seen = discover()
-                lost = [lights[k]["name"] for k in keys if k not in seen]
+                names = {k: lights[k]["name"] for k in keys}
+                lost = [names[k] for k in keys if k not in seen]
+                failed, problems = [], []
                 for k in keys:
                     if k in seen:
-                        reconnect(k)
+                        try:
+                            reconnect(k)
+                        except OSError:
+                            failed.append(names[k])
+                        except ValueError as e:
+                            problems.append(f"{names[k]}: {e}")
                 if lost:
-                    raise ValueError(f"Could not find {' and '.join(lost)}. Check each light has power and LAN Control is on in the Govee Home app.")
+                    problems.append(f"Could not find {' and '.join(lost)}. Check each light has power and LAN Control is on in the Govee Home app.")
+                if failed:
+                    problems.append(f"Could not reach {' and '.join(failed)}. Check this computer is on the same Wi-Fi, then tap Reconnect.")
+                if problems:
+                    raise ValueError(" ".join(problems))
                 return self.reply(200, {"ok": True})
             self.reply(404, {"error": "unknown endpoint"})
         except subprocess.TimeoutExpired:

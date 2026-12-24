@@ -635,6 +635,21 @@ class FixChecks(unittest.TestCase):
         reconnect.assert_called_once_with("a")
         self.assertEqual(app.st["b"]["error"], "not found")
 
+    def test_reconnect_all_tries_every_light_and_names_the_failed_one(self):
+        sent = []
+        def transmit(key, cmd, data):
+            sent.append(key)
+            if key == "a":
+                raise OSError("Host is down")
+        with patch.object(app, "discover", return_value=dict(app.lights)), patch.object(app, "transmit", side_effect=transmit):
+            code, body = self.post("/api/reconnect", dict(light="all"))
+        self.assertEqual(set(sent), {"a", "b"})
+        self.assertEqual(code, 400)
+        self.assertIn(app.lights["a"]["name"], body["error"])
+        self.assertNotIn(app.lights["b"]["name"], body["error"])
+        self.assertTrue(app.st["a"]["error"])
+        self.assertFalse(app.st["b"]["error"])
+
     def test_discovery_closes_receiver_if_bind_fails(self):
         receiver = MagicMock()
         receiver.bind.side_effect = OSError("address in use")
