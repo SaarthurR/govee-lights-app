@@ -1,5 +1,14 @@
-# Hard rules for this repo. One per line: <regex><TAB><why>. ./check fails on any match (this file and ./check are skipped).
-# A correction given twice becomes a line here, not a sentence in CLAUDE.md. Examples (remove the # to turn on):
-#console\.log\(	debug print left in
-#useEffect\(	React: derive state or use an event handler instead
-GOVEE_DRY.?=.?.0	never turn dry mode off in code or tests: real lights would get commands
+# Hard rules for this repo. One per line, TAB between columns: <regex> <why> [cap, default 0] [path globs, !glob = skip]
+# ./check fails when a pattern shows up more than its cap. Caps only go down: `scripts/bans.py --tighten`.
+# A correction given twice becomes a line here, not a sentence in CLAUDE.md. The why is the error the next agent reads: say what to do instead.
+^\s*(//|/\*)(?! ?(shortcut:|MARK:|eslint|@ts-|prettier|swiftlint))	comments go stale and excuse hacks: fix the cause, rename, or add a ban or test. Keep only a why the code cannot show	157	*.js *.mjs *.html *.swift !vendor/*
+^\s*#(?!!| ?(shortcut:|type:|noqa|pragma))	comments go stale and excuse hacks: fix the cause, rename, or add a ban or test. Keep only a why the code cannot show	80	*.py !vendor/*
+\b(setTimeout|requestAnimationFrame|requestIdleCallback)\(	timers patch over a race: wait for the real event or state	32	*.js *.mjs *.html !scripts/* !tests/* !vendor/*
+\buseEffect\(	derive values while rendering or update them in the page event handler	0	*.html *.js *.mjs !tests/* !vendor/*
+GOVEE_DRY.?=.?.0	never turn dry mode off in code or tests: real lights would get commands	0
+https?://(localhost|127\.0\.0\.1):8765/api/	use a spare loopback port and a scratch server so tests cannot drive the installed app	0	tests/*.py tests/*.js
+^\s*(?:\w+\.)?COUNTED\s*=\s*True\b	keep usage gated by __main__, patch COUNTED only with a mocked collector in tests	0	*.py !tests/*
+\b(?:posthog\.capture|(?:us\.)?i\.posthog\.com/)	route usage through send_event in server.py so imports cannot count as users	1	*.py *.js *.html *.swift !vendor/*
+\bprint\(.*(?:\b(?:str|repr)\((?:e|err|exc)\)|\{(?:e|err|exc)(?:![rs])?\}|,\s*(?:e|err|exc)\s*[,)])	log type(exc).__name__ so private exception details stay out of diagnostics	0	server.py phone_access.py launcher/*.py
+\bSAVE\.(?:write_text|write_bytes)\(	use write_state for atomic replacement so a crash cannot truncate saved looks	0	server.py
+\bAbortSignal\.timeout\(	use apiFetch with its fallback for browsers without native deadlines	1	*.html ui/*.js

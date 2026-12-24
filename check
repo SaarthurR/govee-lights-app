@@ -1,6 +1,6 @@
 #!/bin/bash
 # The one gate: tests, then lint/build, then a look step for UI apps. The exit code is the verdict.
-# usage: ./check [--install-hook]   (--install-hook: every git push runs ./check first)
+# usage: ./check [--no-install | --install-hook]   (--install-hook: every git push runs ./check first)
 # It finds npm scripts (test, lint, typecheck, build) and tests/test_*.py by itself. Add project steps at the bottom.
 cd "$(git rev-parse --show-toplevel 2>/dev/null || dirname "$0")" || exit 1
 
@@ -44,17 +44,15 @@ fi
 # Personal info and agent files that are tracked by git (this Mac only; CI has no guard)
 g=~/.config/git/push-guard.py; [ -f $g ] && step "push guard" python3 $g --audit .
 
-# 4 · bans: every live line of ./bans is "<regex><TAB><why>"; any match in a tracked file fails
-if [ -f bans ]; then
-  while IFS=$'\t' read -r re why; do
-    case $re in ''|'#'*) continue;; esac
-    step "ban: $why" sh -c '! git grep -nE "$1" -- . ":!bans" ":!check"' _ "$re"
-  done <bans
-fi
+step "bans" python3 scripts/bans.py
 
 # Project steps (same as CI .github/workflows/test.yml)
 for f in tests/*.js; do step "node $f" node "$f"; done
-step "install check" python3 tests/install_check.py
+if [ "$1" = --no-install ] && [ -z "$CI" ]; then
+  echo "skip  install check (--no-install)"
+else
+  step "install check" python3 tests/install_check.py
+fi
 
 [ $fail = 0 ] || { echo "check: FAIL"; exit 1; }
 echo "check: PASS (${SECONDS}s)"
