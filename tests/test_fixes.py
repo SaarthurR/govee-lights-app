@@ -650,6 +650,34 @@ class FixChecks(unittest.TestCase):
         self.assertTrue(app.st["a"]["error"])
         self.assertFalse(app.st["b"]["error"])
 
+    def test_timer_with_a_deleted_theme_can_be_switched_off(self):
+        def delete_in_page():
+            self.assertEqual(self.post("/api/theme/delete", dict(name="Mine"))[0], 200)
+        def delete_with_claude():
+            app.apply_answer(dict(say="", actions=[dict(type="delete_theme", name="Mine")]), ["a"])
+        def broken_in_saved_state():
+            del app.themes["Mine"]
+            app.save()
+            for table in (app.st, app.lights, app.themes, app.schedule):
+                table.clear()
+            app.load()
+        for remove in (delete_in_page, delete_with_claude, broken_in_saved_state):
+            for rename in (False, True):
+                with self.subTest(remove=remove.__name__, rename=rename):
+                    app.themes.clear()
+                    app.themes["Old" if rename else "Mine"] = {"effect": "chase"}
+                    timer = dict(self.timer("18:00"), theme="Old" if rename else "Mine")
+                    app.schedule["a"]["timers"] = [timer]
+                    if rename:
+                        self.assertEqual(self.post("/api/theme/rename", dict(name="Old", new="Mine"))[0], 200)
+                    remove()
+                    expected = dict(timer, theme="Mine")
+                    self.assertEqual(app.schedule["a"]["timers"], [expected])
+                    for enabled in (False, True):
+                        code, body = self.post("/api/schedule", dict(light="a", edit=[dict(id=timer["id"], enabled=enabled)]))
+                        self.assertEqual((code, app.schedule["a"]["timers"]), (200, [dict(expected, enabled=enabled)]), body)
+                    self.assertEqual(self.post("/api/schedule", dict(light="a", edit=[dict(id=timer["id"], theme="Gone")]))[0], 400)
+
     def test_discovery_closes_receiver_if_bind_fails(self):
         receiver = MagicMock()
         receiver.bind.side_effect = OSError("address in use")

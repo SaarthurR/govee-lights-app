@@ -1337,7 +1337,7 @@ def clean_time(spec, location_set=None):
 
 
 def clean_timer(t, old=None, strict=True, saved=None, location_set=None):
-    """A timer from the page or Claude, patched onto old (keeps old's id). strict: its theme must exist now."""
+    """A timer from the page or Claude, patched onto old (keeps old's id). strict: a newly picked theme must exist now."""
     if not isinstance(t, dict) or set(t) - {"id", "time", "action", "days", "enabled", "theme", "fade", "once"}:
         raise ValueError("Send a timer as {time, action, days, enabled, theme, fade, once}.")
     t = dict(old or {}, **t)
@@ -1350,7 +1350,7 @@ def clean_timer(t, old=None, strict=True, saved=None, location_set=None):
     if type(t.get("fade", False)) is not bool or type(t.get("once", False)) is not bool:
         raise ValueError("fade and once must be true or false.")
     theme = t.get("theme") if t["action"] == "on" else None  # an off timer has no look
-    if theme is not None and (not isinstance(theme, str) or strict and theme not in (themes if saved is None else saved) and theme not in BUILTIN):
+    if theme is not None and (not isinstance(theme, str) or strict and theme != (old or {}).get("theme") and theme not in (themes if saved is None else saved) and theme not in BUILTIN):
         raise ValueError("Pick one of your themes or presets, or keep the last look.")
     out = {"id": str((old or {}).get("id") or os.urandom(4).hex()), "time": clean_time(t["time"], location_set), "action": t["action"],
            "days": clean_days(t.get("days")), "enabled": t.get("enabled", True)}
