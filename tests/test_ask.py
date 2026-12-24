@@ -279,6 +279,7 @@ class AskChecks(unittest.TestCase):
         frame = app.render(dict(app.DEFAULT, effect="chase", colors=[red, green, white], amount=.1), 0)
         self.assertEqual(frame[:6], [red, green, white] * 2)
         self.assertIn("under .17 = 1", app.ASK)
+        self.assertIn(f"Chat expires after {app.CHAT_TTL // 60} quiet min.", app.ASK)
         app.st[self.keys[0]].update(effect="chase", animation={"frames": [{"pattern": [red], "duration": 1, "fade": 0}], "shift": 1, "motion": "forward", "block": 1})
         self.assertNotIn("animation", json.loads(app.ask_prompt(self.keys, "no pairs"))["lights"][self.keys[0]]["look"])
         with self.assertRaisesRegex(ValueError, "16 actions"):
