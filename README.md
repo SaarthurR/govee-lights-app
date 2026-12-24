@@ -109,7 +109,14 @@ Windows (keeps state; use `-Purge` to delete it too):
 
 ## Privacy
 
-Once a day the app sends one anonymous ping with its version number. No light names, IDs, settings or location. Turn it off in Settings → **Share anonymous usage**.
+The app sends two kinds of anonymous event to PostHog, a usage-counting service:
+
+- **govee lights daily**: once a day while the app is running.
+- **govee lights used**: the first time each day you change a light or ask Claude in the app. It can send again that day if the app restarts.
+
+Each event holds only its name, the app version, a random ID made once for this install, and two flags that tell PostHog not to make a profile or look up your location. No light names, settings or location. Like any web request, it reaches PostHog from your internet address.
+
+Turn both off in Settings → **Share anonymous usage**.
 
 ## Troubleshooting
 
