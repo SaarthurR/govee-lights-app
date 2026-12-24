@@ -27,8 +27,13 @@ RELEASES = 'https://github.com/SaarthurR/govee-lights-app/releases'
 CERTS = ssl.create_default_context(cafile='/etc/ssl/cert.pem') if sys.platform == 'darwin' else None
 SHA = re.compile('[0-9a-f]{40}')
 # Owned by the running app and the page, not the code: an update and its rollback leave these alone.
-KEEP = {'state.json', 'state.json.bad', 'state.phone-tunnel', '.server.lock', 'lights.log', '.auto-update-off', '.last-update-check', '.check-update',
+KEEP = {'.server.lock', 'lights.log', '.auto-update-off', '.last-update-check', '.check-update',
         '.stop-server', '.install-update', '.update-available', '.update-available.tmp', '.update-progress', '.update-progress.tmp'}
+
+
+def state_files(state):
+    saved = (state.name, state.name + '.recovery', state.stem + '-scenes.json')
+    return {*saved, *(name + '.tmp' for name in saved), state.name + '.bad', state.with_suffix('.phone-tunnel').name}
 
 
 def read_json(name):
@@ -142,9 +147,13 @@ def install(config, restart=None):
                                                       ('compare_url', 'GOVEE_COMPARE_URL'), ('update_archive', 'GOVEE_UPDATE_ARCHIVE')) if key in config})
         windows = os.name == 'nt'
         keep = set(KEEP)
-        state = Path(env.get('GOVEE_STATE', HERE / 'state.json')).resolve()
-        if state.parent == HERE:
-            keep.update({state.name, state.name + '.bad', state.with_suffix('.phone-tunnel').name})
+        state = HERE / env.get('GOVEE_STATE', 'state.json')
+        for path in (HERE / 'state.json', state, state.resolve()):
+            folder = path.parent.resolve()
+            if folder == HERE:
+                keep |= state_files(path)
+            elif HERE in folder.parents:
+                keep.add(folder.relative_to(HERE).parts[0])
         with tempfile.TemporaryDirectory(prefix='lights-update-') as temp:
             kind = '.zip' if windows else '.tar.gz'
             archive = Path(temp) / ('app' + kind)

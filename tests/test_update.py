@@ -125,6 +125,29 @@ class Releases(unittest.TestCase):
         code, answer = self.call("POST", "/api/update/check")
         self.assertEqual((code, answer["error"]), (400, "Couldn't check for updates. Check your internet connection and try again."))
 
+    def test_failed_update_keeps_current_saved_files(self):
+        self.write(".update-available", {"version": "v1.4.0", "sha": "b" * 40})
+        for kind in (".tar.gz", ".zip"):
+            (self.root / ("b" * 40 + kind)).write_bytes(b"archive")
+        for state in ("state.json", "home.json", "data/home.json"):
+            with self.subTest(state=state):
+                path = self.root / state
+                path.parent.mkdir(exist_ok=True)
+                saved = [path, path.with_name(path.name + ".recovery"), path.with_name(path.stem + "-scenes.json")]
+                code = self.root / "server.py"
+                for file in (*saved, code):
+                    file.write_text("old")
+                def installer(command, **kwargs):
+                    if "build.py" not in str(command):
+                        for file in (*saved, code):
+                            file.write_text("new")
+                        raise OSError("installer failed")
+                config = dict(self.config, env={"GOVEE_DRY": "1", "GOVEE_STATE": str(path)})
+                with patch.object(update.subprocess, "Popen", side_effect=installer), patch.object(update.subprocess, "run", side_effect=installer):
+                    self.assertFalse(update.install(config))
+                self.assertEqual({file.name: file.read_text() for file in saved}, {file.name: "new" for file in saved})
+                self.assertEqual(code.read_text(), "old", "the code still rolls back")
+
     def test_starts_on_an_old_install(self):
         # files an old version left: the Auto-update switch, its config key, no release name, no update files
         (self.root / ".auto-update-off").touch()
