@@ -1396,8 +1396,7 @@ async function post(path, body, okMsg, reconcile = true) {
     toast(reconcile ? OFFLINE : 'Couldn’t confirm changes. Check the lights before trying again.', true);
   }
 }
-// A sent command proves nothing. The success message waits for the light's answer, and never comes if there is none.
-let unproven = null;
+let unproven = null;  // a success message that waits for the light's answer: a sent command proves nothing
 function toastWhenTrue(msg, lights) {
   const keys = Object.keys(lights || {});
   unproven = keys.length ? {msg, keys, until: performance.now() + 8000} : null;

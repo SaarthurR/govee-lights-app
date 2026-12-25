@@ -1,4 +1,3 @@
-// The page's words: one status per state, and no success message before the light answers.
 const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const html = require('node:fs').readFileSync(`${__dirname}/../index.html`, 'utf8');
