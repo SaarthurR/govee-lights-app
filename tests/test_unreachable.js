@@ -28,7 +28,8 @@ assert.deepEqual(status('all', {a: ok, b: lost}), ['Reconnecting to Tree', '', t
 assert.deepEqual(status('all', {a: gaveUp, b: ok}), ['Can’t reach Porch.', 'Reconnect', false, false]);
 assert.equal(run('lead()'), 'b', 'All shows the light that answers');
 assert.deepEqual(status('all', {a: gaveUp, b: gaveUp}), ['Can’t reach your lights.', 'Reconnect', false, true]);
-assert.deepEqual(status('a', {a: {...lost, away: true}, b: ok}), ['This Mac isn’t on your lights’ Wi-Fi.', '', false, true]);
+assert.deepEqual(status('a', {a: {...lost, away: true}, b: lost}), ['This Mac isn’t on your lights’ Wi-Fi.', '', false, true]);
+assert.equal(status('a', {a: {...lost, away: true}, b: ok})[0], 'Reconnecting', 'another light answers, so the Wi-Fi is right');
 assert.deepEqual(status('a', {a: {...ok, error: 'missed a command', reconnecting: true}}), ['Sending your look again', '', true, false]);
 assert.deepEqual(status('', {}), ['', '', false, false], 'no lights: nothing to reconnect');
 
