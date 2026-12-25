@@ -4,6 +4,7 @@
 ^\s*(//|/\*)(?! ?(shortcut:|MARK:|eslint|@ts-|prettier|swiftlint))	comments go stale and excuse hacks: fix the cause, rename, or add a ban or test. Keep only a why the code cannot show	157	*.js *.mjs *.html *.swift !vendor/*
 ^\s*#(?!!| ?(shortcut:|type:|noqa|pragma))	comments go stale and excuse hacks: fix the cause, rename, or add a ban or test. Keep only a why the code cannot show	80	*.py !vendor/*
 \b(setTimeout|requestAnimationFrame|requestIdleCallback)\(	timers patch over a race: wait for the real event or state	32	*.js *.mjs *.html !scripts/* !tests/* !vendor/*
+asyncAfter\(|Timer\.scheduledTimer\(|Thread\.sleep\(|\busleep\(	wait for the real event (notification, completion, delegate call) instead of guessing a delay	1	*.swift !tests/*
 \buseEffect\(	derive values while rendering or update them in the page event handler	0	*.html *.js *.mjs !tests/* !vendor/*
 GOVEE_DRY.?=.?.0	never turn dry mode off in code or tests: real lights would get commands	0
 https?://(localhost|127\.0\.0\.1):8765/api/	use a spare loopback port and a scratch server so tests cannot drive the installed app	0	tests/*.py tests/*.js
