@@ -183,6 +183,10 @@ observed = {}  # last successful LAN sample, never persisted as a fresh baseline
 command_at = {}
 heard = {}  # light -> when a status sample last matched what we think its power is
 unheard = {}  # light -> (the lost command's time, lost commands in a row): re-sent a few times before we believe the light
+alive = {}  # light -> when it last answered a scan or a status check: nothing else makes a light reachable
+undecided = {}  # light -> its state before a change made by hand, kept until the light answers after that change
+check = threading.Event()  # a change went out: ask those lights now, not at the next round
+NO_ANSWER = "no answer"
 retry = {}  # light -> (tries, next try, monotonic): lights with an error get found and re-sent on their own
 BACKOFF = (5, 10, 15, 30, 30) + (60,) * 9  # seconds before each try (~11 min): the page says "Reconnecting…", then shows Reconnect
 LOST_TRIES = 3  # a light that ignores our power command this many times in a row is believed (someone else changed it)
@@ -236,6 +240,70 @@ def light_settings(key, p):
         p = dict(p, effect="solid", bulbs=None, animation=None)
         p["colors"] = p.get("colors", (st.get(key) or DEFAULT)["colors"])[:1]
     return clean(p, cap["bulbs"])
+
+
+def reachable(key):
+    return DRY or key in alive
+
+
+def light_answered(key, asked, power=None):
+    """A real reply, to a question sent at `asked`. It brings a lost light back and confirms the last change."""
+    with lock:
+        back = key not in alive
+        alive[key] = time.monotonic()
+        s, waiting = st.get(key), undecided.get(key)
+        if waiting and waiting["sent"] is not None and asked >= waiting["sent"] and power in (None, s["on"]):
+            del undecided[key]
+        if back and s and s["error"]:
+            retry[key] = (0, 0)  # re-send its look at the next tick
+
+
+def hold(keys):
+    """The lights that can take a change made by hand; raises if none can. Call it inside command_batch, before the change.
+    A light that then stays silent goes back to the state kept here, so nothing fires when it returns hours later."""
+    up = [k for k in keys if reachable(k)]
+    if keys and not up:
+        raise ValueError(f"Can’t reach {' and '.join(lights[k]['name'] for k in keys)}. Nothing changed.")
+    for k in [] if DRY else up:
+        s = st[k]
+        before = undecided[k]["before"] if k in undecided else (dict(s, tile=s.get("tile"), history=list(s["history"])), k in paused)
+        undecided[k] = {"before": before, "sent": None}
+        batch.held.add(k)
+    return up
+
+
+def lose(key):
+    """No answer: say so, and drop a change the light never confirmed."""
+    with lock:
+        alive.pop(key, None)
+        waiting = undecided.pop(key, None)
+        if key not in st:
+            return
+        if waiting:
+            before, was_paused = waiting["before"]
+            st[key].update(before)
+            (paused.add if was_paused else paused.discard)(key)
+            save()
+        st[key]["error"] = NO_ANSWER
+
+
+def settled(keys, timeout=15):
+    """Wait until each light confirmed its change or was lost; the names of the lost ones."""
+    end = time.monotonic() + timeout
+    while any(k in undecided for k in keys) and time.monotonic() < end:
+        time.sleep(0.05)
+    return [lights[k]["name"] for k in keys if k in lights and (k in undecided or not reachable(k))]
+
+
+def off_network(addr):
+    """True when no network this computer is on holds the address. SO_DONTROUTE skips the router; nothing is sent."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_DONTROUTE, 1)
+        try:
+            s.connect((addr, 4003))
+        except OSError as e:
+            return e.errno == errno.ENETUNREACH
+    return False
 
 
 def add_light(dev, name, sku="", addr="", bulbs=None):
@@ -318,12 +386,13 @@ def command_batch(*, direct=False):
         return
     out = batch.out = []
     rearm = batch.rearm = set()
+    held = batch.held = set()
     errors = {}
     try:
         with lock:
             yield errors
     finally:
-        del batch.out, batch.rearm
+        del batch.out, batch.rearm, batch.held
         for key, cmd, data, streaming, cycle, previous, done in out:
             try:
                 if previous:
@@ -339,6 +408,11 @@ def command_batch(*, direct=False):
                 done.set()
         for key in rearm - errors.keys():
             threading.Timer(ARM_WAIT, arm, (key,)).start()
+        if held:
+            with lock:
+                for key in held & undecided.keys():
+                    undecided[key]["sent"] = time.monotonic()
+            check.set()
 
 
 def send(key, cmd, data, *, streaming=False):
@@ -586,7 +660,7 @@ def play_scene(keys, name, *, remember=True, persist=True, settings=None, tile=N
                 if settings:
                     power(key, settings)
                 send(key, "ptReal", {"command": packets})
-                error = None
+                error = None if reachable(key) else NO_ANSWER
             except OSError as e:  # unreachable: keep the new look; reconnect_tick plays it when the light is back
                 error = f"send: {e}"
             if remember:
@@ -1154,7 +1228,7 @@ def push(key, p, remember=True, *, persist=True, tile=None, group_tile=False):
         added = remember and (changed or s.get("tile") != before.get("tile") or group_tile)
         if added:  # only looks go in undo, not on/off taps; a look that also turned the light on (or off) undoes that too
             s["history"] = (s["history"] + [before | ({"woke": True} if before["on"] != s["on"] else {})])[-HISTORY:]
-        s["error"] = failed
+        s["error"] = failed or (None if reachable(key) else NO_ANSWER)  # a packet that left is not an answer
         sku = (lights.get(key) or {}).get("sku")
         if added and sku and sku not in MODELS:  # a new model in real use: counts toward the "how did it look?" ask
             m = model_ask.setdefault(sku, {})
@@ -1269,7 +1343,7 @@ def streamer():
 
 
 def live_preview(s, now):
-    if (not s or not s["on"] or s["paused"] or not per_bulb(s["capabilities"])
+    if (not s or not s["on"] or not s.get("reachable", True) or s["paused"] or not per_bulb(s["capabilities"])
             or s["effect"] in STATIC_EFFECTS or s["effect"] == "custom" and not s.get("animation")):
         return None
     cap = s["capabilities"]
@@ -1472,6 +1546,7 @@ def schedule_tick(last, now):
                 schedule[k]["timers"] = [x for x in schedule[k]["timers"] if x["id"] != t["id"]]
                 save()
             fades.pop(k, None)
+            undecided.pop(k, None)  # a timer's look stays wanted, even if the light is away
             p = {"on": t["action"] == "on"}
             name = t.get("theme")
             tile = None
@@ -1584,7 +1659,7 @@ def reconnect(key):
         s = st[key]
         if s["effect"] == "scene" and not s["on"]:
             # Off must work even without a catalog. Scene packets can wake a light.
-            s["error"] = None
+            s["error"] = None if reachable(key) else NO_ANSWER
             power(key, {"on": False})
         else:
             push(key, look(s), remember=False, tile=s.get("tile"))
@@ -1631,6 +1706,7 @@ def rest():
         sleep_id += 1
         restorer = None
         cycle = sleep_id
+        alive.clear()  # the Mac may wake up on another network
         wire.wait_for(lambda: sending == 0)
     pending = {}
     results = {}
@@ -1686,8 +1762,11 @@ def resume(wait=20, cycle=None):
     answered = []
     end = time.monotonic() + wait
     while left and cycle == sleep_id and time.monotonic() < end:
+        asked = time.monotonic()
         try:
-            answered += [left.pop(addr) for addr, _ in statuses(list(left))]
+            for addr, _ in statuses(list(left)):
+                answered.append(left.pop(addr))
+                light_answered(answered[-1], asked)
         except OSError:
             pass
         if left:
@@ -1703,7 +1782,10 @@ def resume(wait=20, cycle=None):
     try:
         for k in left.values():
             if k in st:
-                st[k]["error"] = "no answer"
+                if k in alive:
+                    st[k]["error"] = NO_ANSWER  # a scan found it meanwhile: reconnect_tick re-sends its look
+                else:
+                    lose(k)
                 results[k] = "no answer, retry pending"
         for k in answered:
             if cycle != sleep_id or k not in st:
@@ -1833,6 +1915,7 @@ def reply_socket(timeout=None):
 def discover():
     """Ask every Govee light with LAN Control on to answer; keep saved lights' IPs current (DHCP can change them)."""
     global found
+    asked = time.monotonic()
     if DRY:
         replies = [(json.dumps({"msg": {"cmd": "scan", "data": {"device": f"AA:BB:CC:DD:EE:FF:{0x1A + i:02X}:{0x2B + i:02X}",
                                                                 "ip": f"192.168.0.{20 + i}", "sku": FAKE_SKUS[i % len(FAKE_SKUS)]}}}), None) for i in range(FAKE)]
@@ -1859,6 +1942,8 @@ def discover():
         if got:
             seen[got[0]] = {"ip": got[1], "sku": got[2]}
     found = seen
+    for k in seen:
+        light_answered(k, asked)
     with lock:
         moved = [k for k in lights if k in seen and lights[k]["ip"] != seen[k]["ip"]]
         for k in moved:
@@ -1981,7 +2066,7 @@ def forget_light(dev):
     with lock:
         if dev not in lights:
             raise ValueError("That light was removed. Reload the page.")
-        for d in (lights, st, schedule, outside, observed, command_at, sent_at, heard, unheard, retry):
+        for d in (lights, st, schedule, outside, observed, command_at, sent_at, heard, unheard, retry, undecided):
             d.pop(dev, None)
         paused.discard(dev)
         save()
@@ -2200,9 +2285,12 @@ def statuses(addrs, timeout=2, colors=None):
     left = set(addrs)
     with reply_socket(timeout) as r:
         if r is None:
-            return
+            raise TimeoutError("port 4002 busy")  # nothing was asked, so silence means nothing
         for addr in left:
-            r.sendto(b'{"msg":{"cmd":"devStatus","data":{}}}', (addr, 4003))
+            try:
+                r.sendto(b'{"msg":{"cmd":"devStatus","data":{}}}', (addr, 4003))
+            except OSError:
+                pass  # one dead address must not hide the other lights' answers
         end = time.monotonic() + timeout
         while left and time.monotonic() < end:
             try:
@@ -2217,42 +2305,86 @@ def statuses(addrs, timeout=2, colors=None):
                 pass
 
 
-def status_loop():
+def ask_lights(keys, tries=1):
+    """Ask lights for their status, `tries` times, until each has answered with the power we expect."""
+    left = set(keys)
+    for attempt in range(tries):
+        if attempt:
+            time.sleep(2 * GAP)
+        asked = time.monotonic()
+        targets = {lights[k]["ip"]: k for k in left if k in lights}
+        for addr, on in statuses(targets, 2 if tries == 1 else 1):
+            k = targets[addr]
+            light_answered(k, asked, on)
+            observe_power(k, on, dt.datetime.now(), time.monotonic())
+            if k not in undecided:
+                left.discard(k)
+        if not left:
+            break
+
+
+def status_tick(quick=False):
+    """One round: all lights, or (quick) those with a change to confirm. Silence, then no reply to a scan either, means lost."""
     began = time.monotonic()
+    keys = [k for k in list(undecided if quick else lights) if k in st]
+    if not keys:
+        return
+    try:
+        ask_lights(keys, 3 if quick else 1)
+        asked = True
+    except OSError:
+        asked = False  # missing samples cannot establish a timed power change
+
+    def silent(k):
+        at = alive.get(k)
+        return at is not None and at < began and (time.monotonic() - at > 30 or asked and bool(k in undecided or st[k]["error"]))
+
+    if any(silent(k) for k in keys if k in st):
+        try:
+            discover()  # some lights answer scans only, and a router can move one
+        except OSError:
+            pass
+    for k in keys:
+        if k in st and not resting and (silent(k) or k not in alive and not st[k]["error"]):
+            lose(k)
+
+
+def status_loop():
+    quick = False
     while True:
         if not DRY and not resting:  # rest() changed the lights on purpose; reading them now would undo it
-            try:
-                targets = {d["ip"]: dev for dev, d in list(lights.items())}
-                for addr, power in statuses(targets):
-                    observe_power(targets[addr], power, dt.datetime.now(), time.monotonic())
-            except OSError:
-                pass  # missing samples cannot establish a timed power change
-            for dev in list(lights):  # a light that stops answering (Wi-Fi drop, power cut) gets found again by reconnect_tick
-                if dev in st and not st[dev]["error"] and time.monotonic() - observed.get(dev, (None, began))[1] > 30:
-                    st[dev]["error"] = "no answer"
-        time.sleep(5)
+            status_tick(quick)
+        quick = check.wait(5)
+        check.clear()
+        if quick:
+            time.sleep(2 * GAP)
 
 
 def reconnect_tick(now):
     """Find lights with an error again and re-send their look: at 5, 15 and 30 s, then every minute."""
     if resting:
         return
+    outside_change = {k for k, s in list(st.items()) if k in paused and s["effect"] not in ("scene", "white")}
     for k, s in list(st.items()):
-        if not s["error"] or k in paused and s["effect"] not in ("scene", "white"):
-            retry.pop(k, None)  # fixed, or an outside change the user resumes by hand
+        if k in outside_change and k in alive and s["error"]:
+            s["error"] = None  # it answered; the user resumes an outside change by hand
+        if not s["error"] or k in outside_change and s["error"] != NO_ANSWER:
+            retry.pop(k, None)
         elif k not in retry:
             retry[k] = (0, now + BACKOFF[0])
     due = [k for k, (_, at) in list(retry.items()) if at <= now]
     if not due:
         return
     try:
-        seen = discover()
+        seen = {} if all(k in alive for k in due) else discover()
     except OSError:
         seen = {}
     for k in due:
         try:
-            if k not in seen:
+            if k not in seen and k not in alive:
                 raise OSError("not found")
+            if k in outside_change:
+                continue
             if st[k]["effect"] == "scene" and st[k]["on"]:
                 scene_catalog(lights[k]["sku"])  # refresh outside the lock, never during startup
             reconnect(k)  # clears the error
@@ -2266,6 +2398,8 @@ def flash(dev, step=0.35):
     """Blink a found or saved light 3 times (about 2 s) so the user can see which one it is, then put it back."""
     if dev not in lights and dev not in found:
         raise ValueError("That light is no longer on the network. Tap Scan again.")
+    if dev in lights and not reachable(dev):
+        raise ValueError("That light didn't answer. Check it has power, then try again.")
     with lock:
         if dev in flashing:
             return False  # already blinking: a second tap does nothing
@@ -2534,7 +2668,14 @@ def apply_answer(answer, keys):
         actions[0].get("type") in ("flash", "reconnect", "forget_light", "scan", "save_lights", "govee_refresh", "govee_disconnect", "govee_scenes", "ask_use", "extra_dim", "clear_chat")):
         return _apply_answer(answer, keys)
     with command_batch():
-        return _apply_answer(answer, keys)
+        result = _apply_answer(answer, keys)
+    changed = answer.pop("changed_lights", [])
+    if missing := settled(changed):
+        names = " and ".join(missing)
+        if len(missing) == len(changed):
+            raise ValueError(f"{names} stopped answering, so the lights did not change.")
+        result = (f"{result[0]} {names} stopped answering and did not change.", result[1])
+    return result
 
 
 def _apply_answer(answer, keys):
@@ -2551,7 +2692,7 @@ def _apply_answer(answer, keys):
     scheds = {k: dict(v, timers=list(v["timers"])) for k, v in schedule.items()}
     changed_schedules = set()
     location_set = location is not None
-    plan = []
+    plan, missed = [], set()
     for a in actions:
         if not isinstance(a, dict):
             raise ValueError("Invalid action.")
@@ -2572,6 +2713,9 @@ def _apply_answer(answer, keys):
         needs_light = kind in ("set", "apply_theme", "paint", "schedule", "rename_light", "undo", "reconnect", "forget_light", "govee_scenes") or kind == "save_theme" and "settings" not in a
         if needs_light and (not targets or any(k not in st for k in targets)):
             raise ValueError("Add a light in Manage lights first." if not st else "Pick a saved light, then try again. The selected light may have been forgotten.")
+        if kind in ("set", "apply_theme", "paint", "undo"):
+            missed.update(k for k in targets if not reachable(k))
+            targets = hold(targets)
         value = None
         if kind in ("flash", "reconnect", "forget_light", "scan", "save_lights", "govee_refresh", "govee_disconnect", "govee_scenes", "ask_use", "extra_dim", "clear_chat"):
             # Network/setup operations cannot be simulated as part of an atomic look batch.
@@ -2739,7 +2883,9 @@ def _apply_answer(answer, keys):
     finally:
         if plan:
             save()
-    note = "".join(f" “{n}” already has this look, so I didn’t save a copy." for n in dict.fromkeys(answer.get("twins", [])))
+    answer["changed_lights"] = list(dict.fromkeys(k for kind, targets, _ in plan if kind in ("set", "apply_theme", "paint", "undo") for k in targets))
+    note = f" Can’t reach {' and '.join(lights[k]['name'] for k in missed)}." if missed else ""
+    note += "".join(f" “{n}” already has this look, so I didn’t save a copy." for n in dict.fromkeys(answer.get("twins", [])))
     if changed:
         # Keep references in memory only. A later edit or Undo replaces the top entry.
         answer["undo_entries"] = {k: st[k]["history"][-1] for k, old in before_histories.items()
@@ -2890,6 +3036,8 @@ def light_view(key, frame=True, device=None, *, remote=False):
     s = st[key].copy()
     history = s.pop("history")[:]
     view = s if frame else {k: v for k, v in s.items() if k != "frame"}
+    up = reachable(key)
+    view["error"] = s["error"] = s["error"] or (None if up else NO_ANSWER)
     if history:
         last = view["undo_look"] = undo_look(history[-1])
         if last["effect"] == "scene":
@@ -2907,7 +3055,8 @@ def light_view(key, frame=True, device=None, *, remote=False):
         view.pop("said", None)
         if view["error"]:
             view["error"] = "Light unavailable"
-    return view | {"undo": len(history), "short": short(key), "paused": key in paused,
+    return view | {"reachable": up, "unconfirmed": key in undecided, "away": not up and lan_open() and off_network(lights[key]["ip"]),
+                   "undo": len(history), "short": short(key), "paused": key in paused,
                    "reconnecting": bool(s["error"]) and retry.get(key, (0,))[0] < len(BACKOFF)} | device | {
                        "capabilities": capability(key), "untested": device.get("sku") in UNTESTED, "known": device.get("sku") in MODELS}
 
@@ -3174,7 +3323,7 @@ class H(BaseHTTPRequestHandler):
                                               for k, d in found.items() if k not in lights],
                                     "n": N, "phone": None if self.public else PHONE, "phone_ip": None if self.public else PHONE_IP, "phone_access": self.phone_access(), "themes_revision": themes_revision, "version": VERSION, "claude": CLAUDE, "ask": ask_on, "untested": try_untested, "extra_dim": extra_dim, "ping": ping_on, "fav_scenes": fav_scenes, "model_ask": model_ask, "model_uses": MODEL_USES, "update": update.settings(APP_VERSION),
                                     "lan": {"asked": lan_open(), "allowed": allowed, "fallback": allowed is False and fallback_app()}},
-                                  next(iter(views), "") if show == "all" else show)
+                                  next((k for k in views if reachable(k)), "") if show == "all" else show)
         if self.path == "/api/previews":
             if self.public:
                 return self.phone_asset(PREVIEWS)
@@ -3332,10 +3481,11 @@ class H(BaseHTTPRequestHandler):
                     selected = body.get("light")
                     if selected and selected != "all" and selected not in st:
                         raise ValueError("Pick a saved light.")
-                    light = selected if selected in st else next(iter(st), None)
+                    answering = [k for k in st if reachable(k)] or list(st)  # "All" is what the page shows: the lights that answer
+                    light = selected if selected in st else next(iter(answering), None)
                     if not body.get("settings") and not light:
                         raise ValueError("Set up a light first.")
-                    if selected == "all" and not body.get("settings") and any(look(s) != look(st[light]) for s in st.values()):
+                    if selected == "all" and not body.get("settings") and any(look(st[k]) != look(st[light]) for k in answering):
                         raise ValueError("The lights have different looks. Pick one light to save its theme.")
                     save_theme(body.get("name", ""), body.get("settings") or look(st[light]))
                 return self.reply(200, {"ok": True})
@@ -3362,6 +3512,8 @@ class H(BaseHTTPRequestHandler):
                 if not ask_on:
                     raise ValueError("Ask Claude is off. Turn it on in Settings.")
                 keys = ask_keys(body.get("light"))
+                if keys and not any(map(reachable, keys)):
+                    raise ValueError("Can’t reach your lights. Ask again when they’re back.")
                 text, aid = str(body.get("text", "")), str(body.get("id") or "") or None
                 if self.public:
                     with lock:
@@ -3403,7 +3555,9 @@ class H(BaseHTTPRequestHandler):
             if self.path == "/api/play-scene":
                 for sku in {lights[k]["sku"] for k in keys}:
                     scene_catalog(sku)
-                play_scene(keys, body.get("scene"))
+                with command_batch():
+                    keys = hold(keys)
+                    play_scene(keys, body.get("scene"))
                 with lock:
                     views = {k: light_view(k, remote=self.public) for k in keys if k in st}
                 return self.reply(200, {"ok": True, "lights": views})
@@ -3421,6 +3575,7 @@ class H(BaseHTTPRequestHandler):
                         if k not in st:
                             raise ValueError("That light was removed. Reload the page.")
                         settings = {"on": not st[k]["on"]}
+                    keys = hold(keys)
                     changes = {k: light_settings(k, settings) for k in keys}
                     if theme is not None:
                         if not isinstance(theme, str) or theme not in themes:
@@ -3453,6 +3608,8 @@ class H(BaseHTTPRequestHandler):
                                        for k, entry in entries.items())):
                             raise ValueError("That look has changed. Check the lights before undoing.")
                         keys = list(entries)
+                    keys = hold(keys)
+                    if "ask_undo" in body:
                         chat["undo_id"] = None
                     for k in keys:
                         light_settings(k, undo_settings(k, stop))
@@ -3487,7 +3644,9 @@ class H(BaseHTTPRequestHandler):
                             failed.append(names[k])
                         except ValueError as e:
                             problems.append(f"{names[k]}: {e}")
-                if lost:
+                if lost and all(off_network(lights[k]["ip"]) for k in keys if k not in seen):
+                    problems.append("This computer isn’t on your lights’ Wi-Fi.")
+                elif lost:
                     problems.append(f"Could not find {' and '.join(lost)}. Check each light has power and LAN Control is on in the Govee Home app.")
                 if failed:
                     problems.append(f"Could not reach {' and '.join(failed)}. Check this computer is on the same Wi-Fi, then tap Reconnect.")

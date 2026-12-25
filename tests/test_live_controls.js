@@ -12,6 +12,7 @@ const view = () => run('state.lights.a');
 const json = value => ({ok:true, json:async () => value});
 const context = vm.createContext({
   light:'a', state:{lights:{a:light(true), b:light(true)}}, ids:()=>['a', 'b'], where:()=>context.light,
+  up: k => context.state.lights[k]?.reachable !== false,
   lead:()=>context.light, performance, AbortSignal, AbortController,
   fetch: (path, init) => init?.method === 'POST'
     ? new Promise(resolve => writes.push({path, body:JSON.parse(init.body), resolve})) : waiting(reads),

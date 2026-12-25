@@ -20,7 +20,7 @@ class FixChecks(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.old_save = app.SAVE
         app.SAVE = Path(self.tmp.name) / "state.json"
-        for d in (app.lights, app.st, app.schedule, app.themes, app.found, app.outside, app.observed, app.command_at, app.heard, app.unheard, app.retry):
+        for d in (app.lights, app.st, app.schedule, app.themes, app.found, app.outside, app.observed, app.command_at, app.heard, app.unheard, app.retry, app.alive, app.undecided):
             d.clear()
         app.paused.clear(); app.fired.clear()
         app.location = None
@@ -158,7 +158,7 @@ class FixChecks(unittest.TestCase):
         busy = []
         def probe(*args):
             busy.append(app.lock._is_owned() or app.wire._is_owned())
-        with patch.object(app, "DRY", False), patch.object(app, "transmit", side_effect=probe), \
+        with patch.object(app, "DRY", False), patch.dict(app.alive, a=0), patch.object(app, "transmit", side_effect=probe), \
                 patch.object(app.time, "sleep", side_effect=probe):
             self.assertEqual(self.post("/api/set", dict(light="a", settings={"brightness":60}))[0], 200)
             app.stream_frame("a", app.st["a"], app.capability("a"), int(app.time.time()*app.FPS))
@@ -174,7 +174,7 @@ class FixChecks(unittest.TestCase):
 
     def test_arm_delay_starts_after_power_reaches_wire(self):
         events = []
-        with patch.object(app, "DRY", False), patch.object(app, "GAP", 0), \
+        with patch.object(app, "DRY", False), patch.dict(app.alive, a=0), patch.object(app, "GAP", 0), \
                 patch.object(app, "transmit", side_effect=lambda k, cmd, data: events.append(cmd)), \
                 patch.object(app.threading, "Timer") as timer:
             timer.return_value.start.side_effect = lambda: events.append("arm delay")

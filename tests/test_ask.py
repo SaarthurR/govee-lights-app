@@ -431,7 +431,7 @@ class AskChecks(unittest.TestCase):
         sent, fail = [], []
         class Recorder:  # a real (not DRY) socket that only writes down where packets would go
             def __init__(self, *a): pass
-            setsockopt = bind = settimeout = close = lambda self, *a: None
+            setsockopt = connect = bind = settimeout = close = lambda self, *a: None
             __enter__ = lambda self: self
             __exit__ = lambda self, *a: None
             def sendto(self, data, addr):

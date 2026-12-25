@@ -20,7 +20,7 @@ class CriticalPaths(unittest.TestCase):
         test_phone.AnywhereChecks.setUp(self)
         stack = ExitStack()
         self.addCleanup(stack.close)
-        stack.enter_context(patch.multiple(server, DRY=False, lan_asked=True, lights={}, st={}, schedule={}, paused=set()))
+        stack.enter_context(patch.multiple(server, DRY=False, lan_asked=True, lights={}, st={}, schedule={}, paused=set(), alive={DEV: 0}, undecided={}, retry={}))
         stack.enter_context(patch.object(server.threading, "Timer"))  # step frames explicitly
         with server.lock:
             server.add_light(DEV, "Porch", "H6008", "127.0.0.1")  # a one-color bulb: plain commands, no stream thread
@@ -150,7 +150,7 @@ class CriticalPaths(unittest.TestCase):
             self.post("set", settings={"effect":"white","kelvin":3200})
             self.assertEqual(self.receive("colorwc")["colorTemInKelvin"], 3200)
             answer = dict(say="Off", actions=[dict(type="set", settings={"on":False})])
-            with patch.object(server, "ask_claude", return_value=answer), patch.object(server, "chat", {"turns":[]}):
+            with patch.object(server, "ask_claude", return_value=answer), patch.object(server, "settled", return_value=[]), patch.object(server, "chat", {"turns":[]}):
                 self.post("ask", text="Off")
                 self.assertEqual(self.receive("turn"), {"value":0})
 

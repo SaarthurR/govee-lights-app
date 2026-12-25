@@ -28,7 +28,7 @@ const paintButton = {disabled: false};
 const drawContext = {
   performance, controlWrites: [],
   light: 'a', state: {lights: {a: {frame: [[1, 2, 3]]}, b: {}}}, sel: new Set([0]),
-  ids() { return Object.keys(drawContext.state.lights); }, cur: () => null, paintHex: () => '#ffffff', pickerFor: null,
+  ids() { return Object.keys(drawContext.state.lights); }, selected: () => drawContext.light === 'all' ? Object.keys(drawContext.state.lights) : [drawContext.light], cur: () => null, paintHex: () => '#ffffff', pickerFor: null,
   $: id => id === 'paintBtn' ? paintButton : {classList: {toggle() {}}, querySelectorAll: () => [], style: {}},
 };
 vm.createContext(drawContext);

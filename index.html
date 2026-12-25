@@ -303,7 +303,10 @@
   .alert { display:flex; align-items:center; gap:8px; flex-wrap:wrap; background:var(--bad-soft); color:var(--bad); border-radius:var(--r); padding:8px 8px 8px 16px; margin-bottom:16px; font-size:0.9375rem; font-weight:500; }
   .alert span { flex:1; min-width:min(160px, 100%); }
   .alert .btn { border-color:var(--bad-line); background:var(--card); color:var(--bad); }
-  .alert.wait { background:var(--soft); color:var(--ink); min-height:60px; }
+  .alert.calm { background:var(--soft); color:var(--ink); min-height:60px; }
+  .alert.calm .btn { border-color:var(--line); color:var(--ink); }
+  #liveCard > .controls, #power, #undo, #themeSave, #stripDock, #paintFold, :is(#askCard, #colorCard, #fxCard, [data-page] > .card) > * { transition:opacity 200ms var(--ease-out); }
+  [data-off]:not(.card), .card[data-off] > * { opacity:.35 !important; }
   .alert.wait span { flex:0 0 auto; min-width:0; }
   .alert.wait::after { content:""; width:24px; aspect-ratio:4; margin-top:6px; --g:no-repeat radial-gradient(circle closest-side, var(--mute) 90%, #0000);
     background:var(--g) 0 50%, var(--g) 50% 50%, var(--g) 100% 50%; background-size:calc(100% / 3) 100%; animation:dots 1s linear infinite; }
@@ -714,7 +717,7 @@
     #app .card { padding:24px; margin-bottom:24px; }
     .pages { margin-bottom:24px; }
     #app { display:grid; grid-template-columns:minmax(0, 420px) minmax(0, 1fr); column-gap:24px; align-items:start; }
-    #pages, #noLights { grid-column:1 / -1; }
+    #pages, #noLights, #alert { grid-column:1 / -1; }
     [data-page], .foot { grid-column:2; min-width:0; }
     .foot { margin-top:8px; }
     #side { position:sticky; top:20px; display:flex; flex-direction:column; max-height:calc(100dvh - 40px); }
@@ -961,6 +964,7 @@
     <div class="summary">No lights yet</div>
     <button class="btn dark" style="margin-top:16px" onclick="addLights()">Find lights</button>
   </div>
+  <div class="alert" id="alert" role="status" hidden><span id="alertText"></span><button class="btn" id="alertFix" onclick="reconnect(this)">Reconnect</button></div>
   <div id="side">
   <div class="card" id="liveCard">
     <div class="head">
@@ -970,7 +974,6 @@
         <button class="linkbtn" id="undo" onclick="undo()" title="Go back to the last look" disabled><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>Undo</button><button class="power" id="power" aria-label="Power"></button>
       </span>
     </div>
-    <div class="alert" id="alert" role="alert" hidden><span id="alertText"></span><button class="btn" id="alertFix" onclick="reconnect(this)">Reconnect</button></div>
     <span hidden id="allDesc"></span><div class="hint" id="allNote" popover role="tooltip"></div>
     <p class="hint" id="mixedLook" hidden></p>
     <p class="hint" id="basicNote" hidden><span id="basicText"></span> <a id="modelReport" target="_blank" rel="noopener noreferrer">Report your model</a></p>
@@ -1222,10 +1225,12 @@ const CHIPS = {control: ['Surprise me', 'Make it cozy', 'Make it festive'],
   themes: ['Save this as …', 'Make a cozy theme', 'Make a party theme'], schedule: ['On at sunset', 'Off at midnight', 'Off at 11 on weekdays']};
 const ASKS = {control: 'Make it slower and more gold…', themes: 'Save this as movie night…', schedule: 'On at sunset, off at 11…'};
 const ids = () => state ? Object.keys(state.lights) : [];
-const lead = () => light === 'all' ? ids()[0] : light;  // "All" shows and edits from the first light
+const up = k => state?.lights[k]?.reachable !== false;  // the light answers; only the server decides
+const picks = () => light === 'all' ? ids() : [light];
+const selected = () => { const answering = picks().filter(up); return answering.length ? answering : picks(); };  // changes skip a missing light
+const lead = () => selected()[0];  // "All" shows and edits from the first light that answers
 const cur = () => state && state.lights[lead()];
 const perBulb = cap => cap?.razer || cap?.drawing;
-const selected = () => light === 'all' ? ids() : [lead()];
 const advanced = () => selected().every(k => perBulb(state?.lights[k]?.capabilities) || state?.lights[k]?.capabilities.cone);
 const coneTree = () => selected().some(k => state?.lights[k]?.capabilities.cone);  // effects run on the tree; no per-bulb paint
 const staticOnly = () => selected().some(k => state?.lights[k]?.capabilities.drawing);
@@ -1359,7 +1364,7 @@ function toast(msg, bad, act) {
   stack.prepend(t);
   t.resume();
 }
-const where = () => light === 'all' ? 'all lights' : nameOf(light);
+const where = () => selected().length > 1 && selected().length === ids().length ? 'all lights' : and(selected().map(nameOf));
 const OFFLINE = 'Can’t reach the app. Check it’s still running on your computer.';
 function apiFetch(path, options, ms = 15000, controller) {
   // The signal stays active through response.json(), even if only the headers arrived.
@@ -1382,7 +1387,7 @@ async function post(path, body, okMsg, reconcile = true) {
     if ((!r.ok || !reconcile && !j.ok) && !j.error) throw Error('Unconfirmed change');
     if (j.preview && j.preview.light === lead()) acceptPreview(j, sent, false);
     if (path !== '/api/ask') {
-      if (j.error) toast(j.error, true); else if (okMsg) toast(okMsg);
+      if (j.error) toast(j.error, true); else if (okMsg) toastWhenTrue(okMsg, j.lights);
     }
     if (reconcile) await refresh();
     return j;
@@ -1390,6 +1395,19 @@ async function post(path, body, okMsg, reconcile = true) {
     if (path === '/api/ask') return {error: OFFLINE};
     toast(reconcile ? OFFLINE : 'Couldn’t confirm changes. Check the lights before trying again.', true);
   }
+}
+// A sent command proves nothing. The success message waits for the light's answer, and never comes if there is none.
+let unproven = null;
+function toastWhenTrue(msg, lights) {
+  const keys = Object.keys(lights || {});
+  unproven = keys.length ? {msg, keys, until: performance.now() + 8000} : null;
+  if (unproven) settleToast(lights); else toast(msg);
+}
+function settleToast(lights) {
+  if (!unproven) return;
+  const views = unproven.keys.map(k => lights[k]);
+  if (performance.now() > unproven.until || views.some(l => !l || l.reachable === false)) unproven = null;
+  else if (views.every(l => !l.unconfirmed && !l.error)) { toast(unproven.msg); unproven = null; }
 }
 const set = (settings, msg, options) => queueControl('/api/set', {settings, ...(options?.tile ? {tile:options.tile} : {})}, msg || `Updated ${where()}`, options);
 const undo = () => queueControl('/api/undo', {}, 'Went back one step');
@@ -1456,11 +1474,13 @@ function drawControls() {
 }
 function queueControl(path, body, msg, options = {}) {
   const target = options.light ?? light;
+  const keys = (target === 'all' ? ids() : [target]).filter(up);
+  if (!options.flag && !keys.length) return Promise.resolve();
   const {group, delay = 0, frames, name, saved, tile} = options;
   let item = controlWrites.at(-1);
   if (!group || item?.started || item?.group !== group || item.body.light !== target) {
     if (item?.timer) { clearTimeout(item.timer); item.timer = 0; }
-    item = {path, group, keys: target === 'all' ? ids() : [target]};
+    item = {path, group, keys};
     item.done = new Promise(resolve => { item.resolve = resolve; });
     controlWrites.push(item);
   }
@@ -1575,7 +1595,7 @@ async function warmStripClips() {  // a mouse can hover any tile at once: render
 async function startPreview(tile, frames) {
   tile.wantPreview = true;
   const fitted = await stripFrames(tile, frames);
-  if (tile.wantPreview) previewTheme(tile, fitted);
+  if (tile.wantPreview && !tile.closest('[inert]')) previewTheme(tile, fitted);
 }
 function themePreviewGestures(tile, frames) {
   let hold = 0, pointer, x, y, suppressTap = false;
@@ -1694,7 +1714,7 @@ function themeFor(k) {
   return item ? item.saved ? item.name : null : selectedThemes[k];
 }
 function themeSaveUI() {
-  const keys = light === 'all' ? ids() : [light];
+  const keys = selected();
   for (const k of keys) if (!(k in selectedThemes)) {
     const matches = Object.entries(savedThemes).filter(([, theme]) => Object.keys(theme).every(f => same(theme[f], confirmedLights[k]?.[f])));
     if (matches.length === 1) selectedThemes[k] = matches[0][0];
@@ -1835,7 +1855,7 @@ async function saveTheme() {
   const name = await sheet('Name this theme', '', 'Save'); if (!name) return;
   await controlWrites.at(-1)?.done;
   const j = await post('/api/theme', {name}, `Saved “${name}” to My themes`);
-  if (j && j.ok) { (light === 'all' ? ids() : [light]).forEach(k => selectedThemes[k] = name); loadThemes(); return true; }
+  if (j && j.ok) { selected().forEach(k => selectedThemes[k] = name); loadThemes(); return true; }
 }
 const EVERY = [0, 1, 2, 3, 4, 5, 6];  // 0 = Monday, as on the server
 let sched = {}, draft = null, sunsetToday = '', lookNames = {themes: [], presets: []};
@@ -2085,7 +2105,7 @@ DAYS.forEach(([d, letter, name]) => {
   .forEach(([label, days]) => { const c = document.createElement('button'); c.className = 'chip'; c.textContent = label; c.onclick = () => { draft.days = [...days]; drawSheet(); }; tapHaptic(c); $('dayQuick').appendChild(c); });
 $('useSched').onclick = async () => {
   if (scheduleUse(lead()) === undefined) return;
-  const use = !scheduleUse(lead()), item = {use, keys: selected()};
+  const use = !scheduleUse(lead()), item = {use, keys: picks()};
   scheduleWrites.push(item); scheduleEpoch++;
   drawScheduleUse();
   const result = await queueControl('/api/schedule/use', {use}, use ? `This app's schedule is on for ${where()}` : `This app's schedule is off for ${where()}`);
@@ -2113,9 +2133,38 @@ async function reconnect(b) {  // takes ~3 s while the server looks for the ligh
   await post('/api/reconnect', {}, `${resume ? 'Resumed' : 'Reconnected'} ${where()}`);
   b.disabled = false; b.textContent = t;
 }
-function alertUI(msg, fix, wait) {  // fix = the button's label, if any; only touch the text when it changes, so screen readers announce it once
+const HOST = !['localhost', '127.0.0.1'].includes(location.hostname) ? 'Your computer' : /Mac/.test(navigator.platform) ? 'This Mac' : 'This computer';
+const LIGHT_CONTROLS = '#undo, #power, #liveCard > .controls, #themeSave, #stripDock, #paintFold, #askCard, #colorCard, #fxCard, [data-page=themes] > .card, [data-page=scenes] > .card';
+let locked = false;
+function syncReach() {  // one status for the picked lights, and no controls while none of them answers
+  const gone = !!ids().length && !picks().some(up);
+  document.querySelectorAll(LIGHT_CONTROLS).forEach(el => { el.inert = gone; el.toggleAttribute('data-off', gone); });
+  if (gone && !locked) {
+    previewTheme(null); $('colorPicker').hidePopover(); $('themeMenu').hidePopover?.(); askOpen(false);
+    optBefore = null;
+    document.querySelectorAll('.opt.on').forEach(o => o.classList.remove('on'));
+    document.querySelectorAll('.optbar').forEach(bar => bar.remove());
+    if (sel.size) { sel.clear(); draw(); }
+  }
+  locked = gone;
+  const view = k => state.lights[k], here = picks().filter(view);
+  const down = here.filter(k => !up(k)), unsent = here.filter(k => up(k) && view(k).error);
+  if (down.length) {
+    const retrying = down.some(k => view(k).reconnecting), away = down.every(k => view(k).away);
+    const who = down.length === ids().length && down.length > 1 ? 'your lights' : and(down.map(nameOf));
+    alertUI(away ? `${HOST} isn’t on your lights’ Wi-Fi.` : !retrying ? `Can’t reach ${who}.` : down.length === here.length ? 'Reconnecting' : `Reconnecting to ${who}`,
+      retrying ? '' : 'Reconnect', retrying && !away, true);
+  } else if (unsent.length) {
+    const retrying = unsent.some(k => view(k).reconnecting);
+    alertUI(retrying ? 'Sending your look again' : `${and(unsent.map(nameOf))} didn’t take the last change.`, retrying ? '' : 'Reconnect', retrying, true);
+  } else {
+    const s = cur();
+    alertUI(s?.paused && !['scene', 'white'].includes(s.effect) ? 'Changed in another app.' : '', 'Resume');
+  }
+}
+function alertUI(msg, fix, wait, calm) {  // fix = the button's label, if any; only touch the text when it changes, so screen readers announce it once
   if ($('alertText').textContent !== msg) $('alertText').textContent = msg;
-  $('alert').hidden = !msg; $('alert').classList.toggle('wait', !!wait);
+  $('alert').hidden = !msg; $('alert').classList.toggle('wait', !!wait); $('alert').classList.toggle('calm', !!calm);
   $('alertFix').hidden = !fix; if (fix && !$('alertFix').disabled) $('alertFix').textContent = fix;
 }
 let picked = 0;
@@ -2207,7 +2256,7 @@ function pickColor(i) {
 const CHANGED = 'That color just changed on another screen. Pick it again.';
 const liveAnim = () => { const s = cur(); return s && s.effect === 'custom' && s.animation; };
 const hasColor = (a, c) => !!c && a.frames.some(f => f.pattern.some(x => same(x, c)));
-const maxBulbs = () => Math.min(...(light === 'all' ? ids() : [lead()]).map(k => state.lights[k].capabilities.bulbs));
+const maxBulbs = () => Math.min(...selected().map(k => state.lights[k].capabilities.bulbs));
 const editColors = s => s.effect === 'scene' ? (s.scene_colors || []).slice(0, 6) : s.colors;
 function setPalette(s, colors, msg, options) {
   if (s.effect === 'scene') {
@@ -2416,7 +2465,9 @@ window.addEventListener('resize', () => allNote.hidePopover());
 document.addEventListener('scroll', e => { if (tipButton && e.target !== allNote) allNote.hidePopover(); }, true);
 let shownColors = '', wasWhite = false;
 function syncControls() {
+  syncReach();
   const s = cur(); if (!s) return;
+  const on = s.on && up(lead());
   themeSaveUI();
   const scene = s.effect === 'scene', palette = scene ? s.scene_colors || [] : [];
   const own = {rainbow: 'Rainbow makes its own colors. Pick another effect to use these.', custom: 'These are the colors of this animation. Change one and the animation uses it.', white: 'White is on. Pick a color or an effect to go back to colors.'}[s.effect];
@@ -2439,7 +2490,7 @@ function syncControls() {
   $('basicNote').hidden = !note; $('modelReport').hidden = drawingOnly || !m || m.known && !m.capabilities.razer && !tree;
   if (m) $('modelReport').href = reportURL(m);
   $('chips').hidden = !full && page === 'control';
-  $('liveCard').classList.toggle('off', !s.on);
+  $('liveCard').classList.toggle('off', !on);
   const all = light === 'all';
   const mixed = all && here.some(l => !samePlayback(s, l));
   const hint = mixed ? `Showing ${nameOf(lead())} · ${s.on ? NAMES[s.effect] || s.scene || s.effect : 'Off'}. Lights differ. Pick an effect to match them.` : '';
@@ -2447,7 +2498,7 @@ function syncControls() {
   $('mixedLook').hidden = !mixed;
   allInfo.hidden = !all;
   if (all) {
-    const count = `${here.length} lights`, note = `Changes go to ${and(here.map(l => l.name))}. Showing ${nameOf(lead())}’s settings.`;
+    const count = `${here.length} light${here.length > 1 ? 's' : ''}`, note = `Changes go to ${and(here.map(l => l.name))}. Showing ${nameOf(lead())}’s settings.`;
     if ($('allCount').textContent !== count) $('allCount').textContent = count;
     allInfo.setAttribute('aria-label', count + ', about controlling all lights');
     if ($('allDesc').textContent !== note) {
@@ -2468,17 +2519,12 @@ function syncControls() {
     onStrip = [];
     buildStrip();
   }
-  $('power').classList.toggle('on', !!s.on); $('power').setAttribute('aria-pressed', !!s.on);
-  $('undo').disabled = !selected().every(k => state.lights[k]?.undo);
+  $('power').classList.toggle('on', !!on); $('power').setAttribute('aria-pressed', !!on);
+  $('undo').disabled = locked || !selected().every(k => state.lights[k]?.undo);
   const previous = s.undo_look;
   const namedTile = previous?.tile?.match(/^(?:saved|preset):(.+)$/)?.[1];
   const restore = previous?.scene || namedTile || NAMES[previous?.effect];
   $('undo').title = restore && light !== 'all' ? `Go back to ${restore}` : 'Go back to the last look';
-  const down = (light === 'all' ? ids() : [light]).filter(k => state.lights[k] && state.lights[k].error);
-  const lost = down.filter(k => !state.lights[k].reconnecting).map(nameOf);
-  if (lost.length) alertUI(`Can’t reach ${and(lost)}.`, 'Reconnect');
-  else if (down.length) alertUI('Reconnecting', '', true);  // the dots say "…"; the server keeps trying for ~11 min
-  else alertUI(s.paused && !['scene', 'white'].includes(s.effect) ? 'Changed in another app.' : '', 'Resume');
   markLooks(mixed);
   markOnlightScene();
   const moving = here.some(hasMotion);
@@ -2513,7 +2559,7 @@ function draw() {
   $('paintFold').classList.toggle('on', sel.size > 0);
   $('paintColor').style.background = paintHex();
   if (!sel.size && pickerFor === $('paintColor')) $('colorPicker').hidePopover();
-  $('paintBtn').disabled = (light === 'all' ? ids() : [light]).some(k => !state?.lights[k]?.frame);
+  $('paintBtn').disabled = selected().some(k => !state?.lights[k]?.frame);
   $('strip').querySelectorAll('.bulb').forEach((b, i) => b.classList.toggle('sel', sel.has(i)));
   paintStrip();
 }
@@ -2590,8 +2636,9 @@ function paintStrip() {
   if (front >= bulbs.length) swept = null;
   $('strip').classList.toggle('sweeping', !!swept);
   $('strip').classList.toggle('playing', !!s?.preview || controlWrites.some(w => w.keys.includes(lead()) && (w.patch || w.path === '/api/undo')));
-  const buffered = samplePreview(s?.on && s.preview, now);
-  const f = s?.on && !buffered ? s.frame || previewFrame(s) : null;
+  const on = s?.on && up(lead());  // a light that does not answer shows nothing playing
+  const buffered = samplePreview(on && s.preview, now);
+  const f = on && !buffered ? s.frame || previewFrame(s) : null;
   const level = s?.brightness ?? 100;
   bulbs.forEach((b, i) => {
     const rgb = buffered?.subarray(i * 3, i * 3 + 3) || f?.[i];
@@ -2639,7 +2686,7 @@ function selectEvery(k) { sel.clear(); for (let i = 0; i < N; i += k) sel.add(i)
 async function paint() {
   if (!sel.size) return;
   const c = hex(paintHex()), picks = [...sel], n = picks.length; sel.clear(); draw();
-  const keys = light === 'all' ? ids() : [light];
+  const keys = selected();
   for (const k of keys) {  // each light keeps its own unselected bulbs
     const bulbs = (state.lights[k].frame || []).map(x => [...x]); picks.forEach(i => { if (i < bulbs.length) bulbs[i] = c; });
     queueControl('/api/set', {settings: {effect:'paint', bulbs, on:true}}, k === keys.at(-1) ? `Painted ${n} bulb${n > 1 ? 's' : ''}. Pick any effect to make it move again` : null, {light:k});
@@ -2798,7 +2845,7 @@ $('pages').onclick = e => { const b = e.target.closest('button'); if (b?.dataset
       layout.classList.toggle('swipe-compact', next !== 'control');
       layout.classList.toggle('swipe-basic', body.classList.contains('basic'));
       shadow.append(layout);
-      for (const el of [header, $('noLights'), live, foot, askDock]) {
+      for (const el of [header, $('noLights'), $('alert'), live, foot, askDock]) {
         const rect = el.getBoundingClientRect();
         const y = el === askDock ? rect.top : el === header && header.dataset.scroll ?
           (header.dataset.scroll === 'pinned' ? 0 : -rect.height) : rect.top + shift - (el === foot ? inset : 0);
@@ -3017,7 +3064,7 @@ function markLooks(mixed) {
   const tiles = [...document.querySelectorAll('[data-tile]')];
   const visible = tiles.filter(b => !b.hidden && !b.closest('.wrap[hidden]'));
   const matches = selected().map(k => {
-    const s = state?.lights[k]; if (!s?.on) return null;  // off: nothing is playing, so a tap turns the look on instead of stopping it
+    const s = state?.lights[k]; if (!s?.on || !up(k)) return null;  // off: nothing is playing, so a tap turns the look on instead of stopping it
     return visible.find(b => b.dataset.tile === s.tile)
       || visible.find(b => b.dataset.look && Object.entries(JSON.parse(b.dataset.look)).every(([f, value]) => same(value, s[f])))
       || visible.find(b => b.dataset.e === s.effect);
@@ -3105,7 +3152,7 @@ function stepTabs(d) {  // arrow buttons: the next fully hidden light on that si
 $('tabs').addEventListener('scroll', edges, {passive: true});
 new ResizeObserver(edges).observe($('tabs'));
 $('tabPrev').onclick = () => stepTabs(-1); $('tabNext').onclick = () => stepTabs(1);
-const lit = k => k === 'all' ? ids().some(lit) : !!state.lights[k]?.on;
+const lit = k => k === 'all' ? ids().some(lit) : !!state.lights[k]?.on && up(k);
 function markTabs() {
   const saved = desktopPicker.matches && ids().length >= 3 ? pins() : [];
   const short = new Set(['all', ...[...new Set([light, ...saved, ...ids()])].filter(k => k !== 'all').slice(0, 2)]);
@@ -3117,7 +3164,7 @@ function markTabs() {
     b.classList.toggle('pinned', pinned);
     b.tabIndex = selected ? 0 : -1;
     b.setAttribute('aria-selected', selected);
-    const label = b.textContent + (on ? '' : ' (off)') + (pinned ? ' (pinned)' : '');
+    const label = b.textContent + ((k === 'all' ? ids() : [k]).some(up) ? on ? '' : ' (off)' : ' (can’t reach)') + (pinned ? ' (pinned)' : '');
     if (canPin(k)) {
       b.setAttribute('aria-keyshortcuts', 'P');
       b.setAttribute('aria-label', label);
@@ -3175,9 +3222,9 @@ function sceneBtn(name) {
   tapHaptic(b); return b;
 }
 function markOnlightScene() {
-  const keys = light === 'all' ? ids() : [light], favs = (state?.fav_scenes || []).filter(n => sceneNames.has(n));
+  const keys = selected(), favs = (state?.fav_scenes || []).filter(n => sceneNames.has(n));
   if (favs.join('\n') !== favKey) { favKey = favs.join('\n'); $('sceneFavs').hidden = !favs.length; $('sceneFavRow').replaceChildren(...favs.map(sceneBtn)); }
-  const playing = keys.length > 0 && keys.every(k => state?.lights[k]?.on && state.lights[k].effect === 'scene' && state.lights[k].scene === state.lights[keys[0]].scene) ? state.lights[keys[0]].scene : '';
+  const playing = keys.length > 0 && keys.every(k => state?.lights[k]?.on && up(k) && state.lights[k].effect === 'scene' && state.lights[k].scene === state.lights[keys[0]].scene) ? state.lights[keys[0]].scene : '';
   document.querySelectorAll('[data-scene]').forEach(b => markLookTile(b, b.dataset.scene === playing));
   const fav = (state?.fav_scenes || []).includes(playing), fb = $('favBtn');
   fb.hidden = !sceneNames.has(playing);
@@ -3857,6 +3904,8 @@ async function refresh(quick) {  // quick = only the bulbs; the rest of the page
       if (!('frame' in s) && s.on && old?.on && lookOf(s) === lookOf(old)) s.frame = old.frame;
     }
     confirmedLights = incoming.lights;
+    for (const [k, s] of Object.entries(incoming.lights)) if (s.reachable === false) delete selectedThemes[k];
+    settleToast(incoming.lights);
     confirmedFlags = Object.fromEntries(Object.keys(flagPaths).map(k => [k, incoming[k]]));
     state = incoming; overlayControls(); draw(); bootStep('state');
   }
@@ -3868,7 +3917,7 @@ async function refresh(quick) {  // quick = only the bulbs; the rest of the page
     if (disconnected) return;
     disconnected = true;
     bootEnd('Can’t reach the app');
-    $('linkDown').textContent = location.protocol === 'https:' ? 'Link lost. Reconnecting…' : 'Link lost. Check Wi-Fi. Retrying…';
+    $('linkDown').textContent = location.protocol === 'https:' ? 'Phone link lost. Retrying…' : 'Link lost. Check Wi-Fi. Retrying…';
     $('linkDown').hidden = false;
     return;
   }

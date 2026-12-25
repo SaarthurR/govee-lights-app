@@ -11,6 +11,7 @@ const state = {lights:{a:copy(theme), b:copy(theme)}};
 let posts = [];
 const context = {$, state, setTimeout, clearTimeout, light:'all', ids:()=>Object.keys(state.lights), lead:()=>context.light === 'all' ? 'a' : context.light,
   cur:()=>state.lights[context.light === 'all' ? 'a' : context.light], where:()=>context.light,
+  up:() => true,
   same:(a,b)=>JSON.stringify(a) === JSON.stringify(b),
   selected:()=>context.light === 'all' ? Object.keys(state.lights) : [context.light],
   previewFrame() {}, markTabs() {}, syncControls:()=>run('themeSaveUI()'), draw() {},
