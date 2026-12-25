@@ -33,9 +33,8 @@ for f in $(files '*.sh' check); do step "shell syntax $f" bash -n "$f"; done
 START="python3 -m http.server 4173"   # e.g. "npm run dev -- --port 4173"
 URL=http://localhost:4173
 if [ -f scripts/look.mjs ]; then
-  stop() { for c in $(pgrep -P "$1"); do stop "$c"; done; kill "$1" 2>/dev/null; }
   if ! curl -fs "$URL" >/dev/null; then
-    $START >/dev/null 2>&1 & pid=$!; trap 'stop $pid' EXIT
+    set -m; $START >/dev/null 2>&1 </dev/null & pid=$!; set +m; trap 'kill -- -$pid 2>/dev/null' EXIT
     for _ in $(seq 50); do curl -fs "$URL" >/dev/null && break; sleep 0.2; done
   fi
   step "look" node scripts/look.mjs "$URL"
