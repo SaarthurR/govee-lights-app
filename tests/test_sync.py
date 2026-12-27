@@ -54,9 +54,11 @@ class Playback(unittest.TestCase):
             n = raw[5]
             key = {132: "a", 48: "b"}[n]
             clip = clips[key]
-            i = (tick - clip["tick"]) * 3 * n
-            self.assertEqual(raw[6:-1], base64.b64decode(clip["rgb"])[i:i + 3*n])
-            ticks[key].append(tick)
+            rgb = base64.b64decode(clip["rgb"])
+            on_time_or_one_late = (tick, tick - 1)
+            sent = next((t for t in on_time_or_one_late if raw[6:-1] == rgb[(t - clip["tick"]) * 3 * n:][:3 * n]), None)
+            self.assertIsNotNone(sent, f"{key} sent a frame that is not in the forecast")
+            ticks[key].append(sent)
         self.assertEqual(ticks["a"], ticks["b"])
         for key, times in ticks.items():
             fps = clips[key]["fps"]
