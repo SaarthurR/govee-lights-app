@@ -24,9 +24,10 @@ class Playback(unittest.TestCase):
 
             def capture(data, addr):
                 self.assertEqual(addr, ("127.0.0.1", 4003))
+                at = time.time()
                 wire.sendto(data, rx.getsockname())
                 packet = rx.recv(65535)
-                heard.append((time.time(), json.loads(packet)["msg"]))
+                heard.append((at, json.loads(packet)["msg"]))
 
             start = (int(time.time() * app.FPS) + 3) / app.FPS
             clips = {k: app.live_preview(dict(s, paused=False, capabilities=app.capability(k)), start)
@@ -60,6 +61,8 @@ class Playback(unittest.TestCase):
             self.assertIsNotNone(sent, f"{key} sent a frame that is not in the forecast")
             ticks[key].append(sent)
         self.assertEqual(ticks["a"], ticks["b"])
+        for key in ("a", "b"):
+            self.assertEqual(ticks[key], sorted(set(ticks[key])), f"{key} repeated or reordered frames")
         for key, times in ticks.items():
             fps = clips[key]["fps"]
             self.assertAlmostEqual(len(times) / 2, fps, delta=fps * .1)
