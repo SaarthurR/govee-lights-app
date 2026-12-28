@@ -4,6 +4,7 @@ import json
 import socket
 import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
 
 import server as app
@@ -24,23 +25,28 @@ class Playback(unittest.TestCase):
 
             def capture(data, addr):
                 self.assertEqual(addr, ("127.0.0.1", 4003))
-                at = time.time()
                 wire.sendto(data, rx.getsockname())
-                packet = rx.recv(65535)
-                heard.append((at, json.loads(packet)["msg"]))
+                heard.append((clock[0], json.loads(rx.recv(65535))["msg"]))
 
-            start = (int(time.time() * app.FPS) + 3) / app.FPS
+            start = 1000.0
+            clock = [start]  # our own clock: a slow computer must not look like a late light
             clips = {k: app.live_preview(dict(s, paused=False, capabilities=app.capability(k)), start)
                      for k, s in states.items()}
-            sleep = time.sleep
 
-            def stop_after_two_seconds(delay):
-                sleep(delay)
-                if time.time() >= start + 2:
+            def sleep(delay):
+                clock[0] += delay + .001  # a real sleep wakes a little late
+                if clock[0] >= start + 2:
                     raise SystemExit
 
-            sleep(max(0, start - time.time()))
-            with patch.object(app, "sock") as sock, patch.object(app.time, "sleep", stop_after_two_seconds):
+            class Pool(ThreadPoolExecutor):
+                def submit(self, *job):
+                    done = super().submit(*job)
+                    done.result()
+                    return done
+
+            now = lambda: clock[0]
+            with patch.object(app, "sock") as sock, patch.object(app, "ThreadPoolExecutor", Pool), \
+                    patch.multiple(app.time, time=now, monotonic=now, sleep=sleep):
                 sock.sendto.side_effect = capture
                 with self.assertRaises(SystemExit):
                     app.streamer()
@@ -55,17 +61,12 @@ class Playback(unittest.TestCase):
             n = raw[5]
             key = {132: "a", 48: "b"}[n]
             clip = clips[key]
-            rgb = base64.b64decode(clip["rgb"])
-            on_time_or_one_late = (tick, tick - 1)
-            sent = next((t for t in on_time_or_one_late if raw[6:-1] == rgb[(t - clip["tick"]) * 3 * n:][:3 * n]), None)
-            self.assertIsNotNone(sent, f"{key} sent a frame that is not in the forecast")
-            ticks[key].append(sent)
-        self.assertEqual(ticks["a"], ticks["b"])
-        for key in ("a", "b"):
-            self.assertEqual(ticks[key], sorted(set(ticks[key])), f"{key} repeated or reordered frames")
+            i = (tick - clip["tick"]) * 3 * n
+            self.assertEqual(raw[6:-1], base64.b64decode(clip["rgb"])[i:i + 3*n])
+            ticks[key].append(tick)
+        first = int(start * app.FPS)
         for key, times in ticks.items():
-            fps = clips[key]["fps"]
-            self.assertAlmostEqual(len(times) / 2, fps, delta=fps * .1)
+            self.assertEqual(times, list(range(first, first + 2 * app.FPS, app.FPS // clips[key]["fps"])), key)
 
     def test_busy_drawing_drops_frame_without_reserving_another_slot(self):
         booked = {"slow": time.monotonic() + 1}

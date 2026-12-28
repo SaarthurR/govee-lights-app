@@ -24,6 +24,8 @@ class Unreachable(unittest.TestCase):
         timer = patch.object(app.threading, "Timer")
         timer.start(); self.addCleanup(timer.stop)
         app.discover()
+        for k in "ab":
+            app.alive[k] -= 1  # Windows clocks move in 16 ms steps: this answer must be older than the test's first check
 
     def set(self, light="a", **settings):
         return self.post("/api/set", dict(light=light, settings=settings))
