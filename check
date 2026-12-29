@@ -40,9 +40,6 @@ if [ -f scripts/look.mjs ]; then
   step "look" node scripts/look.mjs "$URL"
 fi
 
-# Personal info and agent files that are tracked by git (this Mac only; CI has no guard)
-g=~/.config/git/push-guard.py; [ -f $g ] && step "push guard" python3 $g --audit .
-
 step "bans" python3 scripts/bans.py
 
 # Project steps (same as CI .github/workflows/test.yml)

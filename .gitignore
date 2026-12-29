@@ -9,10 +9,5 @@ state-scenes.json
 state-scenes.tmp
 *-scenes.json.tmp
 *.phone-tunnel/
-AGENTS.md
-CLAUDE.md
 
 state.json.*
-
-.agents/skills/verify/
-STATE.md

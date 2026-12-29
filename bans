@@ -1,6 +1,6 @@
 # Hard rules for this repo. One per line, TAB between columns: <regex> <why> [cap, default 0] [path globs, !glob = skip]
 # ./check fails when a pattern shows up more than its cap. Caps only go down: `scripts/bans.py --tighten`.
-# A correction given twice becomes a line here, not a sentence in CLAUDE.md. The why is the error the next agent reads: say what to do instead.
+# A correction given twice becomes a line here, not a note. The why is the error the next agent reads: say what to do instead.
 ^\s*(//|/\*)(?! ?(shortcut:|MARK:|eslint|@ts-|prettier|swiftlint))	comments go stale and excuse hacks: fix the cause, rename, or add a ban or test. Keep only a why the code cannot show	157	*.js *.mjs *.html *.swift !vendor/*
 ^\s*#(?!!| ?(shortcut:|type:|noqa|pragma))	comments go stale and excuse hacks: fix the cause, rename, or add a ban or test. Keep only a why the code cannot show	80	*.py !vendor/*
 \b(setTimeout|requestAnimationFrame|requestIdleCallback)\(	timers patch over a race: wait for the real event or state	32	*.js *.mjs *.html !scripts/* !tests/* !vendor/*
