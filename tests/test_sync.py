@@ -4,7 +4,7 @@ import json
 import socket
 import time
 import unittest
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from unittest.mock import patch
 
 import server as app
@@ -67,6 +67,27 @@ class Playback(unittest.TestCase):
         first = int(start * app.FPS)
         for key, times in ticks.items():
             self.assertEqual(times, list(range(first, first + 2 * app.FPS, app.FPS // clips[key]["fps"])), key)
+
+    def test_still_look_stops_repeating_after_it_settles(self):
+        states = {"still": dict(app.DEFAULT, effect="solid"), "moving": dict(app.DEFAULT, effect="shimmer")}
+        clock, sent = [1000.0], {k: [] for k in states}
+
+        def sleep(delay):
+            clock[0] += delay + .001
+            if clock[0] >= 1010:
+                raise SystemExit
+
+        now = lambda: clock[0]
+        frame = lambda pool, job, key, s, cap, tick: sent[key].append(tick / app.FPS - 1000) or Future()
+        with patch.multiple(app, st=states, lights={k: {"sku": "H805D"} for k in states}, paused=set(), resting=False,
+                            sent_at={"still": 1000.0, "moving": 1000.0}), \
+                patch.object(Future, "done", return_value=True), patch.object(ThreadPoolExecutor, "submit", frame), \
+                patch.multiple(app.time, time=now, monotonic=now, sleep=sleep):
+            with self.assertRaises(SystemExit):
+                app.streamer()
+        self.assertEqual(len(sent["moving"]), 10 * app.FPS)
+        self.assertGreaterEqual(len([t for t in sent["still"] if t < app.SETTLE]), app.SETTLE * app.FPS)
+        self.assertEqual([t for t in sent["still"] if t > app.SETTLE + .1], [4, 5, 6, 7, 8, 9])
 
     def test_busy_drawing_drops_frame_without_reserving_another_slot(self):
         booked = {"slow": time.monotonic() + 1}

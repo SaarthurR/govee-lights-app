@@ -194,6 +194,7 @@ LOST_TRIES = 3  # a light that ignores our power command this many times in a ro
 # (H608B, H612B, H16C0, H61D3); with a gap it came on for 12 of 12 (tested Nov 11, 2026). See docs/protocol.md.
 GAP = 0.12  # seconds between commands to one light; stream frames are not held back
 sent_at = {}  # light -> when its last command went out (time.monotonic())
+SETTLE = 3  # seconds of full-rate frames after a command; then a still look repeats once a second, in case repeats make a strip flicker
 DRAWING_FPS = max(f for f in range(1, FPS + 1) if FPS % f == 0 and 1 / f >= GAP)
 outside = {}  # bounded, local power-change history
 scene_cache = {}  # public SKU catalogs; no account key
@@ -1337,6 +1338,8 @@ def streamer():
                 if key in pending or not per_bulb(cap) or not s["on"] or key in paused or resting:
                     continue
                 if cap.get("drawing") and (s["effect"] in STATIC_EFFECTS or tick % (FPS // stream_fps(cap))):
+                    continue
+                if s["effect"] in STATIC_EFFECTS and tick % FPS and time.monotonic() - sent_at.get(key, 0) > SETTLE:
                     continue
                 pending[key] = pool.submit(stream_frame, key, s, cap, tick)
             time.sleep(max(0, (tick + 1) / FPS - time.time()))
